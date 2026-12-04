@@ -1,13 +1,18 @@
 services:
   mealheiro:
-    build: .
-    # ou, depois de publicada a imagem: image: ghcr.io/paulogoncalves2002/mealheiro:latest
+    # Imagem publicada pelo GitHub Actions a cada push para main.
+    image: ghcr.io/paulogoncalves2002/mealheiro:latest
+    # Para construir a partir do código em vez de descarregar a imagem, troca a linha acima por:
+    # build: .
     container_name: mealheiro
     restart: unless-stopped
     ports:
       - "8080:8080"
     volumes:
+      # No Unraid: /mnt/user/appdata/mealheiro:/data
       - ./data:/data
+    labels:
+      - com.centurylinklabs.watchtower.enable=true
     environment:
       TZ: Europe/Lisbon
       # Opcional: cria a conta de administrador no primeiro arranque (senão, cria-a na página).
@@ -19,5 +24,25 @@ services:
       COOKIE_SECURE: "false"
       # Põe true atrás de um proxy reverso, para o limite de tentativas de login usar o IP real.
       TRUST_PROXY: "false"
-    # No Unraid, os ficheiros em appdata costumam pertencer a nobody:users (99:100).
+    # No Unraid, os ficheiros em appdata pertencem a nobody:users (99:100).
     # user: "99:100"
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  # Atualização automática: descarrega a imagem nova e reinicia o Mealheiro sempre que o GitHub publica uma.
+  # Se já tens um Watchtower a correr (com WATCHTOWER_LABEL_ENABLE=true), apaga este serviço.
+  watchtower:
+    image: nickfedor/watchtower:latest
+    container_name: watchtower
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Para imagens privadas no GHCR: usa as credenciais do `docker login ghcr.io`
+      # - /root/.docker/config.json:/config.json:ro
+    environment:
+      - WATCHTOWER_LABEL_ENABLE=true
+      - WATCHTOWER_POLL_INTERVAL=300
+      - WATCHTOWER_CLEANUP=true

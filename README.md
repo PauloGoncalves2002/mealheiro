@@ -33,6 +33,8 @@ Os duplicados são ignorados, por isso podes importar extratos que se sobrepõem
 
 ### Unraid
 
+Guia completo, com atualização automática pelo Watchtower: [UNRAID.md](UNRAID.md).
+
 1. Copia o template para o Unraid. No terminal do Unraid:
    ```sh
    wget -O /boot/config/plugins/dockerMan/templates-user/my-mealheiro.xml \
@@ -49,7 +51,7 @@ O template corre o contentor como `nobody:users` (`--user 99:100`), como as outr
 ```sh
 git clone https://github.com/PauloGoncalves2002/mealheiro.git
 cd mealheiro
-docker compose up -d --build
+docker compose up -d
 ```
 
 Abre `http://localhost:8080`. Os dados ficam em `./data`.

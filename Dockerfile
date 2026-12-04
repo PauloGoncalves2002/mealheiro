@@ -8,6 +8,11 @@ RUN npm install --omit=dev --omit=optional --no-audit --no-fund \
  && find node_modules -name '*.map' -delete
 
 FROM node:22-alpine
+# Watchtower (com WATCHTOWER_LABEL_ENABLE=true) só atualiza contentores com esta etiqueta
+LABEL com.centurylinklabs.watchtower.enable="true" \
+      org.opencontainers.image.title="Mealheiro" \
+      org.opencontainers.image.description="Finanças pessoais self-hosted" \
+      org.opencontainers.image.licenses="MIT"
 ENV NODE_ENV=production \
     PORT=8080 \
     DATA_DIR=/data

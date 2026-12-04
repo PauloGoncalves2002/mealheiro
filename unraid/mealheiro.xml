@@ -28,4 +28,5 @@
   <Config Name="Chave Alpha Vantage (opcional)" Target="ALPHA_VANTAGE_KEY" Default="" Mode="" Description="Chave grátis de alphavantage.co para atualizar cotações. Cada utilizador também pode pôr a sua em Definições." Type="Variable" Display="advanced" Required="false" Mask="true"/>
   <Config Name="Cookie só por HTTPS" Target="COOKIE_SECURE" Default="false" Mode="" Description="Põe true se acederes através de HTTPS (por exemplo com um proxy reverso)." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
   <Config Name="Atrás de proxy reverso" Target="TRUST_PROXY" Default="false" Mode="" Description="Põe true se estiver atrás de um proxy reverso (SWAG, Nginx Proxy Manager, Traefik), para o limite de tentativas de login usar o IP real." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="Watchtower" Target="com.centurylinklabs.watchtower.enable" Default="true" Mode="" Description="Deixa o Watchtower (com WATCHTOWER_LABEL_ENABLE=true) atualizar o contentor sempre que sai uma imagem nova." Type="Label" Display="advanced" Required="false" Mask="false">true</Config>
 </Container>
