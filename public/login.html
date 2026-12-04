@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mealheiro · Entrar</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<style>
+ body{display:flex;min-height:100vh;align-items:center;justify-content:center;padding:16px}
+ .box{width:100%;max-width:360px}
+ .box input{width:100%;margin-bottom:10px;padding:9px 10px}
+ .box button{width:100%;padding:9px}
+ #err{min-height:1.4em;margin-top:8px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="card box">
+ <h1 style="margin-bottom:4px">🐷 Mealheiro</h1>
+ <p class="mut" id="sub" style="margin-top:0">A carregar…</p>
+ <form id="f" class="hide" autocomplete="on">
+  <input id="u" name="username" placeholder="Utilizador" autocomplete="username" required autofocus>
+  <input id="p" name="password" type="password" placeholder="Palavra-passe" autocomplete="current-password" required>
+  <input id="p2" type="password" placeholder="Repetir a palavra-passe" autocomplete="new-password" class="hide">
+  <button class="b pri" id="go" type="submit">Entrar</button>
+  <div id="err" class="neg"></div>
+ </form>
+</div>
+<script src="login.js"></script>
+</body>
+</html>

@@ -1,0 +1,59 @@
+'use strict';
+// Testes dos leitores de extratos, com dados inventados.
+const test = require('node:test');
+const assert = require('node:assert');
+const P = require('../public/parsers.js');
+
+test('formato genérico: CSV com ; e vírgula decimal, colunas por nome', () => {
+  const text = 'Extrato Banco Exemplo\nData;Descrição;Montante;Saldo\n02/01/2026;SUPERMERCADO EXEMPLO;-12,34;987,66\n05/01/2026;SALARIO EMPRESA EXEMPLO;1.000,00;1.987,66\n';
+  const aoa = P.splitCSV(text, P.guessDelimiter(text));
+  const rows = P.parseGeneric(aoa, { id: 'x', name: 'Banco Exemplo', skip: -1, date: 'Data', desc: 'Descrição', amount: 'Montante', balance: 'Saldo', decimal: ',', dateFmt: 'DMY' });
+  assert.strictEqual(rows.length, 2);
+  assert.deepStrictEqual([rows[0].date, rows[0].amount, rows[0].balance], ['2026-01-02', -12.34, 987.66]);
+  assert.strictEqual(rows[1].amount, 1000);
+  assert.strictEqual(rows[0].account, 'Banco Exemplo');
+  assert.ok(rows[0].id.startsWith('gn-') && rows[0].id !== rows[1].id);
+});
+
+test('formato genérico: débito/crédito, colunas por número, sem cabeçalho, decimal ponto', () => {
+  const aoa = [['2026-03-01', 'CAFE', '2.50', ''], ['2026-03-02', 'REEMBOLSO', '', '10.00'], ['total', '', '', '']];
+  const rows = P.parseGeneric(aoa, { hasHeader: false, date: '1', desc: '2', debit: '3', credit: '4', decimal: '.', dateFmt: 'YMD', account: 'Cartão' });
+  assert.deepStrictEqual(rows.map(r => r.amount), [-2.5, 10]);
+});
+
+test('formato genérico: inverter sinal e juntar várias colunas na descrição', () => {
+  const aoa = [['Date', 'Merchant', 'Ref', 'Amount'], ['03/15/2026', 'SHOP', 'A1', '(5.00)']];
+  const rows = P.parseGeneric(aoa, { date: 'Date', desc: 'Merchant + Ref', amount: 'Amount', decimal: '.', dateFmt: 'MDY', invert: true });
+  assert.strictEqual(rows[0].date, '2026-03-15');
+  assert.strictEqual(rows[0].desc, 'SHOP · A1');
+  assert.strictEqual(rows[0].amount, 5);
+});
+
+test('formato genérico: o mesmo ficheiro gera os mesmos ids (para ignorar duplicados)', () => {
+  const aoa = [['Data', 'Desc', 'Valor'], ['01-02-2026', 'A', '-1,00'], ['01-02-2026', 'A', '-1,00']];
+  const pf = { date: 'Data', desc: 'Desc', amount: 'Valor' };
+  const a = P.parseGeneric(aoa, pf), b = P.parseGeneric(aoa, pf);
+  assert.deepStrictEqual(a.map(r => r.id), b.map(r => r.id));
+  assert.notStrictEqual(a[0].id, a[1].id);
+});
+
+test('formato genérico: erro claro quando falta a coluna', () => {
+  assert.throws(() => P.parseGeneric([['X']], { date: 'Data', desc: 'X', amount: 'X' }), /data/i);
+});
+
+test('DEGIRO: lê um CSV de transações', () => {
+  const csv = 'Data,Hora,Produto,ISIN,Bolsa de referência,Bolsa,Quantidade,Preços,,Valor local,,Valor,,Taxa de Câmbio,Custos de transação,,Total,,ID da Ordem\n' +
+    '10-01-2026,15:30,EXEMPLO ETF,IE0000000001,XET,XETRA,2,"100,00",EUR,"-200,00",EUR,"-200,00",EUR,,"-1,00",EUR,"-201,00",EUR,abc\n';
+  const rows = P.parseDegiro(csv);
+  assert.strictEqual(rows.length, 1);
+  assert.strictEqual(rows[0].qty, 2);
+  assert.strictEqual(rows[0].date, '2026-01-10');
+});
+
+test('Crédito Agrícola: usa o nome de conta dado', () => {
+  const aoa = [['Data Movimento', 'Data Valor', 'Descrição', 'Montante', 'Saldo'], ['02/01/2026', '02/01/2026', 'COMPRA', '-5,00', '95,00']];
+  const rows = P.parseCA(aoa, 'Conta Teste');
+  assert.strictEqual(rows[0].account, 'Conta Teste');
+  assert.strictEqual(rows[0].amount, -5);
+  assert.strictEqual(P.parseCA(aoa)[0].account, 'Crédito Agrícola');
+});

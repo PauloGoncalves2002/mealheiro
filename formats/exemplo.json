@@ -1,0 +1,22 @@
+{
+ "mealheiroFormato": 1,
+ "name": "Banco Exemplo",
+ "account": "Banco Exemplo · à ordem",
+ "ext": "csv",
+ "match": "Banco Exemplo",
+ "delimiter": ";",
+ "skip": -1,
+ "hasHeader": true,
+ "date": "Data",
+ "dateFmt": "DMY",
+ "desc": "Descrição",
+ "amount": "Montante",
+ "debit": "",
+ "credit": "",
+ "decimal": ",",
+ "invert": false,
+ "balance": "Saldo",
+ "valueDate": "",
+ "counterparty": "",
+ "memo": ""
+}

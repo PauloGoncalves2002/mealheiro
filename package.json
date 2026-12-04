@@ -1,0 +1,17 @@
+{
+  "name": "mealheiro",
+  "version": "1.0.0",
+  "description": "Finanças pessoais self-hosted: junta extratos de vários bancos e corretoras, categoriza com regras e mostra para onde vai o dinheiro.",
+  "license": "MIT",
+  "private": true,
+  "main": "server/server.js",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "pdfjs-dist": "4.10.38",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  }
+}

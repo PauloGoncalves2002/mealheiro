@@ -1,0 +1,298 @@
+'use strict';
+// Mealheiro: servidor HTTP sem dependências externas.
+// Serve a interface web, trata do login e guarda os dados de cada utilizador em ficheiros JSON em DATA_DIR.
+
+const http = require('node:http');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const ROOT = path.resolve(__dirname, '..');
+const CFG = {
+  port: +(process.env.PORT || 8080),
+  host: process.env.HOST || '0.0.0.0',
+  dataDir: path.resolve(process.env.DATA_DIR || path.join(ROOT, 'data')),
+  publicDir: path.join(ROOT, 'public'),
+  vendorDirs: {
+    pdfjs: process.env.PDFJS_DIR || path.join(ROOT, 'node_modules', 'pdfjs-dist', 'build'),
+    xlsx: process.env.XLSX_DIR || path.join(ROOT, 'node_modules', 'xlsx', 'dist'),
+  },
+  cookieSecure: /^(1|true|yes)$/i.test(process.env.COOKIE_SECURE || ''),
+  sessionDays: +(process.env.SESSION_DAYS || 30),
+  trustProxy: /^(1|true|yes)$/i.test(process.env.TRUST_PROXY || ''),
+  maxBody: +(process.env.MAX_UPLOAD_MB || 25) * 1024 * 1024,
+  avKey: process.env.ALPHA_VANTAGE_KEY || '',
+  adminUser: process.env.ADMIN_USERNAME || '',
+  adminPass: process.env.ADMIN_PASSWORD || '',
+};
+const COOKIE = 'mealheiro_sid';
+
+// ---------- armazenamento ----------
+async function readJson(file, dflt) {
+  try { return JSON.parse(await fsp.readFile(file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return dflt; throw e; }
+}
+async function writeJson(file, data) {
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  const tmp = file + '.' + crypto.randomBytes(4).toString('hex') + '.tmp';
+  await fsp.writeFile(tmp, JSON.stringify(data), { mode: 0o600 });
+  await fsp.rename(tmp, file);
+}
+const usersFile = () => path.join(CFG.dataDir, 'users.json');
+const sessionsFile = () => path.join(CFG.dataDir, 'sessions.json');
+const userDir = (uid) => path.join(CFG.dataDir, 'users', uid);
+const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+
+let USERS = [];          // [{id, username, salt, hash, admin, createdAt}]
+let SESSIONS = {};       // sha256(token) -> {uid, exp}
+let saveSessTimer = null;
+const saveSessions = () => { clearTimeout(saveSessTimer); saveSessTimer = setTimeout(() => writeJson(sessionsFile(), SESSIONS).catch(e => console.error('sessions', e)), 200); };
+const saveUsers = () => writeJson(usersFile(), USERS);
+
+// ---------- palavras-passe ----------
+const scrypt = (pw, salt) => new Promise((res, rej) => crypto.scrypt(pw, salt, 64, { N: 16384, r: 8, p: 1 }, (e, k) => e ? rej(e) : res(k)));
+async function hashPw(pw) { const salt = crypto.randomBytes(16).toString('hex'); return { salt, hash: (await scrypt(pw, salt)).toString('hex') }; }
+async function checkPw(u, pw) { const k = await scrypt(String(pw || ''), u.salt); return crypto.timingSafeEqual(k, Buffer.from(u.hash, 'hex')); }
+function validUsername(u) { return typeof u === 'string' && /^[\p{L}\p{N}._@-]{2,40}$/u.test(u); }
+function validPassword(p) { return typeof p === 'string' && p.length >= 8 && p.length <= 200; }
+async function createUser(username, password, admin) {
+  if (!validUsername(username)) throw httpErr(400, 'Nome de utilizador inválido (2 a 40 letras, números, . _ @ -)');
+  if (!validPassword(password)) throw httpErr(400, 'A palavra-passe tem de ter pelo menos 8 caracteres');
+  if (USERS.some(u => u.username.toLowerCase() === username.toLowerCase())) throw httpErr(409, 'Esse utilizador já existe');
+  const u = { id: crypto.randomUUID(), username, ...(await hashPw(password)), admin: !!admin, createdAt: new Date().toISOString() };
+  USERS.push(u); await saveUsers();
+  await fsp.mkdir(path.join(userDir(u.id), 'batches'), { recursive: true });
+  return u;
+}
+const pubUser = (u) => ({ id: u.id, username: u.username, admin: !!u.admin, createdAt: u.createdAt });
+
+// ---------- sessões ----------
+const tokHash = (t) => crypto.createHash('sha256').update(t).digest('hex');
+function newSession(res, uid) {
+  const tok = crypto.randomBytes(32).toString('base64url');
+  SESSIONS[tokHash(tok)] = { uid, exp: Date.now() + CFG.sessionDays * 864e5 };
+  saveSessions();
+  res.setHeader('Set-Cookie', `${COOKIE}=${tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${CFG.sessionDays * 86400}${CFG.cookieSecure ? '; Secure' : ''}`);
+}
+function parseCookies(req) {
+  const o = {}; for (const p of (req.headers.cookie || '').split(';')) { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); } return o;
+}
+function currentUser(req) {
+  const tok = parseCookies(req)[COOKIE]; if (!tok) return null;
+  const h = tokHash(tok), s = SESSIONS[h]; if (!s) return null;
+  if (s.exp < Date.now()) { delete SESSIONS[h]; saveSessions(); return null; }
+  const u = USERS.find(x => x.id === s.uid); if (!u) { delete SESSIONS[h]; saveSessions(); return null; }
+  req.sessHash = h; return u;
+}
+function endSession(req, res) {
+  if (req.sessHash) { delete SESSIONS[req.sessHash]; saveSessions(); }
+  res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${CFG.cookieSecure ? '; Secure' : ''}`);
+}
+
+// limite simples de tentativas de login por IP
+const FAILS = new Map();
+const clientIp = (req) => (CFG.trustProxy && (req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '?';
+function tooMany(ip) { const f = FAILS.get(ip); return f && f.n >= 10 && Date.now() - f.t < 15 * 60e3; }
+function addFail(ip) { const f = FAILS.get(ip); if (!f || Date.now() - f.t > 15 * 60e3) FAILS.set(ip, { n: 1, t: Date.now() }); else f.n++; }
+
+// ---------- HTTP ----------
+function httpErr(status, msg) { const e = new Error(msg); e.status = status; return e; }
+function send(res, status, body, headers = {}) {
+  const isJson = typeof body !== 'string' && !Buffer.isBuffer(body);
+  res.writeHead(status, { 'Content-Type': isJson ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
+  res.end(isJson ? JSON.stringify(body) : body);
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', c => { size += c.length; if (size > CFG.maxBody) { reject(httpErr(413, 'Pedido demasiado grande')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { if (!size) return resolve({}); try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch (e) { reject(httpErr(400, 'JSON inválido')); } });
+    req.on('error', reject);
+  });
+}
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.map': 'application/json' };
+const SEC_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'same-origin',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
+};
+async function serveFile(res, file, extraHeaders = {}) {
+  try {
+    const st = await fsp.stat(file); if (!st.isFile()) throw httpErr(404, 'not found');
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'no-cache', ...SEC_HEADERS, ...extraHeaders });
+    fs.createReadStream(file).pipe(res);
+  } catch (e) { send(res, 404, 'Não encontrado'); }
+}
+function safeJoin(base, rel) { const p = path.resolve(base, '.' + path.posix.normalize('/' + rel)); return p.startsWith(base + path.sep) || p === base ? p : null; }
+
+// ---------- dados por utilizador ----------
+async function loadState(u) {
+  const dir = userDir(u.id);
+  const settings = await readJson(path.join(dir, 'settings.json'), null);
+  const batches = [];
+  let names = []; try { names = await fsp.readdir(path.join(dir, 'batches')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  for (const n of names) if (n.endsWith('.json')) { const b = await readJson(path.join(dir, 'batches', n), null); if (b) batches.push(b); }
+  return { settings, batches };
+}
+async function wipeUser(uid) { await fsp.rm(userDir(uid), { recursive: true, force: true }); await fsp.mkdir(path.join(userDir(uid), 'batches'), { recursive: true }); }
+function checkBatch(b, id) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) throw httpErr(400, 'Importação inválida');
+  if (!ID_RE.test(id) || !id.startsWith('b_')) throw httpErr(400, 'Identificador inválido');
+  if (!Array.isArray(b.rows)) throw httpErr(400, 'Importação sem movimentos');
+  b.id = id; return b;
+}
+
+// ---------- cotações (Alpha Vantage) ----------
+async function avCall(key, params) {
+  const url = 'https://www.alphavantage.co/query?' + new URLSearchParams({ ...params, apikey: key });
+  const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+async function quotes(u, body) {
+  const st = await readJson(path.join(userDir(u.id), 'settings.json'), {}) || {};
+  const key = (st.avKey || '').trim() || CFG.avKey;
+  if (!key) throw httpErr(400, 'Falta a chave da Alpha Vantage (Definições › Cotações)');
+  const syms = [...new Set((body.symbols || []).map(s => String(s).trim().toUpperCase()).filter(s => /^[A-Z0-9.\-:^]{1,20}$/.test(s)))].slice(0, 50);
+  const out = { quotes: {}, errors: {}, eurusd: null };
+  if (body.fx) {
+    try { const j = await avCall(key, { function: 'CURRENCY_EXCHANGE_RATE', from_currency: 'EUR', to_currency: 'USD' }); const v = parseFloat(j && j['Realtime Currency Exchange Rate'] && j['Realtime Currency Exchange Rate']['5. Exchange Rate']); if (v > 0) out.eurusd = v; } catch (e) { out.errors.EURUSD = e.message; }
+  }
+  for (const s of syms) {
+    try {
+      const j = await avCall(key, { function: 'GLOBAL_QUOTE', symbol: s });
+      const q = j && j['Global Quote'], v = q && parseFloat(q['05. price']);
+      if (v > 0) out.quotes[s] = { price: v, date: q['07. latest trading day'] };
+      else { out.errors[s] = String((j && (j.Information || j.Note || j['Error Message'])) || 'sem dados').slice(0, 160); if (j && (j.Information || j.Note)) break; }
+    } catch (e) { out.errors[s] = e.message; }
+  }
+  return out;
+}
+
+// ---------- rotas ----------
+async function handleApi(req, res, url) {
+  const p = url.pathname.replace(/^\/api\//, ''), m = req.method;
+  if (m !== 'GET' && m !== 'HEAD') {
+    // proteção CSRF: só aceitamos pedidos JSON feitos pela própria app
+    if (req.headers['x-requested-with'] !== 'mealheiro') throw httpErr(403, 'Pedido recusado');
+  }
+  if (p === 'auth/status' && m === 'GET') { const u = currentUser(req); return send(res, 200, { needsSetup: USERS.length === 0, loggedIn: !!u }); }
+  if (p === 'auth/setup' && m === 'POST') {
+    if (USERS.length) throw httpErr(409, 'Já existe uma conta de administrador');
+    const b = await readBody(req); const u = await createUser(String(b.username || '').trim(), b.password, true);
+    newSession(res, u.id); return send(res, 200, { user: pubUser(u) });
+  }
+  if (p === 'auth/login' && m === 'POST') {
+    const ip = clientIp(req); if (tooMany(ip)) throw httpErr(429, 'Demasiadas tentativas. Tenta de novo daqui a 15 minutos.');
+    const b = await readBody(req), name = String(b.username || '').trim().toLowerCase();
+    const u = USERS.find(x => x.username.toLowerCase() === name);
+    const ok = u ? await checkPw(u, b.password) : (await scrypt('x', 'dummy-salt-to-equalise-timing'), false);
+    if (!ok) { addFail(ip); throw httpErr(401, 'Utilizador ou palavra-passe errados'); }
+    FAILS.delete(ip); newSession(res, u.id); return send(res, 200, { user: pubUser(u) });
+  }
+  const u = currentUser(req);
+  if (!u) throw httpErr(401, 'Sessão terminada');
+  if (p === 'auth/logout' && m === 'POST') { endSession(req, res); return send(res, 200, { ok: true }); }
+  if (p === 'auth/me' && m === 'GET') return send(res, 200, { user: pubUser(u) });
+  if (p === 'auth/password' && m === 'POST') {
+    const b = await readBody(req);
+    if (!(await checkPw(u, b.current))) throw httpErr(400, 'A palavra-passe atual está errada');
+    if (!validPassword(b.password)) throw httpErr(400, 'A nova palavra-passe tem de ter pelo menos 8 caracteres');
+    Object.assign(u, await hashPw(b.password)); await saveUsers();
+    for (const [h, s] of Object.entries(SESSIONS)) if (s.uid === u.id && h !== req.sessHash) delete SESSIONS[h];
+    saveSessions(); return send(res, 200, { ok: true });
+  }
+  if (p === 'state' && m === 'GET') return send(res, 200, { user: pubUser(u), ...(await loadState(u)) });
+  if (p === 'settings' && m === 'PUT') {
+    const b = await readBody(req); if (!b || typeof b !== 'object' || Array.isArray(b)) throw httpErr(400, 'Definições inválidas');
+    await writeJson(path.join(userDir(u.id), 'settings.json'), b); return send(res, 200, { ok: true });
+  }
+  let mm = p.match(/^batches\/([^/]+)$/);
+  if (mm) {
+    const id = decodeURIComponent(mm[1]); if (!ID_RE.test(id)) throw httpErr(400, 'Identificador inválido');
+    const file = path.join(userDir(u.id), 'batches', id + '.json');
+    if (m === 'PUT') { await writeJson(file, checkBatch(await readBody(req), id)); return send(res, 200, { ok: true }); }
+    if (m === 'DELETE') { await fsp.rm(file, { force: true }); return send(res, 200, { ok: true }); }
+  }
+  if (p === 'export' && m === 'GET') {
+    const st = await loadState(u); if (st.settings) delete st.settings.avKey;
+    return send(res, 200, { app: 'mealheiro', version: 1, exportedAt: new Date().toISOString(), ...st }, { 'Content-Disposition': 'attachment; filename="mealheiro.json"' });
+  }
+  if (p === 'restore' && m === 'POST') {
+    const b = await readBody(req);
+    if (!b || typeof b.settings !== 'object' || !Array.isArray(b.batches)) throw httpErr(400, 'Cópia inválida');
+    const batches = b.batches.map(x => checkBatch(x, String(x && x.id || '')));
+    const old = await readJson(path.join(userDir(u.id), 'settings.json'), {}) || {};
+    await wipeUser(u.id);
+    await writeJson(path.join(userDir(u.id), 'settings.json'), { ...b.settings, avKey: old.avKey || b.settings.avKey || '' });
+    for (const x of batches) await writeJson(path.join(userDir(u.id), 'batches', x.id + '.json'), x);
+    return send(res, 200, { ok: true, batches: batches.length });
+  }
+  if (p === 'data' && m === 'DELETE') { await wipeUser(u.id); return send(res, 200, { ok: true }); }
+  if (p === 'quotes' && m === 'POST') return send(res, 200, await quotes(u, await readBody(req)));
+  // administração de utilizadores
+  if (p === 'users' || p.startsWith('users/')) {
+    if (!u.admin) throw httpErr(403, 'Só um administrador pode gerir utilizadores');
+    if (p === 'users' && m === 'GET') return send(res, 200, { users: USERS.map(pubUser) });
+    if (p === 'users' && m === 'POST') { const b = await readBody(req); const n = await createUser(String(b.username || '').trim(), b.password, !!b.admin); return send(res, 200, { user: pubUser(n) }); }
+    mm = p.match(/^users\/([^/]+)$/);
+    if (mm && m === 'DELETE') {
+      const id = decodeURIComponent(mm[1]); if (id === u.id) throw httpErr(400, 'Não podes apagar a tua própria conta');
+      const i = USERS.findIndex(x => x.id === id); if (i < 0) throw httpErr(404, 'Utilizador não encontrado');
+      USERS.splice(i, 1); await saveUsers();
+      for (const [h, s] of Object.entries(SESSIONS)) if (s.uid === id) delete SESSIONS[h];
+      saveSessions(); if (ID_RE.test(id)) await fsp.rm(userDir(id), { recursive: true, force: true });
+      return send(res, 200, { ok: true });
+    }
+  }
+  throw httpErr(404, 'Rota desconhecida');
+}
+
+async function handle(req, res) {
+  const url = new URL(req.url, 'http://x');
+  const pth = decodeURIComponent(url.pathname);
+  try {
+    if (pth === '/healthz') return send(res, 200, 'ok');
+    if (pth.startsWith('/api/')) return await handleApi(req, res, url);
+    if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Método não permitido');
+    if (pth === '/' || pth === '/index.html') {
+      if (!currentUser(req)) { res.writeHead(302, { Location: 'login', 'Cache-Control': 'no-store' }); return res.end(); }
+      return serveFile(res, path.join(CFG.publicDir, 'index.html'), { 'Cache-Control': 'no-store' });
+    }
+    if (pth === '/login' || pth === '/login.html') return serveFile(res, path.join(CFG.publicDir, 'login.html'));
+    const vm = pth.match(/^\/vendor\/(pdfjs|xlsx)\/(.+)$/);
+    if (vm) { const f = safeJoin(CFG.vendorDirs[vm[1]], vm[2]); return f ? serveFile(res, f, { 'Cache-Control': 'public, max-age=86400' }) : send(res, 404, 'Não encontrado'); }
+    const f = safeJoin(CFG.publicDir, pth);
+    if (!f) return send(res, 404, 'Não encontrado');
+    return serveFile(res, f);
+  } catch (e) {
+    const st = e.status || 500; if (st >= 500) console.error(e);
+    if (!res.headersSent) send(res, st, { error: st >= 500 ? 'Erro interno do servidor' : e.message });
+  }
+}
+
+async function init() {
+  await fsp.mkdir(path.join(CFG.dataDir, 'users'), { recursive: true });
+  USERS = await readJson(usersFile(), []);
+  SESSIONS = await readJson(sessionsFile(), {});
+  for (const [h, s] of Object.entries(SESSIONS)) if (s.exp < Date.now()) delete SESSIONS[h];
+  if (!USERS.length && CFG.adminUser && CFG.adminPass) {
+    await createUser(CFG.adminUser, CFG.adminPass, true);
+    console.log(`Conta de administrador "${CFG.adminUser}" criada a partir de ADMIN_USERNAME/ADMIN_PASSWORD.`);
+  }
+}
+
+if (require.main === module) {
+  init().then(() => {
+    const srv = http.createServer(handle);
+    srv.listen(CFG.port, CFG.host, () => {
+      console.log(`Mealheiro a correr em http://${CFG.host}:${CFG.port} (dados em ${CFG.dataDir})`);
+      if (!USERS.length) console.log('Ainda não há utilizadores: abre a página para criar a conta de administrador.');
+    });
+    const stop = () => { srv.close(); writeJson(sessionsFile(), SESSIONS).finally(() => process.exit(0)); };
+    process.on('SIGTERM', stop); process.on('SIGINT', stop);
+  }).catch(e => { console.error('Falha ao arrancar:', e); process.exit(1); });
+}
+
+module.exports = { handle, init, CFG };

@@ -1,0 +1,23 @@
+services:
+  mealheiro:
+    build: .
+    # ou, depois de publicada a imagem: image: ghcr.io/paulogoncalves2002/mealheiro:latest
+    container_name: mealheiro
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      TZ: Europe/Lisbon
+      # Opcional: cria a conta de administrador no primeiro arranque (senão, cria-a na página).
+      # ADMIN_USERNAME: admin
+      # ADMIN_PASSWORD: muda-esta-palavra-passe
+      # Opcional: chave da Alpha Vantage para cotações (cada utilizador também pode pôr a sua).
+      # ALPHA_VANTAGE_KEY: ""
+      # Põe true se acederes por HTTPS (proxy reverso), para o cookie de sessão só ir por HTTPS.
+      COOKIE_SECURE: "false"
+      # Põe true atrás de um proxy reverso, para o limite de tentativas de login usar o IP real.
+      TRUST_PROXY: "false"
+    # No Unraid, os ficheiros em appdata costumam pertencer a nobody:users (99:100).
+    # user: "99:100"
