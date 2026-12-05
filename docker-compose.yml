@@ -15,6 +15,10 @@ services:
       - com.centurylinklabs.watchtower.enable=true
     environment:
       TZ: Europe/Lisbon
+      # Utilizador e grupo donos da pasta de dados (o contentor corrige o dono sozinho ao arrancar).
+      # No Unraid, os ficheiros em appdata pertencem a nobody:users: põe PUID 99 e PGID 100.
+      PUID: "1000"
+      PGID: "1000"
       # Opcional: cria a conta de administrador no primeiro arranque (senão, cria-a na página).
       # ADMIN_USERNAME: admin
       # ADMIN_PASSWORD: muda-esta-palavra-passe
@@ -24,8 +28,6 @@ services:
       COOKIE_SECURE: "false"
       # Põe true atrás de um proxy reverso, para o limite de tentativas de login usar o IP real.
       TRUST_PROXY: "false"
-    # No Unraid, os ficheiros em appdata pertencem a nobody:users (99:100).
-    # user: "99:100"
     logging:
       driver: json-file
       options:

@@ -14,7 +14,7 @@
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/PauloGoncalves2002/mealheiro/main/unraid/mealheiro.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/PauloGoncalves2002/mealheiro/main/public/icon.png</Icon>
-  <ExtraParams>--user 99:100</ExtraParams>
+  <ExtraParams/>
   <PostArgs/>
   <CPUset/>
   <DonateText/>
@@ -23,6 +23,8 @@
   <Config Name="Porta da interface web" Target="8080" Default="8080" Mode="tcp" Description="Porta onde a interface web fica disponível." Type="Port" Display="always" Required="true" Mask="false">8080</Config>
   <Config Name="Dados" Target="/data" Default="/mnt/user/appdata/mealheiro" Mode="rw" Description="Onde ficam os utilizadores, as definições e os movimentos importados. Faz cópia de segurança desta pasta." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/mealheiro</Config>
   <Config Name="Fuso horário" Target="TZ" Default="Europe/Lisbon" Mode="" Description="Fuso horário do contentor." Type="Variable" Display="always" Required="false" Mask="false">Europe/Lisbon</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="Utilizador dono da pasta de dados (99 = nobody no Unraid)." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Grupo dono da pasta de dados (100 = users no Unraid)." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
   <Config Name="Utilizador administrador (opcional)" Target="ADMIN_USERNAME" Default="" Mode="" Description="Se preencheres este campo e o seguinte, a conta de administrador é criada no primeiro arranque. Se os deixares vazios, crias a conta na página." Type="Variable" Display="always" Required="false" Mask="false"/>
   <Config Name="Palavra-passe do administrador (opcional)" Target="ADMIN_PASSWORD" Default="" Mode="" Description="Mínimo 8 caracteres. Só é usada se ainda não houver nenhum utilizador." Type="Variable" Display="always" Required="false" Mask="true"/>
   <Config Name="Chave Alpha Vantage (opcional)" Target="ALPHA_VANTAGE_KEY" Default="" Mode="" Description="Chave grátis de alphavantage.co para atualizar cotações. Cada utilizador também pode pôr a sua em Definições." Type="Variable" Display="advanced" Required="false" Mask="true"/>

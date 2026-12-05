@@ -272,7 +272,27 @@ async function handle(req, res) {
   }
 }
 
+// Se o processo arranca como root (no contentor), passa a pasta de dados para PUID:PGID e larga os
+// privilégios. Assim funciona mesmo quando o Docker cria a pasta montada como root.
+async function dropPrivileges() {
+  if (typeof process.getuid !== 'function' || process.getuid() !== 0 || !process.env.PUID) return;
+  const uid = +process.env.PUID, gid = +(process.env.PGID || process.env.PUID);
+  if (!Number.isInteger(uid) || !Number.isInteger(gid) || uid < 0 || gid < 0) throw new Error('PUID/PGID inválidos');
+  if (uid === 0) return;
+  await fsp.mkdir(CFG.dataDir, { recursive: true });
+  const fix = async p => {
+    const st = await fsp.lstat(p);
+    if (st.uid !== uid || st.gid !== gid) await fsp.lchown(p, uid, gid);
+    if (st.isDirectory()) for (const n of await fsp.readdir(p)) await fix(path.join(p, n));
+  };
+  await fix(CFG.dataDir);
+  process.setgroups([gid]);
+  process.setgid(gid);
+  process.setuid(uid);
+}
+
 async function init() {
+  await dropPrivileges();
   await fsp.mkdir(path.join(CFG.dataDir, 'users'), { recursive: true });
   USERS = await readJson(usersFile(), []);
   SESSIONS = await readJson(sessionsFile(), {});
@@ -292,7 +312,16 @@ if (require.main === module) {
     });
     const stop = () => { srv.close(); writeJson(sessionsFile(), SESSIONS).finally(() => process.exit(0)); };
     process.on('SIGTERM', stop); process.on('SIGINT', stop);
-  }).catch(e => { console.error('Falha ao arrancar:', e); process.exit(1); });
+  }).catch(e => {
+    if (e.code === 'EACCES' || e.code === 'EPERM') {
+      const uid = process.getuid ? process.getuid() : '?', gid = process.getgid ? process.getgid() : '?';
+      console.error(`Falha ao arrancar: sem permissão para escrever em ${e.path || CFG.dataDir}.\n` +
+        `O servidor corre como ${uid}:${gid}, mas a pasta de dados pertence a outro utilizador.\n` +
+        `Tira o --user / user: da configuração e usa PUID e PGID (a imagem corrige o dono sozinha),\n` +
+        `ou corrige à mão no anfitrião: chown -R ${uid}:${gid} <pasta montada em ${CFG.dataDir}>`);
+    } else console.error('Falha ao arrancar:', e);
+    process.exit(1);
+  });
 }
 
 module.exports = { handle, init, CFG };
