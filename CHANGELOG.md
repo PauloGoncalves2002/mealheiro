@@ -9,6 +9,16 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
+- Navegação nova: à esquerda o que se vê (Resumo, Rendimentos, Gastos, Investimentos) e à direita o que
+  se gere (Movimentos, Importar e as Definições no ícone ⚙). No telemóvel passa a ser uma barra em baixo.
+- Páginas novas **Rendimentos** e **Gastos**, com o detalhe por categoria que estava no Resumo, os
+  maiores gastos e o rendimento de cada mês comparado com a média.
+- O **Resumo** fica com os números principais e o gráfico.
+- Categorias e Regras passam para **Movimentos**, os Formatos de importação para **Importar** e a chave
+  das cotações para **Investimentos**. As Definições ficam só com Aparência, IA, Dados, Conta e Utilizadores.
+- Cada página tem o seu endereço (por exemplo `#/movimentos/regras`), por isso o botão voltar do
+  browser e os favoritos funcionam.
+
 ## 0.4.0 — 2026-12-05
 
 - Gráfico principal: o eixo pode mostrar anos, meses, semanas ou dias.

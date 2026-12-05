@@ -6,7 +6,8 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 
 ## O que faz
 
-- **Resumo interativo:** rendimento, despesas, poupança e saldo por período, gráfico mensal com cores à escolha, despesas por categoria e subcategoria. Toca em qualquer barra ou mês para ver os movimentos.
+- **Resumo interativo:** rendimento, gastos, poupança e saldo por período e um gráfico por ano, mês, semana ou dia com cores à escolha. Toca em qualquer mês para ver os movimentos.
+- **Rendimentos e Gastos:** cada um na sua página, com o detalhe por categoria e subcategoria, os maiores gastos e o rendimento de cada mês.
 - **Movimentos:** pesquisa, filtros, edição em massa, divisão de um movimento por várias categorias e exportação para CSV.
 - **Regras automáticas:** cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data, dia do mês) e aplica-se quando todas ou qualquer uma se cumprem. As regras correm ao importar ou quando carregas num botão, por isso nunca mudam movimentos já classificados sem pedires.
 - **Categorias configuráveis:** as categorias e as regras de partida são genéricas. Podes mudá-las, apagá-las e exportá-las ou importá-las em JSON.
@@ -26,7 +27,7 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 | Caixa Geral de Depósitos | PDF «Consulta de movimentos» | |
 | **Personalizado** | CSV ou Excel de qualquer banco | Escolhes as colunas de data, descrição e valor (ou débito/crédito), o separador, o formato da data e os decimais |
 
-Para criar um formato: **Definições › Formatos de importação › + Novo formato**. Escolhe um ficheiro de exemplo, escreve o título das colunas (ou o número da coluna) e vês logo os movimentos lidos. Se puseres um *texto de deteção* (por exemplo o nome do banco), o formato é escolhido sozinho ao importar. Os formatos exportam-se em JSON, por isso podes partilhá-los. Se criares um para o teu banco, abre um pull request para o pôr em `formats/`.
+Para criar um formato: **Importar › Formatos de importação › + Novo formato**. Escolhe um ficheiro de exemplo, escreve o título das colunas (ou o número da coluna) e vês logo os movimentos lidos. Se puseres um *texto de deteção* (por exemplo o nome do banco), o formato é escolhido sozinho ao importar. Os formatos exportam-se em JSON, por isso podes partilhá-los. Se criares um para o teu banco, abre um pull request para o pôr em `formats/`.
 
 Os duplicados são ignorados, por isso podes importar extratos que se sobrepõem.
 
@@ -52,7 +53,7 @@ Serve qualquer serviço compatível com a API da OpenAI e a API da Anthropic:
 
 ### Organizar com IA
 
-Em **Definições › Regras** (ou **Categorias**), no cartão **✨ Organizar com IA**, escreve como queres organizar o dinheiro, por exemplo «separa supermercado de restaurantes e cria uma categoria para o cão». A IA vê os teus movimentos agrupados por descrição (os 200 grupos mais frequentes, ou só os que estão sem categoria), as categorias e as regras que já tens, e propõe:
+Em **Movimentos › Regras** (ou **Categorias**), no cartão **✨ Organizar com IA**, escreve como queres organizar o dinheiro, por exemplo «separa supermercado de restaurantes e cria uma categoria para o cão». A IA vê os teus movimentos agrupados por descrição (os 200 grupos mais frequentes, ou só os que estão sem categoria), as categorias e as regras que já tens, e propõe:
 
 - categorias novas e subcategorias novas em categorias que já existem;
 - regras com condições, como as que fazes à mão.
@@ -103,7 +104,7 @@ npm start
 
 ## Aparência
 
-O botão no cabeçalho muda entre **claro**, **automático** (segue o sistema) e **escuro**. Em **Definições** (a roda dentada ⚙ no canto superior direito) › **Aparência** escolhes também o tema de cores (Oceano, Floresta, Ametista, Coral, Âmbar ou Grafite, cada um com tons próprios para o modo claro e o escuro) e o **preto OLED** para o modo escuro. A escolha fica guardada na tua conta.
+O botão no cabeçalho muda entre **claro**, **automático** (segue o sistema) e **escuro**. Em **Definições** (a roda dentada ⚙ à direita na barra de páginas) › **Aparência** escolhes também o tema de cores (Oceano, Floresta, Ametista, Coral, Âmbar ou Grafite, cada um com tons próprios para o modo claro e o escuro) e o **preto OLED** para o modo escuro. A escolha fica guardada na tua conta.
 
 ## Configuração
 

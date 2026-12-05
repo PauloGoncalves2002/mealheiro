@@ -115,7 +115,6 @@ input[type=checkbox],input[type=radio]{accent-color:var(--s1)}
 .switch span::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:var(--t2);transition:transform .15s,background-color .15s}
 .switch input:checked+span{background:var(--s1);border-color:var(--s1)}.switch input:checked+span::after{transform:translateX(18px);background:var(--on-acc)}
 .switch input:focus-visible+span{outline:2px solid var(--ring);outline-offset:2px}
-@media (max-width:560px){header.top h1 .nm{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 .pp.on,.b.on{background:color-mix(in srgb,var(--s1) 16%,var(--surface));color:var(--t1);border-color:var(--s1)}
 /* ---------- gráfico principal: categorias/subcategorias ---------- */
@@ -126,8 +125,24 @@ input[type=checkbox],input[type=radio]{accent-color:var(--s1)}
 button.segt{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;font-size:12px;border-radius:999px}
 button.segt.cat{font-weight:600}button.segt i{width:9px;height:9px;border-radius:2px;flex:none}
 button.segt.off{opacity:.42;text-decoration:line-through}button.segt.off i{background:var(--t2)!important}
-/* ---------- canto: definições e versão ---------- */
-.gear{display:grid;place-items:center;width:34px;height:34px;border-radius:999px;border:1px solid var(--line);background:var(--chip);color:var(--t2);cursor:pointer;padding:0}
-.gear:hover{color:var(--t1)}.gear.on{background:color-mix(in srgb,var(--s1) 16%,var(--surface));border-color:var(--s1);color:var(--s1)}
-.gear svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* ---------- navegação: à esquerda o que se vê, à direita o que se gere ---------- */
+nav#nav{justify-content:space-between;gap:16px}
+nav .ng{display:flex;gap:6px;flex:none}
+nav .tabb{display:inline-flex;align-items:center;gap:6px}
+nav .tabb .ic{display:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav .tabb.gear{padding:0;width:36px;height:36px;justify-content:center}nav .tabb.gear .ic{display:block}
+header.top .pg{display:none;font-size:17px}
+.subnav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+/* telemóvel: barra fixa em baixo só com ícones; o nome da página vai para o cabeçalho */
+@media (max-width:720px){
+ header.top{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--bg)}
+ header.top .in{padding-bottom:10px}header.top .bar1{margin-bottom:0}
+ header.top h1 .nm{display:none}header.top .pg{display:inline}
+ nav#nav{position:fixed;left:0;right:0;bottom:0;z-index:20;margin:0;gap:0;padding:6px 6px calc(6px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line);overflow:visible}
+ nav .ng{flex:4;gap:2px;justify-content:space-around}nav .ng.nr{flex:3;border-left:1px solid var(--line);margin-left:4px;padding-left:4px}
+ nav .tabb,nav .tabb.gear{flex:1;justify-content:center;width:auto;height:44px;padding:0;border-radius:12px;background:transparent;color:var(--t2)}
+ nav .tabb .ic{display:block;width:22px;height:22px}nav .tabb .lb{display:none}
+ nav .tabb.on,nav .tabb.gear.on{background:color-mix(in srgb,var(--s1) 16%,var(--surface));color:var(--s1)}
+ main{padding-bottom:90px}#ver{bottom:70px}
+}
 #ver{position:fixed;right:8px;bottom:6px;font-size:10px;color:var(--t2);opacity:.55;pointer-events:none;z-index:1;font-variant-numeric:tabular-nums}

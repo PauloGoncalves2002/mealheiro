@@ -162,7 +162,7 @@ async function avCall(key, params) {
 async function quotes(u, body) {
   const st = await readJson(path.join(userDir(u.id), 'settings.json'), {}) || {};
   const key = (st.avKey || '').trim() || CFG.avKey;
-  if (!key) throw httpErr(400, 'Falta a chave da Alpha Vantage (Definições › Cotações)');
+  if (!key) throw httpErr(400, 'Falta a chave da Alpha Vantage (Investimentos › Cotações)');
   const syms = [...new Set((body.symbols || []).map(s => String(s).trim().toUpperCase()).filter(s => /^[A-Z0-9.\-:^]{1,20}$/.test(s)))].slice(0, 50);
   const out = { quotes: {}, errors: {}, eurusd: null };
   if (body.fx) {
