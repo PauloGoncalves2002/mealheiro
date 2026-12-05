@@ -34,8 +34,7 @@ const DEFAULT_CATS=[
  {name:'Investimentos',kind:'income',subs:['Juros','Dividendos','Rendas']},
  {name:'Estado',kind:'income',subs:['Reembolso de IRS','Prestações sociais']},
  {name:'Outros rendimentos',kind:'income',subs:['Presentes','Depósitos','Não identificado']},
- {name:'Transferências',kind:'other',sys:true,subs:['Contas próprias','Pessoas']},
- {name:'Terceiros',kind:'other',sys:true,subs:[]},
+ {name:'Transferências',kind:'other',sys:true,subs:['Internas','De terceiros']},
  {name:OUT,kind:'other',sys:true,subs:[NOCAT,'Levantamentos']},
 ];
 // nomes antigos (categorias planas) -> categoria/subcategoria (para regras importadas de versões antigas)
@@ -45,9 +44,9 @@ const DEFAULT_RULES = [
  // Regras genéricas de partida, pensadas para bancos portugueses. Edita-as, apaga-as ou acrescenta as tuas em Movimentos › Regras.
  ['\\bSALARIO\\b|\\bVENCIMENTO\\b|ORDENADO','Salário','Ordenado','income'],
  ['REEMBOLSO ?(DE )?IRS|REEMB\\.? ?IRS','Estado','Reembolso de IRS','income'],
- ['benef iguais|entre contas proprias|TRF\\.? ?P/ CONTA PROPRIA','Transferências','Contas próprias','transfer'],
+ ['benef iguais|entre contas proprias|TRF\\.? ?P/ CONTA PROPRIA','Transferências','Internas','transfer'],
  ['Dep\\.? ?Num|DEPOSITO NUMERARIO','Outros rendimentos','Depósitos','income'],
- ['IPS/|TRF MBW|MB WAY|Trf imediata|Trf crédito|TRANSFERENCIA','Transferências','Pessoas','sign'],
+ ['IPS/|TRF MBW|MB WAY|Trf imediata|Trf crédito|TRANSFERENCIA','Transferências','De terceiros','sign'],
  ['NETFLIX|SPOTIFY|DISNEY|HBO|AMAZON PRIME|YOUTUBE|APPLE\\.COM|GOOGLE','Lazer e hobbies','Streaming e media','expense'],
  ['\\bMEO\\b|NOS COMUNIC|VODAFONE|\\bDIGI\\b|NOWO','Casa','Internet e telemóvel','expense'],
  ['EDP|GALP ENERGIA|ENDESA|IBERDROLA|GOLDENERGY|AGUAS|SMAS|EPAL','Casa','Água, luz e gás','expense'],
@@ -198,13 +197,26 @@ function migrateLeisure(st){
     const j=st.rules.findIndex(r=>r.category===OUT&&r.sub==='Levantamentos'); st.rules.splice(j<0?st.rules.length:j,0,...add);
   }
 }
+// 0.5: Transferências fica com Internas (Contas próprias) e De terceiros (Pessoas + a antiga categoria Terceiros).
+// O tipo de cada movimento (transferência própria, terceiros neutro, pelo sinal) não muda.
+function migrateTransfers(st){
+  st.catsV=8; const N='Transferências', I='Internas', D='De terceiros', RN={'Contas próprias':I,'Pessoas':D};
+  const tc=getCat('Terceiros'), merge=!!tc&&tc.sys;
+  const fix=r=>{ if(r.category===N&&RN[r.sub]) r.sub=RN[r.sub]; else if(merge&&r.category==='Terceiros'){ r.category=N; r.sub=D; } };
+  st.rules.forEach(fix); Object.values(st.overrides).forEach(fix); Object.values(st.splits).forEach(a=>a.forEach(fix));
+  if(merge){ st.cats=st.cats.filter(c=>c!==tc); for(const k of Object.keys(st.catAlias)) if(st.catAlias[k]==='Terceiros') st.catAlias[k]=N; }
+  let c=getCat(N); if(!c){ c={name:N,kind:'other',sys:true,subs:[]}; const j=st.cats.findIndex(x=>x.name===OUT); st.cats.splice(j<0?st.cats.length:j,0,c); }
+  c.subs=[...new Set([I,D,...c.subs.map(x=>RN[x]||x)])];
+  if(merge) for(const sb of tc.subs) ensureCat(N,sb);
+}
 function migrate(){
   const st=S.settings;
   st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{});
-  if(!st.cats||!st.cats.length){ st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS)); st.catsV=7; }
+  if(!st.cats||!st.cats.length){ st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS)); st.catsV=8; }
   if(!st.catsV) migrateIncomeCats(st);
   if(st.catsV<3) migrateExpenseCats(st);
   if(st.catsV<7) migrateLeisure(st);
+  if(st.catsV<8) migrateTransfers(st);
   for(const r of st.rules) if(r.sub===undefined){ const l=LEGACY[r.category]; if(l){ r.category=l[0]; r.sub=l[1]; } else r.sub=''; }
   for(const o of Object.values(st.overrides)) if(o.sub===undefined){ const l=LEGACY[o.category]; if(l){ o.category=l[0]; o.sub=l[1]; } else o.sub=''; }
   if(!st.rulesV){ st.rules=[...st.rules, ...DEFAULT_RULES.map(r=>{ const [c,s]=resolveDef(r.category,r.sub); return {pattern:r.pattern,category:c,sub:s,kind:r.kind}; })]; st.rulesV=2; }

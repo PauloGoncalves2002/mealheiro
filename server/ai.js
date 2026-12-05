@@ -187,7 +187,7 @@ Devolve um JSON assim:
  "rules": [ { "name": "nome curto", "match": "all" | "any", "conds": [ { "f": "text", "op": "contains", "v": ["PALAVRA1", "PALAVRA2"] } ], "category": "Nome", "sub": "Sub 1" ou "", "kind": "expense" | "income" | "transfer" | "pass" | "sign" } ]
 }
 Regras para a resposta:
-- Em "categories" põe só categorias NOVAS ou categorias existentes às quais acrescentas subcategorias (com o nome exatamente igual ao atual e só as subcategorias novas). Não mudes as categorias do sistema (Transferências, Terceiros, Outros), a não ser para lhes juntar subcategorias se o pedido o justificar.
+- Em "categories" põe só categorias NOVAS ou categorias existentes às quais acrescentas subcategorias (com o nome exatamente igual ao atual e só as subcategorias novas). Não mudes as categorias do sistema (Transferências, Outros), a não ser para lhes juntar subcategorias se o pedido o justificar.
 - Cada regra tem de usar uma categoria e subcategoria que existam (atuais ou em "categories").
 - Condições: "f" pode ser text (descrição + contraparte + nota), desc, cp, account, amount (com sinal, negativo = saída), abs (valor absoluto), dir, date, day (dia do mês).
   Operadores: texto → contains, ncontains, is, nis, starts, ends, regex; account → is, nis; amount/abs/day → gt, lt, eq, between (2 valores); dir → in (entrada) ou out (saída), sem valores; date → after, before, between (AAAA-MM-DD).
