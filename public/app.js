@@ -249,8 +249,15 @@ const label=(c,s)=>s?c+' › '+s:c;
 //  manual  valor escrito à mão em datas (histórico)
 //  qty     quantidade × cotação (cripto, ouro, ações fora da DEGIRO…); cada atualização fica no histórico
 //  degiro  posições da DEGIRO (separador Investimentos)
-const ACC_TYPES={bank:{l:'Banco',ic:'🏦',mode:'tx',g:'liq'},cash:{l:'Carteira física',ic:'👛',mode:'tx',g:'liq'},broker:{l:'Corretora',ic:'📈',mode:'manual',g:'inv'},
-  crypto:{l:'Cripto (carteira ou corretora)',ic:'🪙',mode:'qty',g:'inv'},metal:{l:'Ouro e metais',ic:'🥇',mode:'qty',g:'inv'},realestate:{l:'Imobiliário',ic:'🏠',mode:'manual',g:'bens'},other:{l:'Outro',ic:'📦',mode:'manual',g:'bens'}};
+// ícones SVG de traço (24×24), no estilo dos da navegação
+const ACC_TYPES={
+  bank:{l:'Banco',mode:'tx',g:'liq',ic:'<path d="M3 21h18"/><path d="M5 21v-10M9.5 21v-10M14.5 21v-10M19 21v-10"/><path d="M12 3 21 8H3z"/>'},
+  cash:{l:'Carteira física',mode:'tx',g:'liq',ic:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M6 7 15 4l1.2 3"/><path d="M21 11h-4a2 2 0 0 0 0 4h4"/>'},
+  broker:{l:'Corretora',mode:'manual',g:'inv',ic:'<path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/>'},
+  crypto:{l:'Cripto (carteira ou corretora)',mode:'qty',g:'inv',ic:'<circle cx="12" cy="12" r="9"/><path d="M9.5 7.5h3.75a2.25 2.25 0 0 1 0 4.5H9.5zM9.5 12h4.25a2.25 2.25 0 0 1 0 4.5H9.5zM9.5 7.5v9M11 6v1.5M13 6v1.5M11 16.5V18M13 16.5V18"/>'},
+  metal:{l:'Ouro e metais',mode:'qty',g:'inv',ic:'<path d="M2.5 20h9l-1.5-5H4z"/><path d="M12.5 20h9l-1.5-5H14z"/><path d="M7.5 14h9L15 9H9z"/>'},
+  realestate:{l:'Imobiliário',mode:'manual',g:'bens',ic:'<path d="M3 11 12 4l9 7"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-6h4v6"/>'},
+  other:{l:'Outro',mode:'manual',g:'bens',ic:'<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>'}};
 const ACC_GROUPS=[['liq','Liquidez'],['inv','Investimentos'],['bens','Bens']];
 const VAL_MODES={tx:'Saldo dos movimentos',manual:'Valor à mão (histórico)',qty:'Quantidade × cotação',degiro:'Posições da DEGIRO'};
 const OZ_G=31.1034768, METALS=['XAU','XAG','XPT','XPD'];
@@ -297,7 +304,11 @@ function accDetail(w){ const a=w.a;
   if(a.mode==='degiro') return 'posições da DEGIRO';
   if(a.mode==='qty') return (a.qty!=null&&a.qty!==''?String(+a.qty).replace('.',','):'?')+' '+esc(a.unit||a.sym||'un.')+' × '+(a.price!=null?eur(a.price):'sem preço');
   return (a.values||[]).length+' valores registados'; }
-const accLabel=a=>accType(a).ic+' '+a.name;
+const accLabel=a=>a.name;
+const GCOL={liq:'var(--cb)',inv:'var(--cv)',bens:'var(--s2)'};
+const accIcon=a=>{ const T=accType(a); return `<svg class="aic" viewBox="0 0 24 24" aria-hidden="true" style="color:${GCOL[T.g]}">${T.ic}</svg>`; };
+// ícone + nome, para HTML (nas <option> fica só o nome)
+const accHtml=a=>accIcon(a)+esc(a.name);
 const catGroups=()=>{ const o={expense:0,income:1,other:2}; return S.settings.cats.map((c,i)=>[c,i]).sort((a,b)=>(o[a[0].kind]-o[b[0].kind])||a[1]-b[1]).map(x=>x[0]); };
 function catOptions(cur){ return catGroups().map(c=>`<optgroup label="${esc(c.name)}"><option value="${esc(c.name+SEP)}" ${cur===c.name+SEP?'selected':''}>${esc(c.name)} (geral)</option>${c.subs.map(s=>`<option value="${esc(c.name+SEP+s)}" ${cur===c.name+SEP+s?'selected':''}>${esc(s)}</option>`).join('')}</optgroup>`).join(''); }
 const catSelect=(cur,cls,blank)=>`<select class="${cls}">${blank?'<option value="">— escolher —</option>':''}${catOptions(cur)}</select>`;
@@ -877,7 +888,7 @@ function vMov(D){
   if(S.sec.mov!=='lista') return subnav('mov')+vOrg(S.sec.mov);
   const f=S.f, cn=catGroups().map(c=>c.name), rows=movFiltered(D);
   const shown=rows.slice(0,S.limit);
-  return subnav('mov')+`<div class="row"><select id="fa"><option value="">Todas as contas</option>${ACC_GROUPS.map(([g,l])=>{ const L=D.wallet.filter(w=>w.g===g&&w.n); return L.length?`<optgroup label="${l}">${L.map(w=>`<option value="${esc(w.a.name)}" ${f.acc===w.a.name?'selected':''}>${esc(accLabel(w.a))}</option>`).join('')}</optgroup>`:''; }).join('')}</select>${f.acc&&accFind(f.acc)&&accFind(f.acc).mode==='tx'?`<button class="b" id="faman" title="Adicionar um movimento à mão nesta conta">+ Movimento</button>`:''}
+  return subnav('mov')+`<div class="row"><select id="fa"><option value="">Todas as contas</option>${ACC_GROUPS.map(([g,l])=>{ const L=D.wallet.filter(w=>w.g===g&&w.n); return L.length?`<optgroup label="${l}">${L.map(w=>`<option value="${esc(w.a.name)}" ${f.acc===w.a.name?'selected':''}>${esc(w.a.name)}</option>`).join('')}</optgroup>`:''; }).join('')}</select>${f.acc&&accFind(f.acc)&&accFind(f.acc).mode==='tx'?`<button class="b" id="faman" title="Adicionar um movimento à mão nesta conta">+ Movimento</button>`:''}
    <select id="fk"><option value="">Todos os tipos</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${f.kind===k?'selected':''}>${v}</option>`).join('')}</select>
    <select id="fc"><option value="">Todas as categorias</option>${cn.map(c=>`<option ${f.cat===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
    <input type="month" id="fm" value="${f.m}"><input type="search" id="fq" placeholder="Pesquisar…" value="${esc(f.q)}">
@@ -886,7 +897,7 @@ function vMov(D){
   <div class="card" id="bulk"><div class="row" style="margin:0"><b id="bcount">${S.sel.size} selecionados</b>${catSelect('','bc',true)}<select class="bk"><option value="">Manter tipo</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="b pri" id="bapply">Aplicar aos selecionados</button><button class="b" id="bclear">Limpar seleção</button></div><div class="mut" style="margin-top:4px">Marca as linhas (ou o quadrado do cabeçalho para todas as ${rows.length} filtradas), escolhe a categoria e/ou o tipo e aplica.</div></div>
   <div class="card tw"><table><thead><tr><th><input type="checkbox" id="selall"></th><th>Data</th><th>Conta</th><th>Descrição</th><th class="n">Valor</th><th>Categoria</th><th>Tipo</th><th></th></tr></thead><tbody>
   ${shown.map(t=>{ const can=t.kind==='expense'||t.kind==='income';
-   return `<tr data-id="${esc(t.id)}"><td><input type="checkbox" class="sel" ${S.sel.has(t.id)?'checked':''}></td><td>${t.date}</td><td>${esc((t.acc&&accById(t.acc)?accType(accById(t.acc)).ic+' ':'')+t.account)}${t.src==='manual'?' <span class="pill" title="Escrito à mão">à mão</span>':''}</td><td title="${esc([t.counterparty,t.memo].filter(Boolean).join(' '))}">${esc(t.desc.slice(0,60))}</td><td class="n ${cls(t.amount)}">${eur(t.amount)}</td>
+   return `<tr data-id="${esc(t.id)}"><td><input type="checkbox" class="sel" ${S.sel.has(t.id)?'checked':''}></td><td>${t.date}</td><td>${t.acc&&accById(t.acc)?accHtml(accById(t.acc)):esc(t.account)}${t.src==='manual'?' <span class="pill" title="Escrito à mão">à mão</span>':''}</td><td title="${esc([t.counterparty,t.memo].filter(Boolean).join(' '))}">${esc(t.desc.slice(0,60))}</td><td class="n ${cls(t.amount)}">${eur(t.amount)}</td>
    <td>${t.nparts?`<button class="b spl" title="Editar divisão">✂ Dividida em ${t.nparts}</button>`:catSelect(t.category+SEP+t.sub,'ic')}</td><td><select class="ik">${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${t.kind===k?'selected':''}>${v}</option>`).join('')}</select></td>
    <td style="white-space:nowrap">${can&&!t.nparts?`<button class="b spl" title="Dividir por várias categorias">✂</button>`:''}${t.src==='manual'?`<button class="b mrow" title="Apagar movimento escrito à mão">✕</button>`:''}</td></tr>`; }).join('')}
   </tbody></table></div>${rows.length>shown.length?`<button class="b" id="more">Mostrar mais (${rows.length-shown.length})</button>`:''}`;
@@ -896,7 +907,7 @@ function invAccCard(D){
   const L=D.wallet.filter(w=>(w.g==='inv'||w.g==='bens')&&!w.a.hidden); if(!L.length) return '';
   const tot=sum(L,w=>w.val||0);
   return `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Investimentos e bens por conta</h2><b>${eur(tot)}</b></div><div class="tw"><table><thead><tr><th>Conta</th><th>Detalhe</th><th>Atualizado</th><th class="n">Valor</th><th class="n">Peso</th></tr></thead><tbody>
-   ${L.sort((a,b)=>(b.val||0)-(a.val||0)).map(w=>`<tr data-acc="${esc(w.a.id)}"><td>${esc(accLabel(w.a))}</td><td class="mut">${accDetail(w)}</td><td>${w.upd?fdate(w.upd):'–'}</td><td class="n"><b>${w.val==null?'–':eur(w.val)}</b></td><td class="n">${tot>0&&w.val!=null?pct(w.val/tot):'–'}</td></tr>`).join('')}</tbody></table></div>
+   ${L.sort((a,b)=>(b.val||0)-(a.val||0)).map(w=>`<tr data-acc="${esc(w.a.id)}"><td>${accHtml(w.a)}</td><td class="mut">${accDetail(w)}</td><td>${w.upd?fdate(w.upd):'–'}</td><td class="n"><b>${w.val==null?'–':eur(w.val)}</b></td><td class="n">${tot>0&&w.val!=null?pct(w.val/tot):'–'}</td></tr>`).join('')}</tbody></table></div>
    <div class="row" style="margin:8px 0 0"><button class="b gocontas">Gerir contas</button>${L.some(w=>w.a.mode==='qty'&&w.a.sym&&w.a.qsrc!=='none')?'<button class="b" id="accq">Atualizar cotações</button>':''}<span class="mut">${esc(S.accMsg||'')}</span></div></div>`;
 }
 function vInv(D){
@@ -941,7 +952,7 @@ function vImp(D){
    <div class="mut" style="margin-top:8px">Duplicados são ignorados automaticamente, por isso podes reenviar extratos sobrepostos.${S.dbOk?'':' <b class="neg">Servidor indisponível: os dados só ficam nesta sessão.</b>'}</div></div>
   ${S.log.length?`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Registo</h2><button class="b" id="logclr">Limpar</button></div>${S.log.map(l=>`<div style="font-size:13px;margin:4px 0" class="${l.ok?'':'neg'}">${l.ok?'✓':'✗'} <span class="mut">${l.at}</span> ${esc(l.msg)}</div>`).join('')}</div>`:''}
   <div class="card"><h2>Cobertura por conta</h2><div class="mut" style="margin-bottom:6px">Muda nomes, tipos e junta contas em <a href="#/movimentos/contas" class="gocontas">Movimentos › Contas</a>.</div><div class="tw"><table><thead><tr><th>Conta</th><th>De</th><th>Até</th><th class="n">Mov.</th><th class="n">Último saldo</th></tr></thead><tbody>
-   ${accs.map(a=>`<tr><td>${esc(accFind(a.name)?accLabel(accFind(a.name)):a.name)}</td><td>${a.first.slice(0,10)}</td><td>${a.last.slice(0,10)}</td><td class="n">${a.n}</td><td class="n">${eur(a.bal)}</td></tr>`).join('')}
+   ${accs.map(a=>`<tr><td>${accFind(a.name)?accHtml(accFind(a.name)):esc(a.name)}</td><td>${a.first.slice(0,10)}</td><td>${a.last.slice(0,10)}</td><td class="n">${a.n}</td><td class="n">${eur(a.bal)}</td></tr>`).join('')}
    ${D.dg.length?`<tr><td>DEGIRO (transações)</td><td>${D.dg.map(t=>t.date).sort()[0]}</td><td>${D.dg.map(t=>t.date).sort().at(-1)}</td><td class="n">${D.dg.length}</td><td></td></tr>`:''}</tbody></table></div></div>
   <div class="card"><h2>Importações</h2><div class="tw"><table><thead><tr><th>Ficheiro</th><th>Origem</th><th>Período</th><th class="n">Linhas</th><th></th></tr></thead><tbody>
    ${bl.map(b=>`<tr><td>${esc(b.filename)}</td><td>${esc(b.account||b.source)}</td><td>${b.from}→${b.to}</td><td class="n">${b.count}</td><td><button class="b del" data-id="${esc(b.id)}">Remover</button></td></tr>`).join('')||'<tr><td colspan="5" class="mut">Nada importado.</td></tr>'}</tbody></table></div></div>
@@ -954,7 +965,6 @@ function catCard(c,idx){
    <div class="row" style="margin:8px 0 0"><input class="sadd" placeholder="Nova subcategoria"><button class="b sadd-b">Adicionar</button></div></div>`;
 }
 // ---------- Movimentos › Contas ----------
-const GCOL={liq:'var(--cb)',inv:'var(--cv)',bens:'var(--s2)'};
 const monthEnd=k=>{ const [y,m]=k.split('-').map(Number); return new Date(Date.UTC(y,m,0)).toISOString().slice(0,10); };
 // património no fim de cada mês, empilhado por grupo (liquidez, investimentos, bens)
 function patrimonyChart(D){
@@ -976,7 +986,7 @@ function patrimonyChart(D){
 function vContas(D){
   const W=D.wallet, vis=W.filter(w=>!w.a.hidden), tot=sum(vis,w=>w.val||0), hid=W.filter(w=>w.a.hidden);
   const hasQ=W.some(w=>w.a.mode==='qty'&&w.a.sym&&w.a.qsrc!=='none');
-  const row=w=>`<tr data-acc="${esc(w.a.id)}"><td><b>${esc(w.T.ic+' '+w.a.name)}</b><div class="mut" style="font-size:11px">${esc(w.T.l)} · ${esc(VAL_MODES[w.a.mode]||'')}</div></td><td class="mut">${accDetail(w)}</td><td>${w.upd?fdate(w.upd):'–'}</td><td class="n ${cls(w.val||0)}"><b>${w.val==null?'–':eur(w.val)}</b></td>
+  const row=w=>`<tr data-acc="${esc(w.a.id)}"><td><b>${accHtml(w.a)}</b><div class="mut" style="font-size:11px">${esc(w.T.l)} · ${esc(VAL_MODES[w.a.mode]||'')}</div></td><td class="mut">${accDetail(w)}</td><td>${w.upd?fdate(w.upd):'–'}</td><td class="n ${cls(w.val||0)}"><b>${w.val==null?'–':eur(w.val)}</b></td>
     <td style="white-space:nowrap">${w.a.mode==='tx'?`<button class="b accmov" title="Adicionar um movimento à mão">+ Movimento</button>`:''}${w.n?`<button class="b accsee" title="Ver os movimentos desta conta">Ver</button>`:''}<button class="b accedit">Editar</button></td></tr>`;
   const grp=([g,l])=>{ const L=vis.filter(w=>w.g===g); if(!L.length) return ''; const t=sum(L,w=>w.val||0);
     return `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">${l}</h2><b>${eur(t)}</b></div><div class="tw"><table><thead><tr><th>Conta</th><th>Detalhe</th><th>Atualizado</th><th class="n">Valor</th><th></th></tr></thead><tbody>${L.sort((a,b)=>(b.val||0)-(a.val||0)).map(row).join('')}</tbody></table></div></div>`; };
@@ -1001,7 +1011,7 @@ function renderAcc(){
   const m=document.createElement('div'); m.className='modal';
   m.innerHTML=`<div class="card"><h2>${ed.id?'Editar conta':'Nova conta'}</h2>
    <div class="row"><input id="aname" placeholder="Nome, ex.: Carteira, Binance, Casa de Braga" value="${esc(a.name)}" style="flex:1"></div>
-   <div class="row"><span class="mut">Tipo</span><select id="atype">${Object.entries(ACC_TYPES).map(([k,T])=>`<option value="${k}" ${a.type===k?'selected':''}>${T.ic} ${esc(T.l)}</option>`).join('')}</select>
+   <div class="row"><span class="mut">Tipo</span><select id="atype">${Object.entries(ACC_TYPES).map(([k,T])=>`<option value="${k}" ${a.type===k?'selected':''}>${esc(T.l)}</option>`).join('')}</select>
     <span class="mut">Valor</span><select id="amode">${Object.entries(VAL_MODES).filter(([k])=>k!=='degiro'||a.mode==='degiro'||D.dg.length).map(([k,l])=>`<option value="${k}" ${a.mode===k?'selected':''}>${esc(l)}</option>`).join('')}</select></div>
    ${a.mode==='tx'?`<div class="row"><span class="mut">Saldo inicial (antes do primeiro movimento)</span><input id="aopen" inputmode="decimal" value="${esc(String(a.open||0).replace('.',','))}" style="width:110px"></div>
     <div class="mut" style="font-size:12px;margin-bottom:8px">Se o extrato traz o saldo, é esse que conta. Sem saldo no extrato (ou numa conta só com movimentos à mão, como a carteira física), o valor é o saldo inicial mais os movimentos.</div>
@@ -1066,7 +1076,7 @@ function openManual(accId){ S.medit={accId,date:new Date().toISOString().slice(0
 function renderManual(){
   document.querySelectorAll('.modal').forEach(m=>m.remove()); const e=S.medit; if(!e) return; const a=accById(e.accId); if(!a) return;
   const m=document.createElement('div'); m.className='modal';
-  m.innerHTML=`<div class="card"><h2>Novo movimento em ${esc(accLabel(a))}</h2>
+  m.innerHTML=`<div class="card"><h2>Novo movimento em ${accHtml(a)}</h2>
    <div class="row"><input type="date" id="mdate" value="${esc(e.date)}"><select id="mdir"><option value="out" ${e.dir==='out'?'selected':''}>Saída (−)</option><option value="in" ${e.dir==='in'?'selected':''}>Entrada (+)</option></select><input id="mamt" inputmode="decimal" placeholder="Valor em €" value="${esc(e.amount)}" style="width:110px"></div>
    <div class="row"><input id="mdesc" placeholder="Descrição, ex.: Café, Levantamento, Compra de BTC" value="${esc(e.desc)}" style="flex:1"></div>
    <div class="row"><span class="mut">Categoria</span>${catSelect(e.cat,'mcat',true).replace('— escolher —','— pelas regras —')}<select id="mkind"><option value="">Tipo pelo sinal</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${e.kind===k?'selected':''}>${v}</option>`).join('')}</select></div>
