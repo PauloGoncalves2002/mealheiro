@@ -102,10 +102,10 @@ function send(res, status, body, headers = {}) {
   res.writeHead(status, { 'Content-Type': isJson ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
   res.end(isJson ? JSON.stringify(body) : body);
 }
-function readBody(req) {
+function readBody(req, limit = CFG.maxBody) {
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
-    req.on('data', c => { size += c.length; if (size > CFG.maxBody) { reject(httpErr(413, 'Pedido demasiado grande')); req.destroy(); } else chunks.push(c); });
+    req.on('data', c => { size += c.length; if (size > limit) { reject(httpErr(413, 'Pedido demasiado grande')); req.destroy(); } else chunks.push(c); });
     req.on('end', () => { if (!size) return resolve({}); try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch (e) { reject(httpErr(400, 'JSON inválido')); } });
     req.on('error', reject);
   });
@@ -215,17 +215,22 @@ async function handleApi(req, res, url) {
     if (m === 'PUT') { await writeJson(file, checkBatch(await readBody(req), id)); return send(res, 200, { ok: true }); }
     if (m === 'DELETE') { await fsp.rm(file, { force: true }); return send(res, 200, { ok: true }); }
   }
+  // Cópia de todos os dados do utilizador. O formato { app, version, settings, batches } é o mesmo da
+  // app "Finanças pessoais" (artefacto do Claude), por isso as cópias passam de uma para a outra.
   if (p === 'export' && m === 'GET') {
     const st = await loadState(u); if (st.settings) delete st.settings.avKey;
     return send(res, 200, { app: 'mealheiro', version: 1, exportedAt: new Date().toISOString(), ...st }, { 'Content-Disposition': 'attachment; filename="mealheiro.json"' });
   }
   if (p === 'restore' && m === 'POST') {
-    const b = await readBody(req);
-    if (!b || typeof b.settings !== 'object' || !Array.isArray(b.batches)) throw httpErr(400, 'Cópia inválida');
-    const batches = b.batches.map(x => checkBatch(x, String(x && x.id || '')));
+    const b = await readBody(req, CFG.maxBody * 4);
+    if (!b || typeof b !== 'object' || !Array.isArray(b.batches)) throw httpErr(400, 'Cópia inválida');
+    if (b.settings != null && (typeof b.settings !== 'object' || Array.isArray(b.settings))) throw httpErr(400, 'Cópia inválida');
+    const seen = new Set(), batches = [];
+    for (const x of b.batches) { const bt = checkBatch(x, String(x && x.id || '')); if (!seen.has(bt.id)) { seen.add(bt.id); batches.push(bt); } }
+    const settings = { ...(b.settings || {}) }; delete settings.id;
     const old = await readJson(path.join(userDir(u.id), 'settings.json'), {}) || {};
     await wipeUser(u.id);
-    await writeJson(path.join(userDir(u.id), 'settings.json'), { ...b.settings, avKey: old.avKey || b.settings.avKey || '' });
+    if (b.settings) await writeJson(path.join(userDir(u.id), 'settings.json'), { ...settings, avKey: old.avKey || settings.avKey || '' });
     for (const x of batches) await writeJson(path.join(userDir(u.id), 'batches', x.id + '.json'), x);
     return send(res, 200, { ok: true, batches: batches.length });
   }

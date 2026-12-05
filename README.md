@@ -65,6 +65,10 @@ npm install --omit=optional
 npm start
 ```
 
+## Aparência
+
+O botão no cabeçalho muda entre **claro**, **automático** (segue o sistema) e **escuro**. Em **Definições › Aparência** escolhes também o tema de cores (Oceano, Floresta, Ametista, Coral, Âmbar ou Grafite, cada um com tons próprios para o modo claro e o escuro) e o **preto OLED** para o modo escuro. A escolha fica guardada na tua conta.
+
 ## Configuração
 
 | Variável | Por omissão | Para que serve |

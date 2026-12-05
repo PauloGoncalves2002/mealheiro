@@ -5,11 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mealheiro</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#f5f6f8">
 <link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
 </head>
 <body>
-<header><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h1>🐷 Mealheiro</h1><div id="who"></div></div>
-<nav id="nav"></nav></header>
+<header class="top"><div class="in">
+ <div class="bar1"><h1><span class="logo" aria-hidden="true">🐷</span><span class="nm">Mealheiro</span></h1>
+  <div class="right"><div data-modesw></div><div id="who"></div></div></div>
+ <nav id="nav"></nav></div></header>
 <main id="main"><div class="card">A carregar…</div></main>
 <div id="tip"></div>
 <script src="parsers.js"></script>
