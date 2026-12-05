@@ -242,6 +242,18 @@ function partsOf(t){
   return [{category:t.category,sub:t.sub,amount:t.amount}];
 }
 const label=(c,s)=>s?c+' › '+s:c;
+// ---------- ícones da interface (SVG de traço, nunca emojis) ----------
+const UI_IC={
+ scissors:'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/>',
+ x:'<path d="M18 6 6 18M6 6l12 12"/>',
+ trash:'<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>',
+ updown:'<path d="m7 15 5 5 5-5M7 9l5-5 5 5"/>', up:'<path d="m18 15-6-6-6 6"/>', down:'<path d="m6 9 6 6 6-6"/>', right:'<path d="m9 6 6 6-6 6"/>',
+ alert:'<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>',
+ ok:'<circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+ fail:'<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>',
+ redo:'<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
+ ai:'<path d="M9.5 3 11 7.5 15.5 9 11 10.5 9.5 15 8 10.5 3.5 9 8 7.5z"/><path d="m18 13 .9 2.1L21 16l-2.1.9L18 19l-.9-2.1L15 16l2.1-.9z"/>'};
+const ico=(n,cls)=>`<svg class="sv${cls?' '+cls:''}" viewBox="0 0 24 24" aria-hidden="true">${UI_IC[n]}</svg>`;
 
 // ---------- contas (bancos, corretoras, carteira física, cripto, imobiliário, ouro…) ----------
 // Cada conta junta os nomes que aparecem nos extratos (aliases) e diz como se calcula o seu valor:
@@ -659,7 +671,7 @@ const segVal=(m,kind,g)=>g.sks.reduce((x,sk)=>x+(segHidden(kind,sk)?0:(m.seg[kin
 function segPanel(SG){
   const kinds=['income','expense'].filter(k=>S.ser[SEGK[k][0]]&&SG[k].list.length); if(!kinds.length) return '';
   const nh=kinds.reduce((x,k)=>x+SG[k].list.reduce((y,o)=>y+o.subs.filter(([s])=>segHidden(k,o.c+SEP+s)).length,0),0);
-  const head=`<div class="row" style="gap:6px;margin-bottom:${S.segOpen?6:0}px"><button class="b pp ${S.segOpen?'on':''}" id="segtog" aria-expanded="${S.segOpen}">${S.det==='sub'?'Subcategorias':'Categorias'}${nh?` · ${nh} escondida${nh>1?'s':''}`:''} ${S.segOpen?'▴':'▾'}</button>${nh?'<button class="b pp segall" data-v="1">Mostrar todas</button>':''}</div>`;
+  const head=`<div class="row" style="gap:6px;margin-bottom:${S.segOpen?6:0}px"><button class="b pp ${S.segOpen?'on':''}" id="segtog" aria-expanded="${S.segOpen}">${S.det==='sub'?'Subcategorias':'Categorias'}${nh?` · ${nh} escondida${nh>1?'s':''}`:''} ${ico(S.segOpen?'up':'down')}</button>${nh?'<button class="b pp segall" data-v="1">Mostrar todas</button>':''}</div>`;
   if(!S.segOpen) return head;
   const colOf=(k,c,s)=>{ const g=SG[k].segs.find(x=>s!=null?x.key===c+SEP+s:x.c===c)||SG[k].segs.find(x=>x.c===c)||SG[k].segs[0]; return g?g.col:'var(--t2)'; };
   const chip=(k,c,s,name,cls,hid)=>`<button class="b segt ${cls}${hid?' off':''}" data-k="${k}" data-c="${esc(c)}"${s!=null?` data-s="${esc(s)}"`:''} aria-pressed="${!hid}" title="${hid?'Mostrar':'Esconder'} ${esc(name)}"><i style="background:${colOf(k,c,s)}"></i>${esc(name)}</button>`;
@@ -719,7 +731,7 @@ function drillRows(D,tx){
     else if(d.kind){ if(d.kind==='inv'?!D.invIds.has(t.id):t.kind!==d.kind) continue; }
     else if(flows.length&&!((on.inc&&t.kind==='income')||(on.exp&&t.kind==='expense')||(on.inv&&D.invIds.has(t.id)))) continue;
     else if(S.hid.size&&(t.kind==='income'||t.kind==='expense')){ const ps=partsOf(t).filter(p=>!segHidden(t.kind,p.category+SEP+(p.sub||''))); if(!ps.length) continue; if(ps.length<partsOf(t).length){ amt=sum(ps,p=>p.amount); part=ps.map(p=>label(p.category,p.sub)).join(' + '); } }
-    out.push({t,amt,part,cat:part?part:(t.nparts?'✂ dividida':label(t.category,t.sub))});
+    out.push({t,amt,part,cat:part?part:(t.nparts?'dividida':label(t.category,t.sub))});
   }
   const {k,d:dir}=S.sort, f={date:r=>r.t.date+String(1e6+(r.t.order||0)),desc:r=>(r.t.desc||'').toLowerCase(),acc:r=>r.t.account,amt:r=>r.amt,abs:r=>Math.abs(r.amt),cat:r=>r.cat.toLowerCase()}[k]||(r=>r.t.date);
   out.sort((a,b)=>{ const x=f(a),y=f(b); return (x<y?-1:x>y?1:0)*dir; });
@@ -729,12 +741,12 @@ function drillPanel(D,tx){
   if(!drActive()) return '';
   const d=S.dr, rows=drillRows(D,tx), shown=rows.slice(0,S.drLim), KL={expense:'Despesas',income:'Rendimento',inv:'Investido'};
   const parts=[d.kind?KL[d.kind]:'Movimentos', d.cat?label(d.cat,d.sub==null?'':(d.sub||'(geral)')):'', d.m?bLabel(d.m,true):''].filter(Boolean);
-  const chips=[d.m?`<button class="b pp drx" data-x="m" title="Tirar o filtro do período">${bLabel(d.m,true)} ✕</button>`:'', d.cat?`<button class="b pp drx" data-x="cat" title="Tirar o filtro da categoria">${esc(label(d.cat,d.sub==null?'':(d.sub||'(geral)')))} ✕</button>`:(d.kind?`<button class="b pp drx" data-x="kind">${KL[d.kind]} ✕</button>`:'')].join('');
-  const th=(k,l,n)=>`<th class="srt${n?' n':''}" data-k="${k}" aria-sort="${S.sort.k===k?(S.sort.d>0?'ascending':'descending'):'none'}">${S.sort.k===k?`<b>${l} ${S.sort.d>0?'▲':'▼'}</b>`:l+' <span class="mut">↕</span>'}</th>`;
+  const chips=[d.m?`<button class="b pp drx" data-x="m" title="Tirar o filtro do período">${bLabel(d.m,true)} ${ico('x')}</button>`:'', d.cat?`<button class="b pp drx" data-x="cat" title="Tirar o filtro da categoria">${esc(label(d.cat,d.sub==null?'':(d.sub||'(geral)')))} ${ico('x')}</button>`:(d.kind?`<button class="b pp drx" data-x="kind">${KL[d.kind]} ${ico('x')}</button>`:'')].join('');
+  const th=(k,l,n)=>`<th class="srt${n?' n':''}" data-k="${k}" aria-sort="${S.sort.k===k?(S.sort.d>0?'ascending':'descending'):'none'}">${S.sort.k===k?`<b>${l} ${ico(S.sort.d>0?'up':'down')}</b>`:l+' <span class="mut">'+ico('updown')+'</span>'}</th>`;
   const inS=sum(rows.filter(r=>r.amt>0),r=>r.amt), outS=sum(rows.filter(r=>r.amt<0),r=>r.amt);
   return `<div class="card" id="drill"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">${esc(parts.join(' · '))}</h2><button class="b" id="mclose">Fechar</button></div>
    <div class="row">${chips}<input type="search" id="dq" placeholder="Filtrar nesta lista…" style="flex:1;min-width:140px"></div>
-   <div class="row" style="margin-bottom:6px"><span class="mut" style="font-size:12px">Ordenar:</span>${[['date','Data'],['amt','Valor'],['abs','Maiores'],['desc','Descrição'],['cat','Categoria']].map(([k,l])=>`<button class="b pp srtb ${S.sort.k===k?'on':''}" data-k="${k}">${l}${S.sort.k===k?(S.sort.d>0?' ▲':' ▼'):''}</button>`).join('')}</div>
+   <div class="row" style="margin-bottom:6px"><span class="mut" style="font-size:12px">Ordenar:</span>${[['date','Data'],['amt','Valor'],['abs','Maiores'],['desc','Descrição'],['cat','Categoria']].map(([k,l])=>`<button class="b pp srtb ${S.sort.k===k?'on':''}" data-k="${k}">${l}${S.sort.k===k?' '+ico(S.sort.d>0?'up':'down'):''}</button>`).join('')}</div>
    <div class="mut" id="dsum" style="margin-bottom:6px">${rows.length} movimentos · entradas ${eur(inS)} · saídas ${eur(outS)}${rows.length?' · média '+eur((inS+outS)/rows.length):''}${!d.cat&&!d.kind&&['inc','exp','inv'].some(q=>S.ser[q])?' (filtrados pelas séries e categorias ativas do gráfico)':''}</div>
    <div class="tw"><table><thead><tr>${th('date','Data')}${th('acc','Conta')}${th('desc','Descrição')}${th('amt','Valor',1)}${th('cat','Categoria')}</tr></thead><tbody>${shown.map(r=>{ const t=r.t;
      return `<tr data-id="${esc(t.id)}" data-q="${esc([t.desc,t.counterparty,t.memo,t.account,r.cat,String(r.amt.toFixed(2)).replace('.',',')].filter(Boolean).join(' ').toLowerCase())}" data-a="${r.amt}"><td>${fdate(t.date)}</td><td>${esc(t.account.slice(0,14))}</td><td title="${esc([t.counterparty,t.memo].filter(Boolean).join(' '))}">${esc(t.desc.slice(0,52))}${D.invIds.has(t.id)?' <span class="pill">→ corretora</span>':''}</td><td class="n ${cls(r.amt)}">${eur(r.amt)}</td><td>${t.nparts?esc(r.cat):catSelect(t.category+SEP+t.sub,'dcat')}</td></tr>`; }).join('')||'<tr><td colspan="5" class="mut">Sem movimentos.</td></tr>'}</tbody></table></div>
@@ -762,11 +774,11 @@ function catTotals(tx,kind){
 }
 // barras clicáveis por categoria; abrem as subcategorias e a lista de movimentos (S.dr)
 function catBars(list,c,kind){
-  const bar=(cl,name,v,max,tot,attrs,on,tp)=>`<div class="bar clk ${cl}${on?' on':''}" role="button" tabindex="0" ${attrs} data-tip="${esc(tp)}"><span>${esc(name)}</span><span class="t"><i style="width:${Math.max(0,v/max*100).toFixed(1)}%"></i></span><span class="n" style="text-align:right">${eur(v,0)}<small>${tot>0?Math.round(v/tot*100)+'%':''}</small></span></div>`;
+  const bar=(cl,name,v,max,tot,attrs,on,tp,suf)=>`<div class="bar clk ${cl}${on?' on':''}" role="button" tabindex="0" ${attrs} data-tip="${esc(tp)}"><span>${esc(name)}${suf||''}</span><span class="t"><i style="width:${Math.max(0,v/max*100).toFixed(1)}%"></i></span><span class="n" style="text-align:right">${eur(v,0)}<small>${tot>0?Math.round(v/tot*100)+'%':''}</small></span></div>`;
   const max=list[0]?list[0][1].t||1:1, tot=sum(list,x=>x[1].t);
   return list.map(([k,o])=>{ const subs=Object.entries(o.s).sort((a,b)=>b[1]-a[1]), selC=S.dr.cat===k&&S.dr.kind===kind, open=S.open.has(kind+SEP+k)||selC;
     const hasSubs=!(subs.length<=1&&(!subs[0]||subs[0][0]===''||subs[0][0]===k)), ca=`data-k="${kind}" data-c="${esc(k)}"`;
-    const head=bar(c,k+(hasSubs?(open?' ▴':' ▾'):''),o.t,max,tot,ca,selC&&S.dr.sub==null,`${k}: ${eur(o.t)}\nToca para ver os movimentos`);
+    const head=bar(c,k,o.t,max,tot,ca,selC&&S.dr.sub==null,`${k}: ${eur(o.t)}\nToca para ver os movimentos`,hasSubs?' '+ico(open?'up':'down'):'');
     if(!hasSubs||!open) return head;
     return head+subs.map(([s2,v])=>bar('sub '+c,s2||'(geral)',v,o.t||1,o.t,`${ca} data-s="${esc(s2)}"`,selC&&S.dr.sub===s2,`${label(k,s2||'(geral)')}: ${eur(v)}`)).join(''); }).join('');
 }
@@ -810,7 +822,7 @@ function vGastos(D){
   ${S.dr.from==='kpi'?drillPanel(D,tx):''}
   <div class="card"><h2>Gastos por categoria</h2>${list.length?catBars(list,'','expense'):'<span class="mut">Sem gastos no período.</span>'}<div class="mut">Toca numa categoria para ver os movimentos e as subcategorias; toca numa subcategoria para ver só essa.</div></div>
   ${S.dr.from==='expense'?drillPanel(D,tx):''}
-  <div class="card"><h2>Maiores gastos</h2><div class="tw"><table><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="n">Valor</th></tr></thead><tbody>${big.map(t=>`<tr><td>${fdate(t.date)}</td><td title="${esc([t.counterparty,t.memo].filter(Boolean).join(' '))}">${esc(t.desc.slice(0,52))}</td><td>${esc(t.nparts?'✂ dividida':label(t.category,t.sub))}</td><td class="n neg">${eur(t.amount)}</td></tr>`).join('')||'<tr><td colspan="4" class="mut">Sem gastos no período.</td></tr>'}</tbody></table></div></div>`;
+  <div class="card"><h2>Maiores gastos</h2><div class="tw"><table><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="n">Valor</th></tr></thead><tbody>${big.map(t=>`<tr><td>${fdate(t.date)}</td><td title="${esc([t.counterparty,t.memo].filter(Boolean).join(' '))}">${esc(t.desc.slice(0,52))}</td><td>${t.nparts?ico('scissors')+' dividida':esc(label(t.category,t.sub))}</td><td class="n neg">${eur(t.amount)}</td></tr>`).join('')||'<tr><td colspan="4" class="mut">Sem gastos no período.</td></tr>'}</tbody></table></div></div>`;
 }
 
 // ---------- vista: Resumo ----------
@@ -839,10 +851,10 @@ function vResumo(D){
   return `${alerts.length?`<div class="warn">${alerts.map(esc).join('<br>')}</div>`:''}
   ${periodBar(D)}
   <div class="grid">
-   <div class="kpi clk" data-go="rend" role="link" tabindex="0"><div class="l">Rendimento</div><div class="v">${eur(inc,0)}</div><div class="s">${eur(inc/months,0)}/mês</div><div class="h">Ver Rendimentos →</div></div>
-   <div class="kpi clk" data-go="gastos" role="link" tabindex="0"><div class="l">Gastos</div><div class="v">${eur(exp,0)}</div><div class="s">${eur(exp/months,0)}/mês</div><div class="h">Ver Gastos →</div></div>
+   <div class="kpi clk" data-go="rend" role="link" tabindex="0"><div class="l">Rendimento</div><div class="v">${eur(inc,0)}</div><div class="s">${eur(inc/months,0)}/mês</div><div class="h">Ver Rendimentos ${ico('right')}</div></div>
+   <div class="kpi clk" data-go="gastos" role="link" tabindex="0"><div class="l">Gastos</div><div class="v">${eur(exp,0)}</div><div class="s">${eur(exp/months,0)}/mês</div><div class="h">Ver Gastos ${ico('right')}</div></div>
    <div class="kpi"><div class="l">Sobra no período</div><div class="v ${cls(inc-exp)}">${eur(inc-exp,0)}</div><div class="s">${inc>0?pct((inc-exp)/inc)+' do rendimento':''}</div></div>
-   <div class="kpi clk" data-gos="contas" role="link" tabindex="0"><div class="l">Património</div><div class="v">${eur(patTot,0)}</div><div class="s">${ACC_GROUPS.map(([g,l])=>{ const v=sum(patVis.filter(w=>w.g===g),w=>w.val||0); return v?l+': '+eur(v,0):''; }).filter(Boolean).join(' · ')||'sem contas'}</div><div class="h">Ver Contas →</div></div>
+   <div class="kpi clk" data-gos="contas" role="link" tabindex="0"><div class="l">Património</div><div class="v">${eur(patTot,0)}</div><div class="s">${ACC_GROUPS.map(([g,l])=>{ const v=sum(patVis.filter(w=>w.g===g),w=>w.val||0); return v?l+': '+eur(v,0):''; }).filter(Boolean).join(' · ')||'sem contas'}</div><div class="h">Ver Contas ${ico('right')}</div></div>
    <div class="kpi" style="grid-column:1/-1"><div class="l">Investimentos (desde sempre)</div><div class="v">${eur(totInv,0)}</div><div class="s"><b>${eur(saved,0)}</b> poupado + <b class="${cls(profit)}">${eur(profit,0)}</b> ${profit>=0?'de lucro':'de prejuízo'} (${saved>0?pct(profit/saved):'–'} sobre o poupado)${ps.priced<ps.n?' · '+(ps.n-ps.priced)+' posições sem preço atual (valorizadas ao custo): atualiza em Investimentos':''}</div></div>
   </div>
   ${(passIn||passOut)?`<div class="card"><h2>Fluxo de terceiros (fora de rendimento/despesas)</h2><div class="mut">Recebido ${eur(passIn,0)} · reencaminhado ${eur(passOut,0)} · diferença <b class="${cls(passIn-passOut)}">${eur(passIn-passOut,0)}</b>. Podes reclassificar em Movimentos.</div></div>`:''}
@@ -898,8 +910,8 @@ function vMov(D){
   <div class="card tw"><table><thead><tr><th><input type="checkbox" id="selall"></th><th>Data</th><th>Conta</th><th>Descrição</th><th class="n">Valor</th><th>Categoria</th><th>Tipo</th><th></th></tr></thead><tbody>
   ${shown.map(t=>{ const can=t.kind==='expense'||t.kind==='income';
    return `<tr data-id="${esc(t.id)}"><td><input type="checkbox" class="sel" ${S.sel.has(t.id)?'checked':''}></td><td>${t.date}</td><td>${t.acc&&accById(t.acc)?accHtml(accById(t.acc)):esc(t.account)}${t.src==='manual'?' <span class="pill" title="Escrito à mão">à mão</span>':''}</td><td title="${esc([t.counterparty,t.memo].filter(Boolean).join(' '))}">${esc(t.desc.slice(0,60))}</td><td class="n ${cls(t.amount)}">${eur(t.amount)}</td>
-   <td>${t.nparts?`<button class="b spl" title="Editar divisão">✂ Dividida em ${t.nparts}</button>`:catSelect(t.category+SEP+t.sub,'ic')}</td><td><select class="ik">${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${t.kind===k?'selected':''}>${v}</option>`).join('')}</select></td>
-   <td style="white-space:nowrap">${can&&!t.nparts?`<button class="b spl" title="Dividir por várias categorias">✂</button>`:''}${t.src==='manual'?`<button class="b mrow" title="Apagar movimento escrito à mão">✕</button>`:''}</td></tr>`; }).join('')}
+   <td>${t.nparts?`<button class="b spl" title="Editar divisão">${ico('scissors')} Dividida em ${t.nparts}</button>`:catSelect(t.category+SEP+t.sub,'ic')}</td><td><select class="ik">${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${t.kind===k?'selected':''}>${v}</option>`).join('')}</select></td>
+   <td style="white-space:nowrap">${can&&!t.nparts?`<button class="b spl" title="Dividir por várias categorias" aria-label="Dividir">${ico('scissors')}</button>`:''}${t.src==='manual'?`<button class="b mrow" title="Apagar movimento escrito à mão" aria-label="Apagar">${ico('trash')}</button>`:''}</td></tr>`; }).join('')}
   </tbody></table></div>${rows.length>shown.length?`<button class="b" id="more">Mostrar mais (${rows.length-shown.length})</button>`:''}`;
 }
 // contas de investimento (corretoras, cripto, ouro…) e bens, com o valor de cada uma
@@ -916,7 +928,7 @@ function vInv(D){
   const conv=(p,price)=> p.ccy==='EUR'?price : p.ccy==='USD'&&I.eurusd? price/I.eurusd : null;
   let totC=0,totV=0,allPriced=true;
   const rows=open.map(p=>{ const c=p.lots.reduce((x,l)=>x+l.cost,0); totC+=c; const pr=S.settings.prices[p.isin], v=pr!=null&&conv(p,pr)!=null?conv(p,pr)*p.qty:null; if(v==null) allPriced=false; else totV+=v;
-    return `<tr><td title="${esc(p.isin)}">${esc(p.name.slice(0,34))}${p.uncovered>0?' <span class="pill" title="Vendas sem compra no CSV">⚠ histórico incompleto</span>':''}</td><td><input class="tk" data-isin="${esc(p.isin)}" value="${esc(tickOf(p.isin))}" placeholder="ex.: AAPL" style="width:70px">${S.settings.quotes[p.isin]?`<div class="mut" style="font-size:11px">${esc(S.settings.quotes[p.isin].date)}</div>`:''}</td><td class="n">${+p.qty.toFixed(4)}</td><td class="n">${eur(c/p.qty)}</td><td class="n">${eur(c)}</td>
+    return `<tr><td title="${esc(p.isin)}">${esc(p.name.slice(0,34))}${p.uncovered>0?' <span class="pill" title="Vendas sem compra no CSV">'+ico('alert','warnc')+' histórico incompleto</span>':''}</td><td><input class="tk" data-isin="${esc(p.isin)}" value="${esc(tickOf(p.isin))}" placeholder="ex.: AAPL" style="width:70px">${S.settings.quotes[p.isin]?`<div class="mut" style="font-size:11px">${esc(S.settings.quotes[p.isin].date)}</div>`:''}</td><td class="n">${+p.qty.toFixed(4)}</td><td class="n">${eur(c/p.qty)}</td><td class="n">${eur(c)}</td>
     <td class="n"><input type="number" step="0.01" data-isin="${esc(p.isin)}" class="pr" value="${pr??''}" placeholder="${esc(p.ccy)}" style="width:90px;min-width:0"></td><td class="n">${v==null?'–':eur(v)}</td><td class="n ${v==null?'':cls(v-c)}">${v==null?'–':eur(v-c)+' ('+pct((v-c)/c)+')'}</td></tr>`; }).join('');
   const years=Object.keys({...I.feeYear}).sort(), rz={}; for(const r of I.realized) rz[r.year]=(rz[r.year]||0)+r.pl;
   const byAsset=I.pos.filter(p=>Math.abs(p.realized)>0.005).sort((a,b)=>b.realized-a.realized);
@@ -950,7 +962,7 @@ function vImp(D){
    <div class="drop" id="drop" style="cursor:default">${S.busy?esc(S.busy):'Escolhe ou arrasta os ficheiros'}<br><small>Reconhecidos automaticamente: ${esc(known.join(', ')||'nenhum')} — podes escolher vários de uma vez</small><div style="margin-top:12px"><input type="file" id="file" multiple accept=".csv,.txt,.xlsx,.xls,.ods,.pdf" style="max-width:100%"></div></div>
    <details style="margin-top:10px"><summary class="mut">O seletor de ficheiros não abre? Cola aqui o conteúdo de um CSV</summary><textarea id="paste" rows="5" style="width:100%;margin-top:6px;font:12px monospace;background:var(--surface);color:var(--t1);border:1px solid var(--line);border-radius:8px" placeholder="Cola o conteúdo do ficheiro CSV (usa o formato escolhido acima)"></textarea><button class="b pri" id="pastego">Importar texto colado</button></details>
    <div class="mut" style="margin-top:8px">Duplicados são ignorados automaticamente, por isso podes reenviar extratos sobrepostos.${S.dbOk?'':' <b class="neg">Servidor indisponível: os dados só ficam nesta sessão.</b>'}</div></div>
-  ${S.log.length?`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Registo</h2><button class="b" id="logclr">Limpar</button></div>${S.log.map(l=>`<div style="font-size:13px;margin:4px 0" class="${l.ok?'':'neg'}">${l.ok?'✓':'✗'} <span class="mut">${l.at}</span> ${esc(l.msg)}</div>`).join('')}</div>`:''}
+  ${S.log.length?`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Registo</h2><button class="b" id="logclr">Limpar</button></div>${S.log.map(l=>`<div style="font-size:13px;margin:4px 0" class="${l.ok?'':'neg'}">${ico(l.ok?'ok':'fail')} <span class="mut">${l.at}</span> ${esc(l.msg)}</div>`).join('')}</div>`:''}
   <div class="card"><h2>Cobertura por conta</h2><div class="mut" style="margin-bottom:6px">Muda nomes, tipos e junta contas em <a href="#/movimentos/contas" class="gocontas">Movimentos › Contas</a>.</div><div class="tw"><table><thead><tr><th>Conta</th><th>De</th><th>Até</th><th class="n">Mov.</th><th class="n">Último saldo</th></tr></thead><tbody>
    ${accs.map(a=>`<tr><td>${accFind(a.name)?accHtml(accFind(a.name)):esc(a.name)}</td><td>${a.first.slice(0,10)}</td><td>${a.last.slice(0,10)}</td><td class="n">${a.n}</td><td class="n">${eur(a.bal)}</td></tr>`).join('')}
    ${D.dg.length?`<tr><td>DEGIRO (transações)</td><td>${D.dg.map(t=>t.date).sort()[0]}</td><td>${D.dg.map(t=>t.date).sort().at(-1)}</td><td class="n">${D.dg.length}</td><td></td></tr>`:''}</tbody></table></div></div>
@@ -961,7 +973,7 @@ function vImp(D){
 function catCard(c,idx){
   return `<div class="card" data-ci="${idx}"><div class="row" style="margin-bottom:6px"><input class="cn" value="${esc(c.name)}" ${c.sys?'disabled':''} style="font-weight:600;max-width:200px">
    <span class="pill">${c.kind==='expense'?'despesa':c.kind==='income'?'rendimento':'sistema'}</span>${c.sys?'':`<button class="b cdel" title="Apagar categoria">Apagar</button>`}</div>
-   <div>${c.subs.map((s,k)=>`<span class="chip"><input class="sn" data-k="${k}" value="${esc(s)}"><button class="b sdel" data-k="${k}" title="Apagar subcategoria">✕</button></span>`).join('')||'<span class="mut">Sem subcategorias.</span>'}</div>
+   <div>${c.subs.map((s,k)=>`<span class="chip"><input class="sn" data-k="${k}" value="${esc(s)}"><button class="b sdel" data-k="${k}" title="Apagar subcategoria" aria-label="Apagar subcategoria">${ico('trash')}</button></span>`).join('')||'<span class="mut">Sem subcategorias.</span>'}</div>
    <div class="row" style="margin:8px 0 0"><input class="sadd" placeholder="Nova subcategoria"><button class="b sadd-b">Adicionar</button></div></div>`;
 }
 // ---------- Movimentos › Contas ----------
@@ -1015,9 +1027,9 @@ function renderAcc(){
     <span class="mut">Valor</span><select id="amode">${Object.entries(VAL_MODES).filter(([k])=>k!=='degiro'||a.mode==='degiro'||D.dg.length).map(([k,l])=>`<option value="${k}" ${a.mode===k?'selected':''}>${esc(l)}</option>`).join('')}</select></div>
    ${a.mode==='tx'?`<div class="row"><span class="mut">Saldo inicial (antes do primeiro movimento)</span><input id="aopen" inputmode="decimal" value="${esc(String(a.open||0).replace('.',','))}" style="width:110px"></div>
     <div class="mut" style="font-size:12px;margin-bottom:8px">Se o extrato traz o saldo, é esse que conta. Sem saldo no extrato (ou numa conta só com movimentos à mão, como a carteira física), o valor é o saldo inicial mais os movimentos.</div>
-    ${manualRows.length?`<details><summary class="mut">Movimentos à mão (${manualRows.length})</summary><div class="tw"><table><tbody>${manualRows.slice(0,100).map(t=>`<tr><td>${fdate(t.date)}</td><td>${esc(t.desc)}</td><td class="n ${cls(t.amount)}">${eur(t.amount)}</td><td><button class="b mdel" data-id="${esc(t.id)}" title="Apagar">✕</button></td></tr>`).join('')}</tbody></table></div></details>`:''}`:''}
+    ${manualRows.length?`<details><summary class="mut">Movimentos à mão (${manualRows.length})</summary><div class="tw"><table><tbody>${manualRows.slice(0,100).map(t=>`<tr><td>${fdate(t.date)}</td><td>${esc(t.desc)}</td><td class="n ${cls(t.amount)}">${eur(t.amount)}</td><td><button class="b mdel" data-id="${esc(t.id)}" title="Apagar" aria-label="Apagar">${ico('trash')}</button></td></tr>`).join('')}</tbody></table></div></details>`:''}`:''}
    ${a.mode==='manual'||a.mode==='qty'?`<div style="margin-bottom:8px"><b style="font-size:13px">${a.mode==='qty'?'Histórico de valores (guardado a cada atualização)':'Valores registados'}</b>
-    <div class="tw"><table><tbody>${(a.values||[]).slice().sort((x,y)=>y.date.localeCompare(x.date)).map(v=>`<tr><td>${fdate(v.date)}</td><td class="n">${eur(+v.value)}</td><td><button class="b vdel" data-d="${esc(v.date)}" title="Apagar">✕</button></td></tr>`).join('')||'<tr><td class="mut">Nenhum valor ainda.</td></tr>'}</tbody></table></div>
+    <div class="tw"><table><tbody>${(a.values||[]).slice().sort((x,y)=>y.date.localeCompare(x.date)).map(v=>`<tr><td>${fdate(v.date)}</td><td class="n">${eur(+v.value)}</td><td><button class="b vdel" data-d="${esc(v.date)}" title="Apagar" aria-label="Apagar">${ico('trash')}</button></td></tr>`).join('')||'<tr><td class="mut">Nenhum valor ainda.</td></tr>'}</tbody></table></div>
     ${a.mode==='manual'?`<div class="row" style="margin-top:6px"><input type="date" id="avd" value="${esc(ed.nv.date)}"><input id="avv" inputmode="decimal" placeholder="Valor em €" value="${esc(ed.nv.value)}" style="width:120px"><button class="b" id="avadd">Registar valor</button></div>`:''}</div>`:''}
    ${a.mode==='qty'?`<div class="row"><span class="mut">Quantidade</span><input id="aqty" inputmode="decimal" value="${esc(a.qty==null?'':String(a.qty).replace('.',','))}" style="width:110px">
      <span class="mut">Unidade</span>${a.type==='metal'?`<select id="aunit">${[['g','gramas'],['oz','onças troy']].map(([k,l])=>`<option value="${k}" ${a.unit===k?'selected':''}>${l}</option>`).join('')}</select>`:`<input id="aunit" value="${esc(a.unit||'')}" placeholder="ex.: BTC" style="width:80px">`}</div>
@@ -1129,13 +1141,13 @@ function vOrg(sec){
    <div class="mut">Volta à lista original e apaga as tuas. As que ainda estiverem em uso por regras ou movimentos ficam, para nenhum movimento perder a categoria.</div></div>
   ${grp('expense','Despesas')}${grp('income','Rendimento')}${grp('other','Sistema (não se apagam)')}`;
   const rulesH=`<h2 style="margin:18px 0 6px">Regras automáticas</h2>
-  <div class="card"><div class="mut" style="margin-bottom:6px">Cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data…) e aplica-se quando <b>todas</b> ou <b>qualquer</b> delas se cumprem. O texto compara-se sem distinguir maiúsculas nem acentos. <b>A ordem conta:</b> vence a primeira regra da lista que corresponder. <b>As regras só correm quando importas movimentos novos</b> (classificam esses) <b>ou quando carregas num botão ↻</b>. Abrir a app ou editar uma regra não muda a categoria de nenhum movimento já existente.</div>
-  <div class="row"><button class="b pri" id="radd">+ Nova regra</button><button class="b" id="rall">↻ Reaplicar todas as regras</button><button class="b" id="rdef">Juntar regras predefinidas (no fim)</button><button class="b" id="rreset">Repor regras predefinidas</button></div><div class="mut" id="rmsg"></div></div>
+  <div class="card"><div class="mut" style="margin-bottom:6px">Cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data…) e aplica-se quando <b>todas</b> ou <b>qualquer</b> delas se cumprem. O texto compara-se sem distinguir maiúsculas nem acentos. <b>A ordem conta:</b> vence a primeira regra da lista que corresponder. <b>As regras só correm quando importas movimentos novos</b> (classificam esses) <b>ou quando carregas num botão ${ico('redo')}</b>. Abrir a app ou editar uma regra não muda a categoria de nenhum movimento já existente.</div>
+  <div class="row"><button class="b pri" id="radd">+ Nova regra</button><button class="b" id="rall">${ico('redo')} Reaplicar todas as regras</button><button class="b" id="rdef">Juntar regras predefinidas (no fim)</button><button class="b" id="rreset">Repor regras predefinidas</button></div><div class="mut" id="rmsg"></div></div>
   ${(()=>{ const cnt=ruleCounts(); return u.map((r,i)=>{ const ok=ruleValid(r); return `<div class="card" data-i="${i}" style="padding:10px;${r.on===false?'opacity:.55':''}"><div class="row" style="margin-bottom:6px;flex-wrap:nowrap;align-items:flex-start"><span class="pill">#${i+1}</span>
-   <div style="flex:1"><b>${esc(r.name||('Regra '+(i+1)))}</b>${r.ai?' <span class="pill">✨ IA</span>':''}<div style="font-size:13px;margin-top:2px">Se ${esc(ruleText(r))}</div><div style="font-size:13px">→ ${esc(label(r.category,r.sub))} · ${esc(RK[r.kind]||r.kind)}</div>
+   <div style="flex:1"><b>${esc(r.name||('Regra '+(i+1)))}</b>${r.ai?' <span class="pill">'+ico('ai','aic2')+' IA</span>':''}<div style="font-size:13px;margin-top:2px">Se ${esc(ruleText(r))}</div><div style="font-size:13px">→ ${esc(label(r.category,r.sub))} · ${esc(RK[r.kind]||r.kind)}</div>
    <div class="mut" style="font-size:12px">${r.on===false?'Desativada':ok?(cnt[i]||0)+' movimentos correspondem (seria a regra vencedora)':'<span class="neg">Condição incompleta ou expressão inválida: a regra não se aplica</span>'}</div></div>
    <label style="display:inline-flex;gap:4px;align-items:center;font-size:12px"><input type="checkbox" class="ron" ${r.on===false?'':'checked'}>Ativa</label></div>
-   <div class="row" style="margin:0"><button class="b redit">Editar</button><button class="b rup" ${i?'':'disabled'} title="Subir">↑</button><button class="b rdn" ${i<u.length-1?'':'disabled'} title="Descer">↓</button><button class="b rap" title="Aplicar só esta regra aos movimentos">↻ Esta</button><button class="b rfrom" title="Aplicar esta regra e as seguintes">↻ A partir daqui</button><button class="b rdup" title="Duplicar">Duplicar</button><button class="b rdel" title="Apagar">✕</button></div></div>`; }).join('')||'<div class="mut">Sem regras.</div>'; })()}`;
+   <div class="row" style="margin:0"><button class="b redit">Editar</button><button class="b rup" ${i?'':'disabled'} title="Subir" aria-label="Subir">${ico('up')}</button><button class="b rdn" ${i<u.length-1?'':'disabled'} title="Descer" aria-label="Descer">${ico('down')}</button><button class="b rap" title="Aplicar só esta regra aos movimentos">${ico('redo')} Esta</button><button class="b rfrom" title="Aplicar esta regra e as seguintes">${ico('redo')} A partir daqui</button><button class="b rdup" title="Duplicar">Duplicar</button><button class="b rdel" title="Apagar" aria-label="Apagar">${ico('trash')}</button></div></div>`; }).join('')||'<div class="mut">Sem regras.</div>'; })()}`;
   if(sec==='rules') return aiOrgCard()+rulesH;
   return aiOrgCard()+catsH+`
   <h2 style="margin:18px 0 6px">Exportar / importar categorias</h2>
@@ -1167,8 +1179,8 @@ function vFormats(){
    ${Object.entries(BUILTIN).map(([k,[l,ext]])=>`<div class="row"><label style="display:inline-flex;gap:6px;align-items:center;min-width:290px"><input type="checkbox" class="bion" data-k="${k}" ${pz[k]?'checked':''}>${esc(l)}</label><span class="mut">Conta</span><input class="bian" data-k="${k}" value="${esc(an[k]||'')}" placeholder="${esc(DEF_ACC[k])}"></div>`).join('')}</div>
   <div class="card"><h2>Formatos personalizados (CSV ou Excel)</h2><div class="mut" style="margin-bottom:8px">Para qualquer banco que exporte CSV ou Excel: diz em que coluna está a data, a descrição e o valor. Se puseres um «texto de deteção» (uma palavra que só aparece nos ficheiros desse banco, como o nome do banco ou um título de coluna), o formato é escolhido sozinho ao importar. Se não, escolhe-o na lista do separador Importar.</div>
    <div class="row"><button class="b pri" id="fadd">+ Novo formato</button><label class="b" style="cursor:pointer">Importar formato (JSON)<input type="file" id="ffile" accept=".json,application/json" style="display:none"></label></div>
-   ${fm.map((f,i)=>`<div class="card" data-fi="${i}" style="padding:10px;margin:8px 0 0"><div class="row" style="margin:0;justify-content:space-between"><div><b>${esc(f.name||'(sem nome)')}</b> <span class="pill">${esc((f.ext||'any').toUpperCase())}</span>${f.ai?' <span class="pill" title="Criado ou adaptado pela IA'+(f.aiAt?' em '+esc(f.aiAt.slice(0,10)):'')+'">✨ IA</span>':''}<div class="mut" style="font-size:12px">Conta: ${esc(f.account||f.name||'—')} · Data: ${esc(f.date||'?')} · Descrição: ${esc(f.desc||'?')} · ${f.amount?'Valor: '+esc(f.amount):'Débito/crédito: '+esc((f.debit||'?')+' / '+(f.credit||'?'))}${f.match?' · Deteta: «'+esc(f.match)+'»':' · Sem deteção automática'}</div></div>
-     <div class="row" style="margin:0"><button class="b fedit">Editar</button><button class="b fexp">Exportar</button><button class="b fdel">✕</button></div></div></div>`).join('')||'<div class="mut" style="margin-top:8px">Ainda não criaste nenhum.</div>'}
+   ${fm.map((f,i)=>`<div class="card" data-fi="${i}" style="padding:10px;margin:8px 0 0"><div class="row" style="margin:0;justify-content:space-between"><div><b>${esc(f.name||'(sem nome)')}</b> <span class="pill">${esc((f.ext||'any').toUpperCase())}</span>${f.ai?' <span class="pill" title="Criado ou adaptado pela IA'+(f.aiAt?' em '+esc(f.aiAt.slice(0,10)):'')+'">'+ico('ai','aic2')+' IA</span>':''}<div class="mut" style="font-size:12px">Conta: ${esc(f.account||f.name||'—')} · Data: ${esc(f.date||'?')} · Descrição: ${esc(f.desc||'?')} · ${f.amount?'Valor: '+esc(f.amount):'Débito/crédito: '+esc((f.debit||'?')+' / '+(f.credit||'?'))}${f.match?' · Deteta: «'+esc(f.match)+'»':' · Sem deteção automática'}</div></div>
+     <div class="row" style="margin:0"><button class="b fedit">Editar</button><button class="b fexp">Exportar</button><button class="b fdel" title="Apagar formato" aria-label="Apagar formato">${ico('trash')}</button></div></div></div>`).join('')||'<div class="mut" style="margin-top:8px">Ainda não criaste nenhum.</div>'}
   </div>`;
 }
 function openFmt(i){ const f=i>=0?JSON.parse(JSON.stringify(S.settings.formats[i])):FMT_NEW(); S.fedit={i,f,prev:null}; renderFmt(); }
@@ -1191,7 +1203,7 @@ function renderFmt(){
    <div class="row">${inp('date','Data *','ex.: Data mov.')}${inp('desc','Descrição *','ex.: Descrição',200)}${inp('valueDate','Data valor','opcional')}</div>
    <div class="row">${inp('amount','Valor (com sinal)','ex.: Montante')}<span class="mut">ou</span>${inp('debit','Débito','ex.: Débito',110)}${inp('credit','Crédito','ex.: Crédito',110)}${sel('invert','Sinal',[['false','Normal'],['true','Inverter (cartões de crédito)']])}</div>
    <div class="row">${inp('balance','Saldo','opcional')}${inp('counterparty','Contraparte','opcional')}${inp('memo','Nota','opcional')}</div>
-   <div class="row"><label class="b" style="cursor:pointer">Testar com um ficheiro<input type="file" id="fprev" accept=".csv,.txt,.xlsx,.xls,.ods" style="display:none"></label>${aiOn()?`<button class="b" id="fai" ${ed.prev?'':'disabled title="Escolhe primeiro um ficheiro de exemplo"'}>✨ Preencher com IA</button>`:''}<span class="mut" id="faimsg" style="font-size:12px"></span></div>
+   <div class="row"><label class="b" style="cursor:pointer">Testar com um ficheiro<input type="file" id="fprev" accept=".csv,.txt,.xlsx,.xls,.ods" style="display:none"></label>${aiOn()?`<button class="b" id="fai" ${ed.prev?'':'disabled title="Escolhe primeiro um ficheiro de exemplo"'}>${ico('ai','aic2')} Preencher com IA</button>`:''}<span class="mut" id="faimsg" style="font-size:12px"></span></div>
    <div class="warn" id="fpv" style="margin:8px 0;overflow:auto">${fmtPreview()}</div>
    <div class="row"><button class="b pri" id="fsave">Guardar</button><button class="b" id="fcancel">Cancelar</button><span class="mut" id="fhint" style="font-size:12px"></span></div></div>`;
   document.body.appendChild(m);
@@ -1314,7 +1326,7 @@ function renderRule(){
    <div class="row"><span>Se</span><select id="rmatch"><option value="all" ${r.match!=='any'?'selected':''}>todas</option><option value="any" ${r.match==='any'?'selected':''}>qualquer uma</option></select><span>das condições se cumprirem:</span></div>
    ${r.conds.map((c,k)=>{ const ty=(FIELDS[c.f]||FIELDS.text)[1]; return `<div class="row cond" data-k="${k}" style="padding:8px;border:1px solid var(--line);border-radius:8px"><select class="cf">${Object.entries(FIELDS).map(([f,[l]])=>`<option value="${f}" ${c.f===f?'selected':''}>${l}</option>`).join('')}</select>
      <select class="cop">${OPS[ty].map(([o,l])=>`<option value="${o}" ${c.op===o?'selected':''}>${l}</option>`).join('')}</select>${ty==='d'?'':val(c,0,ty)}${c.op==='between'?'<span>e</span>'+val(c,1,ty):''}
-     ${r.conds.length>1?'<button class="b cdl" title="Tirar condição">✕</button>':''}<span class="neg cinc" style="font-size:12px">${condTest(c)?'':'incompleta'}</span></div>`; }).join('')}
+     ${r.conds.length>1?'<button class="b cdl" title="Tirar condição" aria-label="Tirar condição">'+ico('x')+'</button>':''}<span class="neg cinc" style="font-size:12px">${condTest(c)?'':'incompleta'}</span></div>`; }).join('')}
    <div class="row"><button class="b" id="cadd">+ Condição</button><span class="mut" style="font-size:12px">No texto, separa vários valores com ; (basta um).</span></div>
    <h2 style="margin:12px 0 6px">Então</h2>
    <div class="row"><span>categoria</span>${catSelect(r.category?r.category+SEP+(r.sub||''):'','recat',true)}<span>tipo</span><select id="rekind">${Object.entries(RK).map(([k,l])=>`<option value="${k}" ${r.kind===k?'selected':''}>${l}</option>`).join('')}</select></div>
@@ -1335,16 +1347,16 @@ function renderRule(){
   q('#rekind','change',e=>{ r.kind=e.target.value; renderRule(); }); q('#repos','change',e=>{ ed.pos=e.target.value; renderRule(); });
   q('#rcancel','click',()=>{ S.redit=null; renderRule(); });
   const save=async apply=>{ clearTimeout(tmr); if(!(ruleValid(r)&&r.category)) return; r.name=(r.name||'').trim(); let idx=ed.i; if(ed.i>=0) S.settings.rules[ed.i]=r; else if(ed.pos==='top'){ S.settings.rules.unshift(r); idx=0; } else { S.settings.rules.push(r); idx=S.settings.rules.length-1; }
-    S.redit=null; renderRule(); await saveSettings(); let n=null; if(apply){ n=applyRules('one',idx); await saveSettings(); } render(); toast(apply?'Regra guardada e aplicada: '+n+' movimentos alterados':'Regra guardada. Só muda movimentos quando a aplicares (↻) ou em importações novas.'); };
+    S.redit=null; renderRule(); await saveSettings(); let n=null; if(apply){ n=applyRules('one',idx); await saveSettings(); } render(); toast(apply?'Regra guardada e aplicada: '+n+' movimentos alterados':'Regra guardada. Só muda movimentos quando a aplicares (botões Reaplicar) ou em importações novas.'); };
   q('#rsave','click',()=>save(false)); q('#rsave2','click',()=>save(true));
 }
 // ---------- IA: organizar categorias e regras a partir de um pedido ----------
 const AIORG_EX=['Separa supermercado de restaurantes e take-away. Quero uma categoria Casa com renda, luz, água e internet.','Cria uma categoria para o meu cão (ração, veterinário, banhos) e outra para o ginásio e desporto.','Organiza tudo o que está sem categoria, com poucas categorias e subcategorias claras.'];
 function aiOrgCard(){
-  if(!aiOn()) return `<div class="card"><h2>✨ Organizar com IA</h2><div class="mut">Descreve como queres organizar os gastos e a IA propõe categorias, subcategorias e regras a partir dos teus movimentos. Para usar, liga a IA em <button class="b pp subsec" data-t="def" data-s="ai">Definições › Inteligência artificial</button>.</div></div>`;
+  if(!aiOn()) return `<div class="card"><h2>${ico('ai','aic2')} Organizar com IA</h2><div class="mut">Descreve como queres organizar os gastos e a IA propõe categorias, subcategorias e regras a partir dos teus movimentos. Para usar, liga a IA em <button class="b pp subsec" data-t="def" data-s="ai">Definições › Inteligência artificial</button>.</div></div>`;
   const o=S.aiorgF||(S.aiorgF={req:'',onlyUncat:false});
   const nUn=derive().bank.filter(t=>t.category===OUT&&t.sub===NOCAT).length;
-  return `<div class="card"><h2>✨ Organizar com IA</h2><div class="mut" style="margin-bottom:8px">Descreve como queres organizar o teu dinheiro. A IA olha para os teus movimentos (agrupados por descrição) e propõe categorias, subcategorias e regras. Vês tudo antes de aceitar e escolhes o que fica.</div>
+  return `<div class="card"><h2>${ico('ai','aic2')} Organizar com IA</h2><div class="mut" style="margin-bottom:8px">Descreve como queres organizar o teu dinheiro. A IA olha para os teus movimentos (agrupados por descrição) e propõe categorias, subcategorias e regras. Vês tudo antes de aceitar e escolhes o que fica.</div>
    <textarea id="aoreq" rows="3" style="width:100%;font:inherit;background:var(--surface);color:var(--t1);border:1px solid var(--line);border-radius:8px;padding:8px" placeholder="ex.: ${esc(AIORG_EX[0])}">${esc(o.req)}</textarea>
    <div class="row" style="margin:6px 0">${AIORG_EX.map((x,i)=>`<button class="b pp aoex" data-i="${i}" title="${esc(x)}">${esc(x.split(/[.,]/)[0])}</button>`).join('')}</div>
    <div class="row"><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="aouncat" ${o.onlyUncat?'checked':''}>Só os movimentos sem categoria (${nUn})</label>
@@ -1383,7 +1395,7 @@ function renderAiOrg(){
   document.querySelectorAll('.modal').forEach(m=>m.remove()); const o=S.aiorg; if(!o) return; const p=o.prop;
   const m=document.createElement('div'); m.className='modal';
   const cnt=o.selR.size, tot=new Set(p.rules.filter((r,i)=>o.selR.has(i)).flatMap(r=>r.hits.map(t=>t.id))).size;
-  m.innerHTML=`<div class="card" style="max-width:760px"><h2>✨ Proposta da IA</h2>${p.notes?`<div class="warn" style="margin-bottom:10px">${esc(p.notes)}</div>`:''}
+  m.innerHTML=`<div class="card" style="max-width:760px"><h2>${ico('ai','aic2')} Proposta da IA</h2>${p.notes?`<div class="warn" style="margin-bottom:10px">${esc(p.notes)}</div>`:''}
    <h2 style="margin:10px 0 6px;font-size:15px">Categorias e subcategorias novas</h2>
    ${p.categories.map((c,i)=>`<label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input type="checkbox" class="aoc" data-i="${i}" ${o.selC.has(i)?'checked':''}><span><b>${esc(c.name)}</b> <span class="pill">${c.exists?'já existe':c.kind==='income'?'rendimento':c.kind==='other'?'sistema':'despesa'}</span>${c.subs.length?`<br><span class="mut" style="font-size:13px">${c.exists?'+ ':''}${c.subs.map(esc).join(' · ')}</span>`:''}</span></label>`).join('')||'<div class="mut">Nenhuma: as regras usam as categorias que já tens.</div>'}
    <h2 style="margin:14px 0 6px;font-size:15px">Regras (${p.rules.length})</h2>
@@ -1391,7 +1403,7 @@ function renderAiOrg(){
      <br><span style="font-size:13px">Se ${esc(ruleText(r))}</span>
      <br><span class="mut" style="font-size:12px">${!r.ok?'<span class="neg">Condição inválida</span>':r.hits.length?`${r.hits.length} movimentos${r.uncat?` (${r.uncat} sem categoria)`:''} · ex.: ${r.ex.map(esc).join(' · ')}`:'Não corresponde a nenhum movimento atual'}${r.missing&&!o.selC.size?' · a categoria é criada':''}</span></span></label>`).join('')||'<div class="mut">Nenhuma regra proposta.</div>'}
    <div class="row" style="margin-top:12px"><span>Pôr as regras</span><select id="aoplace"><option value="top" ${o.place==='top'?'selected':''}>no início da lista (ganham às atuais)</option><option value="end" ${o.place==='end'?'selected':''}>no fim da lista</option><option value="replace" ${o.place==='replace'?'selected':''}>no lugar de todas as atuais</option></select></div>
-   <div class="row"><span>Aplicar já</span><select id="aoapply"><option value="uncat" ${o.apply==='uncat'?'selected':''}>só aos movimentos sem categoria</option><option value="auto" ${o.apply==='auto'?'selected':''}>a todos, menos os que classifiquei à mão</option><option value="none" ${o.apply==='none'?'selected':''}>não aplicar (só em importações novas ou com ↻)</option></select></div>
+   <div class="row"><span>Aplicar já</span><select id="aoapply"><option value="uncat" ${o.apply==='uncat'?'selected':''}>só aos movimentos sem categoria</option><option value="auto" ${o.apply==='auto'?'selected':''}>a todos, menos os que classifiquei à mão</option><option value="none" ${o.apply==='none'?'selected':''}>não aplicar (só em importações novas ou ao reaplicar)</option></select></div>
    <div class="row"><button class="b pri" id="aook" ${cnt||o.selC.size?'':'disabled'}>Aceitar ${cnt} regras${o.selC.size?' e '+o.selC.size+' categorias':''}</button><button class="b" id="aoredo">Pedir outra proposta</button><button class="b" id="aocancel">Cancelar</button><span class="mut" style="font-size:12px">As regras escolhidas abrangem ${tot} movimentos.</span></div></div>`;
   document.body.appendChild(m);
   const q=(sel,ev,fn)=>m.querySelectorAll(sel).forEach(e=>e.addEventListener(ev,fn));
@@ -1445,12 +1457,12 @@ function renderSplit(){
   document.querySelectorAll('.modal').forEach(m=>m.remove()); const sp=S.split; if(!sp) return;
   const st=splitState(), m=document.createElement('div'); m.className='modal';
   m.innerHTML=`<div class="card"><h2>Dividir transação</h2><div class="mut" style="margin-bottom:8px">${esc(sp.date)} · ${esc((sp.desc||'').slice(0,50))} · <b>${eur(sp.tot)}</b> ${sp.neg?'(despesa)':'(rendimento)'}</div>
-   ${sp.parts.map((p,i)=>`<div class="row" data-i="${i}">${catSelect(p.k,'sk',true)}<input class="sa" type="number" step="0.01" min="0" inputmode="decimal" value="${esc(p.a)}" style="width:90px" placeholder="€"><button class="b srest" title="Usar o valor que falta">=</button>${sp.parts.length>2?`<button class="b sdelp">✕</button>`:''}</div>`).join('')}
-   <div class="row"><button class="b" id="sadd">+ Parte</button><span id="srem" class="${st.rem===0?'pos':'neg'}">${st.rem===0?'Soma certa ✓':'Falta distribuir '+eur(st.rem)}</span></div>
+   ${sp.parts.map((p,i)=>`<div class="row" data-i="${i}">${catSelect(p.k,'sk',true)}<input class="sa" type="number" step="0.01" min="0" inputmode="decimal" value="${esc(p.a)}" style="width:90px" placeholder="€"><button class="b srest" title="Usar o valor que falta">=</button>${sp.parts.length>2?`<button class="b sdelp" title="Apagar parte" aria-label="Apagar parte">${ico('trash')}</button>`:''}</div>`).join('')}
+   <div class="row"><button class="b" id="sadd">+ Parte</button><span id="srem" class="${st.rem===0?'pos':'neg'}">${st.rem===0?'Soma certa '+ico('ok'):'Falta distribuir '+eur(st.rem)}</span></div>
    <div class="row" style="margin-top:12px"><button class="b pri" id="ssave" ${st.ok?'':'disabled'}>Guardar</button><button class="b" id="scancel">Cancelar</button>${sp.had?'<button class="b" id="sdrop">Remover divisão</button>':''}</div></div>`;
   document.body.appendChild(m);
   const q=(s,fn)=>m.querySelectorAll(s).forEach(fn), idx=e=>+e.target.closest('.row').dataset.i;
-  const upd=()=>{ const s=splitState(); const r=m.querySelector('#srem'); r.textContent=s.rem===0?'Soma certa ✓':'Falta distribuir '+eur(s.rem); r.className=s.rem===0?'pos':'neg'; m.querySelector('#ssave').disabled=!s.ok; };
+  const upd=()=>{ const s=splitState(); const r=m.querySelector('#srem'); r.innerHTML=s.rem===0?'Soma certa '+ico('ok'):'Falta distribuir '+eur(s.rem); r.className=s.rem===0?'pos':'neg'; m.querySelector('#ssave').disabled=!s.ok; };
   q('.sk',e=>e.addEventListener('change',ev=>{ sp.parts[idx(ev)].k=ev.target.value; upd(); }));
   q('.sa',e=>e.addEventListener('input',ev=>{ sp.parts[idx(ev)].a=ev.target.value; upd(); }));
   q('.srest',e=>e.addEventListener('click',ev=>{ const i=idx(ev), o=sp.parts[i]; const s=splitState(); const cur=s.c(o.a); const v=Math.max(0,(cur+Math.round(s.rem*100)))/100; o.a=v?v.toFixed(2):''; renderSplit(); }));
@@ -1628,7 +1640,7 @@ function bind(D){
   on('#rall','click',e=>{ if(!needOk(e,'Confirmar? (apaga categorias manuais dos movimentos abrangidos por regras)')) return; doApply('all',0,'Todas as regras'); });
   on('#rreset','click',async e=>{ if(!needOk(e,'Confirmar? (apaga as tuas regras e fica com as '+DEFAULT_RULES.length+' predefinidas)')) return;
     S.settings.rules=DEFAULT_RULES.map(r=>{ const [c,sb]=resolveDef(r.category,r.sub); return fromPattern(r.pattern,c,sb,r.kind); }); await saveSettings(); render();
-    toast('Regras repostas. Os movimentos já classificados não mudam: usa ↻ Reaplicar para os reclassificar.'); });
+    toast('Regras repostas. Os movimentos já classificados não mudam: usa «Reaplicar todas as regras» para os reclassificar.'); });
   on('#rdef','click',async e=>{ if(!needOk(e,'Confirmar? (acrescenta '+DEFAULT_RULES.length+' regras)')) return; for(const r of DEFAULT_RULES){ const [c,sb]=resolveDef(r.category,r.sub); S.settings.rules.push(fromPattern(r.pattern,c,sb,r.kind)); } await saveSettings(); render(); });
   // exportar / importar categorias
   const catJson=()=>JSON.stringify({versao:1,categorias:S.settings.cats.map(c=>({nome:c.name,tipo:c.kind,sub:c.subs}))},null,1);
