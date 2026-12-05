@@ -113,7 +113,7 @@ function condTest(c){
   if(ty==='n'){ const a=num(v[0]), b=num(v[1]); if(a==null) return null;
     return t=>{ const x=fval(c.f,t); return c.op==='gt'?x>a:c.op==='lt'?x<a:c.op==='eq'?Math.abs(x-a)<0.005:(b!=null&&x>=Math.min(a,b)&&x<=Math.max(a,b)); }; }
   if(ty==='dt'){ const a=v[0], b=v[1]; if(!a) return null; return t=>{ const x=t.date; return c.op==='after'?x>=a:c.op==='before'?x<=a:(!!b&&x>=(a<b?a:b)&&x<=(a<b?b:a)); }; }
-  if(ty==='a'){ if(!v.length) return null; return t=>(c.op==='is')===v.includes(t.account); }
+  if(ty==='a'){ if(!v.length) return null; return t=>(c.op==='is')===(v.includes(t.account)||(t.rawAccount!=null&&v.includes(t.rawAccount))); }
   if(!v.length) return null;
   if(c.op==='regex'){ let re; try{ re=new RegExp(v[0],'i'); }catch(e){ return null; } return t=>re.test(fval(c.f,t)); }
   const vs=v.map(norm), neg=c.op==='ncontains'||c.op==='nis';
@@ -213,7 +213,7 @@ function migrateTransfers(st){
 }
 function migrate(){
   const st=S.settings;
-  st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{});
+  st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{}); st.accounts=Array.isArray(st.accounts)?st.accounts:[];
   if(!st.cats||!st.cats.length){ st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS)); st.catsV=CATS_V; }
   if(!st.catsV) migrateIncomeCats(st);
   if(st.catsV<3) migrateExpenseCats(st);
@@ -242,6 +242,62 @@ function partsOf(t){
   return [{category:t.category,sub:t.sub,amount:t.amount}];
 }
 const label=(c,s)=>s?c+' › '+s:c;
+
+// ---------- contas (bancos, corretoras, carteira física, cripto, imobiliário, ouro…) ----------
+// Cada conta junta os nomes que aparecem nos extratos (aliases) e diz como se calcula o seu valor:
+//  tx      saldo dos movimentos (o saldo do extrato, ou saldo inicial + movimentos quando não há saldo)
+//  manual  valor escrito à mão em datas (histórico)
+//  qty     quantidade × cotação (cripto, ouro, ações fora da DEGIRO…); cada atualização fica no histórico
+//  degiro  posições da DEGIRO (separador Investimentos)
+const ACC_TYPES={bank:{l:'Banco',ic:'🏦',mode:'tx',g:'liq'},cash:{l:'Carteira física',ic:'👛',mode:'tx',g:'liq'},broker:{l:'Corretora',ic:'📈',mode:'manual',g:'inv'},
+  crypto:{l:'Cripto (carteira ou corretora)',ic:'🪙',mode:'qty',g:'inv'},metal:{l:'Ouro e metais',ic:'🥇',mode:'qty',g:'inv'},realestate:{l:'Imobiliário',ic:'🏠',mode:'manual',g:'bens'},other:{l:'Outro',ic:'📦',mode:'manual',g:'bens'}};
+const ACC_GROUPS=[['liq','Liquidez'],['inv','Investimentos'],['bens','Bens']];
+const VAL_MODES={tx:'Saldo dos movimentos',manual:'Valor à mão (histórico)',qty:'Quantidade × cotação',degiro:'Posições da DEGIRO'};
+const OZ_G=31.1034768, METALS=['XAU','XAG','XPT','XPD'];
+const MANUAL_BATCH='b_manual';
+const accType=a=>ACC_TYPES[a&&a.type]||ACC_TYPES.other;
+const newAccId=()=>'a_'+Math.random().toString(36).slice(2,10);
+function newAcc(name,type,mode){ const T=ACC_TYPES[type]||ACC_TYPES.other; return {id:newAccId(),name:name||'Nova conta',type:ACC_TYPES[type]?type:'other',mode:mode||T.mode,aliases:[],open:0,values:[],qty:0,unit:'',sym:'',qsrc:'fx',ccy:'EUR',price:null,priceDate:'',hidden:false}; }
+const accById=id=>(S.settings.accounts||[]).find(a=>a.id===id);
+// o nome que vem no extrato manda pela lista de aliases; o nome da conta só serve para mostrar
+function accFind(raw){ const L=S.settings.accounts||[]; return L.find(a=>(a.aliases||[]).includes(raw))||L.find(a=>a.name===raw)||null; }
+const accOfRow=r=>(r.accId&&accById(r.accId))||accFind(r.src==='degiro'?accName('degiro'):r.account);
+// cria uma conta para cada nome de extrato ainda sem dono (contas novas ao importar, e a primeira vez que esta versão corre)
+function ensureAccounts(rows){
+  const st=S.settings; st.accounts=st.accounts||[]; let n=0;
+  for(const r of rows){ if(r.accId&&accById(r.accId)) continue; const raw=r.src==='degiro'?accName('degiro'):r.account; if(!raw||accFind(raw)) continue;
+    const a=r.src==='degiro'?newAcc(raw,'broker','degiro'):newAcc(raw,'bank','tx'); a.aliases=[raw]; st.accounts.push(a); n++; }
+  if(n) S.pendingAcc=(S.pendingAcc||0)+n;
+  return n;
+}
+const qtyFactor=a=>a.qsrc==='fx'&&METALS.includes(String(a.sym||'').toUpperCase())&&a.unit==='g'?1/OZ_G:1;
+const qtyValue=a=>a.price!=null&&a.qty!=null&&a.qty!==''?(+a.qty)*a.price:null;
+// guarda o valor de hoje no histórico (contas por quantidade): assim o gráfico do património tem passado
+function snapAcc(a){ const v=qtyValue(a); if(v==null) return; const d=new Date().toISOString().slice(0,10); a.values=(a.values||[]).filter(x=>x.date!==d); a.values.push({date:d,value:Math.round(v*100)/100}); a.values.sort((x,y)=>x.date.localeCompare(y.date)); }
+// valor de cada conta ao longo do tempo: pts = [{d,v}] por data; at(d) dá o valor no fim do dia d
+function buildWallet(D){
+  const today=new Date().toISOString().slice(0,10), per={};
+  for(const t of D.bank){ if(t.acc) (per[t.acc]||(per[t.acc]=[])).push(t); }
+  const ps=D.inv&&D.inv.n?posSummary(D):null;
+  return (S.settings.accounts||[]).map(a=>{
+    const T=accType(a), rows=(per[a.id]||[]).slice().sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:(x.order||0)-(y.order||0)); let pts=[];
+    if(a.mode==='tx'){ let cur=null; for(const t of rows){ cur=t.balance!=null?t.balance:(cur==null?(+a.open||0):cur)+t.amount; cur=Math.round(cur*100)/100; if(pts.length&&pts.at(-1).d===t.date) pts.at(-1).v=cur; else pts.push({d:t.date,v:cur}); }
+      if(!pts.length&&+a.open) pts.push({d:'0000-01-01',v:+a.open}); }
+    else if(a.mode==='degiro'){ if(D.inv) for(const s of D.inv.series) pts.push({d:s.k+'-01',v:s.v}); if(ps) pts.push({d:today,v:ps.val}); }
+    else { pts=(a.values||[]).filter(x=>x&&x.date&&isFinite(+x.value)).map(x=>({d:x.date,v:+x.value})); if(a.mode==='qty'){ const v=qtyValue(a); if(v!=null) pts.push({d:today,v}); } }
+    pts.sort((x,y)=>x.d<y.d?-1:x.d>y.d?1:0);
+    const at=d=>{ let v=null; for(const p of pts){ if(p.d<=d) v=p.v; else break; } return v; };
+    const val=pts.length?pts.at(-1).v:null, upd=a.mode==='qty'&&a.priceDate?a.priceDate:(pts.length?pts.at(-1).d:null);
+    return {a,T,g:T.g,rows,n:rows.length,pts,at,val,upd:upd&&upd>'0000-12-31'?upd:null};
+  });
+}
+// texto curto com o detalhe da valorização
+function accDetail(w){ const a=w.a;
+  if(a.mode==='tx') return w.n?w.n+' movimentos':(+a.open?'saldo inicial':'sem movimentos');
+  if(a.mode==='degiro') return 'posições da DEGIRO';
+  if(a.mode==='qty') return (a.qty!=null&&a.qty!==''?String(+a.qty).replace('.',','):'?')+' '+esc(a.unit||a.sym||'un.')+' × '+(a.price!=null?eur(a.price):'sem preço');
+  return (a.values||[]).length+' valores registados'; }
+const accLabel=a=>accType(a).ic+' '+a.name;
 const catGroups=()=>{ const o={expense:0,income:1,other:2}; return S.settings.cats.map((c,i)=>[c,i]).sort((a,b)=>(o[a[0].kind]-o[b[0].kind])||a[1]-b[1]).map(x=>x[0]); };
 function catOptions(cur){ return catGroups().map(c=>`<optgroup label="${esc(c.name)}"><option value="${esc(c.name+SEP)}" ${cur===c.name+SEP?'selected':''}>${esc(c.name)} (geral)</option>${c.subs.map(s=>`<option value="${esc(c.name+SEP+s)}" ${cur===c.name+SEP+s?'selected':''}>${esc(s)}</option>`).join('')}</optgroup>`).join(''); }
 const catSelect=(cur,cls,blank)=>`<select class="${cls}">${blank?'<option value="">— escolher —</option>':''}${catOptions(cur)}</select>`;
@@ -254,7 +310,8 @@ let CACHE=null;
 function derive(){
   if(CACHE) return CACHE;
   const all = mergedRows();
-  const bank = all.filter(r=>r.src!=='degiro').map(r=>{ const c={...r,...classify(r)}; c.nparts=(S.settings.splits[r.id]&&(c.kind==='expense'||c.kind==='income'))?S.settings.splits[r.id].length:0; return c; });
+  ensureAccounts(all);
+  const bank = all.filter(r=>r.src!=='degiro').map(r0=>{ const a=accOfRow(r0), r=a?{...r0,rawAccount:r0.account,account:a.name,acc:a.id}:r0; const c={...r,...classify(r)}; c.nparts=(S.settings.splits[r.id]&&(c.kind==='expense'||c.kind==='income'))?S.settings.splits[r.id].length:0; return c; });
   bank.sort((a,b)=> b.date.localeCompare(a.date) || (b.order||0)-(a.order||0));
   const dg = all.filter(r=>r.src==='degiro');
   // pares de transferências próprias
@@ -264,14 +321,17 @@ function derive(){
     const m = tr.find(i=>i.amount>0 && !used.has(i.id) && i.account!==o.account && Math.abs(i.amount+o.amount)<0.005 && dd(i.date,o.date)<=4);
     if(m){ used.add(m.id); paired.add(m.id); paired.add(o.id); }
   }
-  const invIds=new Set(tr.filter(t=>!paired.has(t.id)).map(t=>t.id));
+  // transferências próprias sem par num banco: dinheiro que foi para (ou veio de) uma corretora sem extrato aqui.
+  // As de carteiras físicas, cripto e outras contas não contam como investimento.
+  const invIds=new Set(tr.filter(t=>!paired.has(t.id)&&(!t.acc||accType(accById(t.acc))===ACC_TYPES.bank)).map(t=>t.id));
   // contas
   const accs={};
   for(const t of bank){ const a=accs[t.account]||(accs[t.account]={name:t.account,src:t.src,first:t.date,last:t.date,n:0,bal:null,balKey:'',months:new Set()}); a.n++; if(t.date<a.first)a.first=t.date; if(t.date>a.last)a.last=t.date;
     const k=t.date+String(1e6+(t.order||0)); if(t.balance!=null && k>a.balKey){a.balKey=k;a.bal=t.balance;} }
-  for(const b of batchList()) if(b.month && b.account && accs[b.account]) accs[b.account].months.add(b.month);
+  for(const b of batchList()){ if(!b.month||!b.account) continue; const ac=accFind(b.account), k=ac?ac.name:b.account; if(accs[k]) accs[k].months.add(b.month); }
   for(const a of Object.values(accs)){ if(a.src==='moey'&&a.months.size){ const ms=[...a.months].sort(); a.first=ms[0]+'-01'; a.last=ms.at(-1)+'-28'; } }
   CACHE={bank,dg,paired,invIds,accs,inv:investments(dg)};
+  CACHE.wallet=buildWallet(CACHE);
   return CACHE;
 }
 function investments(dg){
@@ -309,7 +369,7 @@ async function api(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','quotes','rulesV','catsV','colors','formats','parsers','accNames','avKey','ui'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','avKey','ui'];
 async function initDb(){
   try{
     const st=await api('state'); S.me=st.user||null; S.version=st.version||'';
@@ -559,12 +619,8 @@ function bucketsBetween(from,to,g){
 }
 // saldo total das contas no fim de cada período (ends crescentes)
 function bucketEndBalances(D,keys,ends){
-  const per={}; for(const t of D.bank){ if(t.balance==null) continue; (per[t.account]||(per[t.account]=[])).push(t); }
-  for(const a in per) per[a].sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:(x.order||0)-(y.order||0));
-  const res={}, idx={}, cur={};
-  for(const k of keys){ const end=ends[k]; let tot=0, any=false;
-    for(const a in per){ const L=per[a]; let i=idx[a]||0; while(i<L.length&&L[i].date<=end){ cur[a]=L[i].balance; i++; } idx[a]=i; if(cur[a]!=null){ tot+=cur[a]; any=true; } }
-    res[k]=any?tot:null; }
+  const L=D.wallet.filter(w=>w.g==='liq'&&!w.a.hidden&&w.pts.length), res={};
+  for(const k of keys){ let tot=0, any=false; for(const w of L){ const v=w.at(ends[k]); if(v!=null){ tot+=v; any=true; } } res[k]=any?Math.round(tot*100)/100:null; }
   return res;
 }
 // ---------- tons da cor de cada série para as categorias/subcategorias ----------
@@ -759,7 +815,7 @@ function vResumo(D){
     for(const p of partsOf(t)){ const sk=p.category+SEP+(p.sub||''), v=t.kind==='expense'?-p.amount:p.amount; m.seg[t.kind][sk]=(m.seg[t.kind][sk]||0)+v; segTot[t.kind][sk]=(segTot[t.kind][sk]||0)+v; } }
   const SG=buildSegs(segTot); S.segCats={income:SG.income.list,expense:SG.expense.list};
   for(const k of keys){ const m=M[k]; for(const [kind,q] of [['income','inc'],['expense','exp']]) m[q]=Object.entries(m.seg[kind]).reduce((x,[sk,v])=>x+(segHidden(kind,sk)?0:v),0); }
-  const bal=Object.values(D.accs), totBal=sum(bal,a=>a.bal||0);
+  const patVis=D.wallet.filter(w=>!w.a.hidden), patTot=sum(patVis,w=>w.val||0);
   const inv=D.inv, months=monthsBetween(S.from,S.to).length||1;
   for(const t of D.bank) if(D.invIds.has(t.id)){ const m=M[bucketOf(t.date,g)]; if(m) m.inv+=-t.amount; }
   const be=bucketEndBalances(D,keys,ends); for(const k of keys) M[k].bal=be[k];
@@ -775,7 +831,7 @@ function vResumo(D){
    <div class="kpi clk" data-go="rend" role="link" tabindex="0"><div class="l">Rendimento</div><div class="v">${eur(inc,0)}</div><div class="s">${eur(inc/months,0)}/mês</div><div class="h">Ver Rendimentos →</div></div>
    <div class="kpi clk" data-go="gastos" role="link" tabindex="0"><div class="l">Gastos</div><div class="v">${eur(exp,0)}</div><div class="s">${eur(exp/months,0)}/mês</div><div class="h">Ver Gastos →</div></div>
    <div class="kpi"><div class="l">Sobra no período</div><div class="v ${cls(inc-exp)}">${eur(inc-exp,0)}</div><div class="s">${inc>0?pct((inc-exp)/inc)+' do rendimento':''}</div></div>
-   <div class="kpi"><div class="l">Saldo nas contas</div><div class="v">${eur(totBal,0)}</div><div class="s">${bal.map(a=>esc(a.name)+': '+eur(a.bal,0)).join(' · ')}</div></div>
+   <div class="kpi clk" data-gos="contas" role="link" tabindex="0"><div class="l">Património</div><div class="v">${eur(patTot,0)}</div><div class="s">${ACC_GROUPS.map(([g,l])=>{ const v=sum(patVis.filter(w=>w.g===g),w=>w.val||0); return v?l+': '+eur(v,0):''; }).filter(Boolean).join(' · ')||'sem contas'}</div><div class="h">Ver Contas →</div></div>
    <div class="kpi" style="grid-column:1/-1"><div class="l">Investimentos (desde sempre)</div><div class="v">${eur(totInv,0)}</div><div class="s"><b>${eur(saved,0)}</b> poupado + <b class="${cls(profit)}">${eur(profit,0)}</b> ${profit>=0?'de lucro':'de prejuízo'} (${saved>0?pct(profit/saved):'–'} sobre o poupado)${ps.priced<ps.n?' · '+(ps.n-ps.priced)+' posições sem preço atual (valorizadas ao custo): atualiza em Investimentos':''}</div></div>
   </div>
   ${(passIn||passOut)?`<div class="card"><h2>Fluxo de terceiros (fora de rendimento/despesas)</h2><div class="mut">Recebido ${eur(passIn,0)} · reencaminhado ${eur(passOut,0)} · diferença <b class="${cls(passIn-passOut)}">${eur(passIn-passOut,0)}</b>. Podes reclassificar em Movimentos.</div></div>`:''}
@@ -817,10 +873,11 @@ async function exportMov(D,kind){
   download(expName('xlsx'),XLSX.write(wb,{bookType:'xlsx',type:'array'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 function vMov(D){
+  if(S.sec.mov==='contas') return subnav('mov')+vContas(D);
   if(S.sec.mov!=='lista') return subnav('mov')+vOrg(S.sec.mov);
   const f=S.f, cn=catGroups().map(c=>c.name), rows=movFiltered(D);
   const shown=rows.slice(0,S.limit);
-  return subnav('mov')+`<div class="row"><select id="fa"><option value="">Todas as contas</option>${Object.keys(D.accs).map(a=>`<option ${f.acc===a?'selected':''}>${esc(a)}</option>`).join('')}</select>
+  return subnav('mov')+`<div class="row"><select id="fa"><option value="">Todas as contas</option>${ACC_GROUPS.map(([g,l])=>{ const L=D.wallet.filter(w=>w.g===g&&w.n); return L.length?`<optgroup label="${l}">${L.map(w=>`<option value="${esc(w.a.name)}" ${f.acc===w.a.name?'selected':''}>${esc(accLabel(w.a))}</option>`).join('')}</optgroup>`:''; }).join('')}</select>${f.acc&&accFind(f.acc)&&accFind(f.acc).mode==='tx'?`<button class="b" id="faman" title="Adicionar um movimento à mão nesta conta">+ Movimento</button>`:''}
    <select id="fk"><option value="">Todos os tipos</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${f.kind===k?'selected':''}>${v}</option>`).join('')}</select>
    <select id="fc"><option value="">Todas as categorias</option>${cn.map(c=>`<option ${f.cat===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
    <input type="month" id="fm" value="${f.m}"><input type="search" id="fq" placeholder="Pesquisar…" value="${esc(f.q)}">
@@ -829,13 +886,21 @@ function vMov(D){
   <div class="card" id="bulk"><div class="row" style="margin:0"><b id="bcount">${S.sel.size} selecionados</b>${catSelect('','bc',true)}<select class="bk"><option value="">Manter tipo</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="b pri" id="bapply">Aplicar aos selecionados</button><button class="b" id="bclear">Limpar seleção</button></div><div class="mut" style="margin-top:4px">Marca as linhas (ou o quadrado do cabeçalho para todas as ${rows.length} filtradas), escolhe a categoria e/ou o tipo e aplica.</div></div>
   <div class="card tw"><table><thead><tr><th><input type="checkbox" id="selall"></th><th>Data</th><th>Conta</th><th>Descrição</th><th class="n">Valor</th><th>Categoria</th><th>Tipo</th><th></th></tr></thead><tbody>
   ${shown.map(t=>{ const can=t.kind==='expense'||t.kind==='income';
-   return `<tr data-id="${esc(t.id)}"><td><input type="checkbox" class="sel" ${S.sel.has(t.id)?'checked':''}></td><td>${t.date}</td><td>${esc(t.account)}</td><td title="${esc([t.counterparty,t.memo].filter(Boolean).join(' '))}">${esc(t.desc.slice(0,60))}</td><td class="n ${cls(t.amount)}">${eur(t.amount)}</td>
+   return `<tr data-id="${esc(t.id)}"><td><input type="checkbox" class="sel" ${S.sel.has(t.id)?'checked':''}></td><td>${t.date}</td><td>${esc((t.acc&&accById(t.acc)?accType(accById(t.acc)).ic+' ':'')+t.account)}${t.src==='manual'?' <span class="pill" title="Escrito à mão">à mão</span>':''}</td><td title="${esc([t.counterparty,t.memo].filter(Boolean).join(' '))}">${esc(t.desc.slice(0,60))}</td><td class="n ${cls(t.amount)}">${eur(t.amount)}</td>
    <td>${t.nparts?`<button class="b spl" title="Editar divisão">✂ Dividida em ${t.nparts}</button>`:catSelect(t.category+SEP+t.sub,'ic')}</td><td><select class="ik">${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${t.kind===k?'selected':''}>${v}</option>`).join('')}</select></td>
-   <td>${can&&!t.nparts?`<button class="b spl" title="Dividir por várias categorias">✂</button>`:''}</td></tr>`; }).join('')}
+   <td style="white-space:nowrap">${can&&!t.nparts?`<button class="b spl" title="Dividir por várias categorias">✂</button>`:''}${t.src==='manual'?`<button class="b mrow" title="Apagar movimento escrito à mão">✕</button>`:''}</td></tr>`; }).join('')}
   </tbody></table></div>${rows.length>shown.length?`<button class="b" id="more">Mostrar mais (${rows.length-shown.length})</button>`:''}`;
 }
+// contas de investimento (corretoras, cripto, ouro…) e bens, com o valor de cada uma
+function invAccCard(D){
+  const L=D.wallet.filter(w=>(w.g==='inv'||w.g==='bens')&&!w.a.hidden); if(!L.length) return '';
+  const tot=sum(L,w=>w.val||0);
+  return `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Investimentos e bens por conta</h2><b>${eur(tot)}</b></div><div class="tw"><table><thead><tr><th>Conta</th><th>Detalhe</th><th>Atualizado</th><th class="n">Valor</th><th class="n">Peso</th></tr></thead><tbody>
+   ${L.sort((a,b)=>(b.val||0)-(a.val||0)).map(w=>`<tr data-acc="${esc(w.a.id)}"><td>${esc(accLabel(w.a))}</td><td class="mut">${accDetail(w)}</td><td>${w.upd?fdate(w.upd):'–'}</td><td class="n"><b>${w.val==null?'–':eur(w.val)}</b></td><td class="n">${tot>0&&w.val!=null?pct(w.val/tot):'–'}</td></tr>`).join('')}</tbody></table></div>
+   <div class="row" style="margin:8px 0 0"><button class="b gocontas">Gerir contas</button>${L.some(w=>w.a.mode==='qty'&&w.a.sym&&w.a.qsrc!=='none')?'<button class="b" id="accq">Atualizar cotações</button>':''}<span class="mut">${esc(S.accMsg||'')}</span></div></div>`;
+}
 function vInv(D){
-  const I=D.inv; if(!I.n) return '<div class="card">Importa o CSV de transações da DEGIRO.</div>';
+  const I=D.inv; if(!I.n) return invAccCard(D)+'<div class="card">Importa o CSV de transações da DEGIRO para veres posições, custo médio e mais-valias. Para cripto, ouro, imobiliário ou outras corretoras, cria contas em <a href="#/movimentos/contas" class="gocontas">Movimentos › Contas</a>.</div>'+vQuotesCfg();
   const open=I.pos.filter(p=>p.qty>1e-6).sort((a,b)=>b.lots.reduce((x,l)=>x+l.cost,0)-a.lots.reduce((x,l)=>x+l.cost,0));
   const conv=(p,price)=> p.ccy==='EUR'?price : p.ccy==='USD'&&I.eurusd? price/I.eurusd : null;
   let totC=0,totV=0,allPriced=true;
@@ -847,7 +912,7 @@ function vInv(D){
   const totRz=sum(I.realized,r=>r.pl), totFee=sum(Object.values(I.feeYear),x=>x);
   const ry={}; for(const r of I.realized){ const o=ry[r.year]||(ry[r.year]={pl:0,cost:0,pr:0}); o.pl+=r.pl; o.cost+=r.cost; o.pr+=r.proceeds; }
   const unreal=(allPriced&&open.length)?totV-totC:null, totCost=sum(I.realized,r=>r.cost), mg=(a,c)=>c>0?pct(a/c):'–';
-  return `<div class="grid">
+  return invAccCard(D)+`<div class="grid">
    <div class="kpi"><div class="l">Custo das posições abertas</div><div class="v">${eur(totC,0)}</div></div>
    <div class="kpi"><div class="l">Valor atual</div><div class="v">${allPriced&&open.length?eur(totV,0):'–'}</div><div class="s">${allPriced?'':'preenche os preços abaixo'}</div></div>
    <div class="kpi"><div class="l">Mais/menos-valias realizadas (FIFO)</div><div class="v ${cls(totRz)}">${eur(totRz,0)}</div><div class="s">líquido de comissões</div></div>
@@ -866,7 +931,7 @@ function vInv(D){
 }
 function vImp(D){
   if(S.sec.imp==='fmt') return subnav('imp')+vFormats(D);
-  const bl=batchList().reverse();
+  const bl=batchList().filter(b=>b.id!==MANUAL_BATCH).reverse();
   const accs=Object.values(D.accs);
   const pz=S.settings.parsers, fm=S.settings.formats||[], cur=S.impFmt||'auto';
   const known=[...Object.entries(BUILTIN).filter(([k])=>pz[k]).map(([k,[l]])=>l.split(' · ')[0]),...fm.map(x=>x.name)];
@@ -875,8 +940,8 @@ function vImp(D){
    <details style="margin-top:10px"><summary class="mut">O seletor de ficheiros não abre? Cola aqui o conteúdo de um CSV</summary><textarea id="paste" rows="5" style="width:100%;margin-top:6px;font:12px monospace;background:var(--surface);color:var(--t1);border:1px solid var(--line);border-radius:8px" placeholder="Cola o conteúdo do ficheiro CSV (usa o formato escolhido acima)"></textarea><button class="b pri" id="pastego">Importar texto colado</button></details>
    <div class="mut" style="margin-top:8px">Duplicados são ignorados automaticamente, por isso podes reenviar extratos sobrepostos.${S.dbOk?'':' <b class="neg">Servidor indisponível: os dados só ficam nesta sessão.</b>'}</div></div>
   ${S.log.length?`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Registo</h2><button class="b" id="logclr">Limpar</button></div>${S.log.map(l=>`<div style="font-size:13px;margin:4px 0" class="${l.ok?'':'neg'}">${l.ok?'✓':'✗'} <span class="mut">${l.at}</span> ${esc(l.msg)}</div>`).join('')}</div>`:''}
-  <div class="card"><h2>Cobertura por conta</h2><div class="tw"><table><thead><tr><th>Conta</th><th>De</th><th>Até</th><th class="n">Mov.</th><th class="n">Último saldo</th></tr></thead><tbody>
-   ${accs.map(a=>`<tr><td>${esc(a.name)}</td><td>${a.first.slice(0,10)}</td><td>${a.last.slice(0,10)}</td><td class="n">${a.n}</td><td class="n">${eur(a.bal)}</td></tr>`).join('')}
+  <div class="card"><h2>Cobertura por conta</h2><div class="mut" style="margin-bottom:6px">Muda nomes, tipos e junta contas em <a href="#/movimentos/contas" class="gocontas">Movimentos › Contas</a>.</div><div class="tw"><table><thead><tr><th>Conta</th><th>De</th><th>Até</th><th class="n">Mov.</th><th class="n">Último saldo</th></tr></thead><tbody>
+   ${accs.map(a=>`<tr><td>${esc(accFind(a.name)?accLabel(accFind(a.name)):a.name)}</td><td>${a.first.slice(0,10)}</td><td>${a.last.slice(0,10)}</td><td class="n">${a.n}</td><td class="n">${eur(a.bal)}</td></tr>`).join('')}
    ${D.dg.length?`<tr><td>DEGIRO (transações)</td><td>${D.dg.map(t=>t.date).sort()[0]}</td><td>${D.dg.map(t=>t.date).sort().at(-1)}</td><td class="n">${D.dg.length}</td><td></td></tr>`:''}</tbody></table></div></div>
   <div class="card"><h2>Importações</h2><div class="tw"><table><thead><tr><th>Ficheiro</th><th>Origem</th><th>Período</th><th class="n">Linhas</th><th></th></tr></thead><tbody>
    ${bl.map(b=>`<tr><td>${esc(b.filename)}</td><td>${esc(b.account||b.source)}</td><td>${b.from}→${b.to}</td><td class="n">${b.count}</td><td><button class="b del" data-id="${esc(b.id)}">Remover</button></td></tr>`).join('')||'<tr><td colspan="5" class="mut">Nada importado.</td></tr>'}</tbody></table></div></div>
@@ -887,6 +952,163 @@ function catCard(c,idx){
    <span class="pill">${c.kind==='expense'?'despesa':c.kind==='income'?'rendimento':'sistema'}</span>${c.sys?'':`<button class="b cdel" title="Apagar categoria">Apagar</button>`}</div>
    <div>${c.subs.map((s,k)=>`<span class="chip"><input class="sn" data-k="${k}" value="${esc(s)}"><button class="b sdel" data-k="${k}" title="Apagar subcategoria">✕</button></span>`).join('')||'<span class="mut">Sem subcategorias.</span>'}</div>
    <div class="row" style="margin:8px 0 0"><input class="sadd" placeholder="Nova subcategoria"><button class="b sadd-b">Adicionar</button></div></div>`;
+}
+// ---------- Movimentos › Contas ----------
+const GCOL={liq:'var(--cb)',inv:'var(--cv)',bens:'var(--s2)'};
+const monthEnd=k=>{ const [y,m]=k.split('-').map(Number); return new Date(Date.UTC(y,m,0)).toISOString().slice(0,10); };
+// património no fim de cada mês, empilhado por grupo (liquidez, investimentos, bens)
+function patrimonyChart(D){
+  const W=D.wallet.filter(w=>!w.a.hidden&&w.pts.length); if(!W.length) return '<div class="mut">Ainda sem valores para mostrar.</div>';
+  const first=W.map(w=>w.pts.find(p=>p.d>'0000-12-31')).filter(Boolean).map(p=>p.d).sort()[0], cur=new Date().toISOString().slice(0,7);
+  let ks=monthsBetween((first||cur+'-01').slice(0,7),cur); if(ks.length>60) ks=ks.slice(-60); if(ks.length<2) return '<div class="mut">O gráfico aparece quando houver valores em pelo menos dois meses.</div>';
+  const today=new Date().toISOString().slice(0,10);
+  const M=ks.map(k=>{ const e=k===cur?today:monthEnd(k), o={k,liq:0,inv:0,bens:0}; for(const w of W){ const v=w.at(e); if(v!=null) o[w.g]+=v; } o.tot=o.liq+o.inv+o.bens; return o; });
+  const Wd=680,H=220,L=56,B=22,T=10,ih=H-B-T, mx=Math.max(1,...M.map(o=>Math.max(0,o.liq)+Math.max(0,o.inv)+Math.max(0,o.bens))), mn=Math.min(0,...M.map(o=>Math.min(0,o.liq)+Math.min(0,o.inv)+Math.min(0,o.bens))), rng=mx-mn;
+  const bw=(Wd-L-6)/M.length, Y=v=>T+ih*(mx-v)/rng;
+  let s=`<svg viewBox="0 0 ${Wd} ${H}" width="100%" role="img" aria-label="Evolução do património">`;
+  for(let i=0;i<=4;i++){ const v=mn+rng*i/4, y=Y(v); s+=`<line class="gl" x1="${L}" x2="${Wd}" y1="${y}" y2="${y}"/><text x="${L-6}" y="${y+3}" text-anchor="end">${eur(v,0)}</text>`; }
+  M.forEach((o,i)=>{ const x=L+i*bw+bw*0.15, w=Math.max(1,bw*0.7); let up=0, dn=0;
+    for(const [g] of ACC_GROUPS){ const v=o[g]; if(!v) continue; const a=v>0?up:dn, b=a+v; if(v>0) up=b; else dn=b; const y1=Y(Math.max(a,b)), y2=Y(Math.min(a,b)); s+=`<rect x="${x}" y="${y1}" width="${w}" height="${Math.max(0.5,y2-y1)}" fill="${GCOL[g]}" pointer-events="none"/>`; }
+    s+=`<rect x="${L+i*bw}" y="${T}" width="${bw}" height="${ih}" fill="transparent" data-tip="${esc(mLabel(o.k)+'\nPatrimónio: '+eur(o.tot,0)+ACC_GROUPS.map(([g,l])=>o[g]?'\n'+l+': '+eur(o[g],0):'').join(''))}"/>`;
+    if(i%Math.ceil(M.length/10)===0) s+=`<text x="${x+w/2}" y="${H-6}" text-anchor="middle">${mLabel(o.k)}</text>`; });
+  return s+'</svg>'+`<div class="row" style="gap:12px;margin:6px 0 0">${ACC_GROUPS.map(([g,l])=>`<span class="mut" style="display:inline-flex;align-items:center;gap:6px;font-size:12px"><i style="width:10px;height:10px;border-radius:2px;background:${GCOL[g]}"></i>${l}</span>`).join('')}</div>`;
+}
+function vContas(D){
+  const W=D.wallet, vis=W.filter(w=>!w.a.hidden), tot=sum(vis,w=>w.val||0), hid=W.filter(w=>w.a.hidden);
+  const hasQ=W.some(w=>w.a.mode==='qty'&&w.a.sym&&w.a.qsrc!=='none');
+  const row=w=>`<tr data-acc="${esc(w.a.id)}"><td><b>${esc(w.T.ic+' '+w.a.name)}</b><div class="mut" style="font-size:11px">${esc(w.T.l)} · ${esc(VAL_MODES[w.a.mode]||'')}</div></td><td class="mut">${accDetail(w)}</td><td>${w.upd?fdate(w.upd):'–'}</td><td class="n ${cls(w.val||0)}"><b>${w.val==null?'–':eur(w.val)}</b></td>
+    <td style="white-space:nowrap">${w.a.mode==='tx'?`<button class="b accmov" title="Adicionar um movimento à mão">+ Movimento</button>`:''}${w.n?`<button class="b accsee" title="Ver os movimentos desta conta">Ver</button>`:''}<button class="b accedit">Editar</button></td></tr>`;
+  const grp=([g,l])=>{ const L=vis.filter(w=>w.g===g); if(!L.length) return ''; const t=sum(L,w=>w.val||0);
+    return `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">${l}</h2><b>${eur(t)}</b></div><div class="tw"><table><thead><tr><th>Conta</th><th>Detalhe</th><th>Atualizado</th><th class="n">Valor</th><th></th></tr></thead><tbody>${L.sort((a,b)=>(b.val||0)-(a.val||0)).map(row).join('')}</tbody></table></div></div>`; };
+  return `<div class="grid">
+   <div class="kpi"><div class="l">Património</div><div class="v ${cls(tot)}">${eur(tot,0)}</div><div class="s">${vis.length} contas</div></div>
+   ${ACC_GROUPS.map(([g,l])=>{ const L=vis.filter(w=>w.g===g); return `<div class="kpi"><div class="l">${l}</div><div class="v">${eur(sum(L,w=>w.val||0),0)}</div><div class="s">${tot>0?pct(sum(L,w=>w.val||0)/tot)+' do total':L.length+' contas'}</div></div>`; }).join('')}</div>
+  <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Contas</h2><div class="row" style="margin:0"><button class="b pri" id="accnew">+ Nova conta</button>${hasQ?'<button class="b" id="accq">Atualizar cotações</button>':''}</div></div>
+   <div class="mut">Bancos, corretoras, carteira física, cripto, imobiliário, ouro… Cada conta tem um tipo e uma forma de calcular o valor: pelo saldo dos movimentos (importados ou escritos à mão), por valores que registas em datas, ou por quantidade × cotação. As contas que aparecem nos extratos são criadas sozinhas ao importar.${S.accMsg?'<br><b>'+esc(S.accMsg)+'</b>':''}</div></div>
+  <div class="card"><h2>Evolução do património</h2>${patrimonyChart(D)}<div class="mut">Valor de todas as contas no fim de cada mês. As contas com valor à mão ou por cotação usam o último valor registado até essa data.</div></div>
+  ${ACC_GROUPS.map(grp).join('')}
+  ${!W.length?'<div class="card mut">Ainda não há contas. Importa um extrato ou cria uma conta.</div>':''}
+  ${hid.length?`<details class="card"><summary class="mut">Arquivadas (fora do património): ${hid.length}</summary><div class="tw"><table><tbody>${hid.map(row).join('')}</tbody></table></div></details>`:''}`;
+}
+// lista de nomes que aparecem nos extratos (para ligar a contas)
+function rawAccNames(){ const s=new Set(); for(const r of mergedRows()){ if(r.accId) continue; s.add(r.src==='degiro'?accName('degiro'):r.account); } s.delete(undefined); s.delete(''); return [...s].sort(); }
+function openAcc(id){ const a=id?accById(id):null; S.aedit={id:a?a.id:null,a:a?JSON.parse(JSON.stringify(a)):newAcc('','bank'),nv:{date:new Date().toISOString().slice(0,10),value:''}}; renderAcc(); }
+function renderAcc(){
+  document.querySelectorAll('.modal').forEach(m=>m.remove()); const ed=S.aedit; if(!ed) return; const a=ed.a, D=derive(), w=D.wallet.find(x=>x.a.id===ed.id), raws=rawAccNames();
+  const owner=n=>{ const o=accFind(n); return o&&o.id!==ed.id?o.name:''; };
+  const others=(S.settings.accounts||[]).filter(x=>x.id!==ed.id);
+  const manualRows=(w?w.rows:[]).filter(t=>t.src==='manual').slice().reverse();
+  const m=document.createElement('div'); m.className='modal';
+  m.innerHTML=`<div class="card"><h2>${ed.id?'Editar conta':'Nova conta'}</h2>
+   <div class="row"><input id="aname" placeholder="Nome, ex.: Carteira, Binance, Casa de Braga" value="${esc(a.name)}" style="flex:1"></div>
+   <div class="row"><span class="mut">Tipo</span><select id="atype">${Object.entries(ACC_TYPES).map(([k,T])=>`<option value="${k}" ${a.type===k?'selected':''}>${T.ic} ${esc(T.l)}</option>`).join('')}</select>
+    <span class="mut">Valor</span><select id="amode">${Object.entries(VAL_MODES).filter(([k])=>k!=='degiro'||a.mode==='degiro'||D.dg.length).map(([k,l])=>`<option value="${k}" ${a.mode===k?'selected':''}>${esc(l)}</option>`).join('')}</select></div>
+   ${a.mode==='tx'?`<div class="row"><span class="mut">Saldo inicial (antes do primeiro movimento)</span><input id="aopen" inputmode="decimal" value="${esc(String(a.open||0).replace('.',','))}" style="width:110px"></div>
+    <div class="mut" style="font-size:12px;margin-bottom:8px">Se o extrato traz o saldo, é esse que conta. Sem saldo no extrato (ou numa conta só com movimentos à mão, como a carteira física), o valor é o saldo inicial mais os movimentos.</div>
+    ${manualRows.length?`<details><summary class="mut">Movimentos à mão (${manualRows.length})</summary><div class="tw"><table><tbody>${manualRows.slice(0,100).map(t=>`<tr><td>${fdate(t.date)}</td><td>${esc(t.desc)}</td><td class="n ${cls(t.amount)}">${eur(t.amount)}</td><td><button class="b mdel" data-id="${esc(t.id)}" title="Apagar">✕</button></td></tr>`).join('')}</tbody></table></div></details>`:''}`:''}
+   ${a.mode==='manual'||a.mode==='qty'?`<div style="margin-bottom:8px"><b style="font-size:13px">${a.mode==='qty'?'Histórico de valores (guardado a cada atualização)':'Valores registados'}</b>
+    <div class="tw"><table><tbody>${(a.values||[]).slice().sort((x,y)=>y.date.localeCompare(x.date)).map(v=>`<tr><td>${fdate(v.date)}</td><td class="n">${eur(+v.value)}</td><td><button class="b vdel" data-d="${esc(v.date)}" title="Apagar">✕</button></td></tr>`).join('')||'<tr><td class="mut">Nenhum valor ainda.</td></tr>'}</tbody></table></div>
+    ${a.mode==='manual'?`<div class="row" style="margin-top:6px"><input type="date" id="avd" value="${esc(ed.nv.date)}"><input id="avv" inputmode="decimal" placeholder="Valor em €" value="${esc(ed.nv.value)}" style="width:120px"><button class="b" id="avadd">Registar valor</button></div>`:''}</div>`:''}
+   ${a.mode==='qty'?`<div class="row"><span class="mut">Quantidade</span><input id="aqty" inputmode="decimal" value="${esc(a.qty==null?'':String(a.qty).replace('.',','))}" style="width:110px">
+     <span class="mut">Unidade</span>${a.type==='metal'?`<select id="aunit">${[['g','gramas'],['oz','onças troy']].map(([k,l])=>`<option value="${k}" ${a.unit===k?'selected':''}>${l}</option>`).join('')}</select>`:`<input id="aunit" value="${esc(a.unit||'')}" placeholder="ex.: BTC" style="width:80px">`}</div>
+    <div class="row"><span class="mut">Cotação</span><select id="aqsrc">${[['fx','Cripto ou metal (Alpha Vantage, em €)'],['stock','Ação ou ETF (Alpha Vantage)'],['none','Só à mão']].map(([k,l])=>`<option value="${k}" ${a.qsrc===k?'selected':''}>${l}</option>`).join('')}</select>
+     ${a.qsrc!=='none'?`<input id="asym" value="${esc(a.sym||'')}" placeholder="${a.qsrc==='fx'?'BTC, ETH, XAU…':'ex.: VWCE.DEX'}" style="width:110px">`:''}${a.qsrc==='stock'?`<select id="accy">${['EUR','USD'].map(c=>`<option ${a.ccy===c?'selected':''}>${c}</option>`).join('')}</select>`:''}</div>
+    <div class="row"><span class="mut">Preço atual (€ por ${esc(a.type==='metal'?(a.unit==='oz'?'onça':'grama'):(a.unit||'unidade'))})</span><input id="aprice" inputmode="decimal" value="${esc(a.price==null?'':String(+a.price.toFixed(6)).replace('.',','))}" style="width:120px">${a.priceDate?`<span class="mut" style="font-size:12px">${fdate(a.priceDate)}</span>`:''}</div>
+    <div class="mut" style="font-size:12px;margin-bottom:8px">Ouro: símbolo XAU (prata XAG); a cotação vem por onça e é convertida para gramas se escolheres gramas. A chave da Alpha Vantage configura-se em Investimentos › Cotações.</div>`:''}
+   ${a.mode==='degiro'?'<div class="mut" style="margin-bottom:8px">O valor vem das posições abertas da DEGIRO (separador Investimentos), com os preços atuais que lá estiverem; no passado usa o capital investido.</div>':''}
+   ${a.mode==='tx'||a.mode==='degiro'?`<div style="margin-bottom:8px"><b style="font-size:13px">Nomes nos extratos ligados a esta conta</b><div class="mut" style="font-size:12px">Os movimentos importados com estes nomes de conta ficam nesta conta. Junta vários para tratar dois extratos como a mesma conta.</div>
+    <div>${raws.map(n=>`<label class="chip" style="gap:6px;padding:2px 8px"><input type="checkbox" class="aal" value="${esc(n)}" ${(a.aliases||[]).includes(n)?'checked':''}>${esc(n)}${owner(n)?` <span class="mut" style="font-size:11px">(em ${esc(owner(n))})</span>`:''}</label>`).join(' ')||'<span class="mut">Nenhum extrato importado.</span>'}</div></div>`:''}
+   <label class="row" style="gap:6px"><input type="checkbox" id="ahid" ${a.hidden?'checked':''}>Arquivada (fica fora do património)</label>
+   <div class="row" style="justify-content:space-between;margin:12px 0 0"><div class="row" style="margin:0">${ed.id?`<button class="b" id="adel">Apagar…</button>`:''}</div><div class="row" style="margin:0"><button class="b" id="acancel">Cancelar</button><button class="b pri" id="asave">Guardar</button></div></div>
+   ${ed.id?`<div id="adelbox" style="display:none;margin-top:10px" class="warn">${w&&w.n?`Esta conta tem ${w.n} movimentos. Para a apagar junta-a a outra conta (os movimentos passam para lá):<div class="row" style="margin:6px 0 0"><select id="amerge">${others.map(o=>`<option value="${esc(o.id)}">${esc(accLabel(o))}</option>`).join('')}</select><button class="b" id="amergego" ${others.length?'':'disabled'}>Juntar e apagar</button></div>`:`Apagar «${esc(a.name)}» e o histórico de valores? <button class="b" id="adelgo">Apagar</button>`}</div>`:''}</div>`;
+  document.body.appendChild(m);
+  const q=(s,ev,fn)=>m.querySelectorAll(s).forEach(e=>e.addEventListener(ev,fn)), val=s=>{ const e=m.querySelector(s); return e?e.value:null; };
+  // guarda o que está escrito antes de redesenhar
+  const keep=()=>{ a.name=val('#aname')??a.name; const o=val('#aopen'); if(o!=null) a.open=num(o)||0; const qy=val('#aqty'); if(qy!=null) a.qty=qy.trim()===''?null:num(qy); const u=val('#aunit'); if(u!=null) a.unit=u.trim(); const sy=val('#asym'); if(sy!=null) a.sym=sy.trim().toUpperCase(); const cc=val('#accy'); if(cc!=null) a.ccy=cc;
+    const pr=val('#aprice'); if(pr!=null){ const v=pr.trim()===''?null:num(pr); if(v!==a.price){ a.price=v; a.priceDate=v==null?'':new Date().toISOString().slice(0,10); } }
+    const al=m.querySelectorAll('.aal'); if(al.length) a.aliases=[...new Set([...(a.aliases||[]).filter(n=>!raws.includes(n)),...[...al].filter(e=>e.checked).map(e=>e.value)])];
+    const h=m.querySelector('#ahid'); if(h) a.hidden=h.checked; const vd=val('#avd'); if(vd!=null) ed.nv={date:vd,value:val('#avv')}; };
+  q('#atype','change',e=>{ keep(); const old=accType(a); a.type=e.target.value; if(a.mode===old.mode&&a.mode!=='degiro') a.mode=accType(a).mode; if(a.type==='metal'&&!a.unit) a.unit='g'; if(a.type==='metal'&&!a.sym) a.sym='XAU'; renderAcc(); });
+  q('#amode','change',e=>{ keep(); a.mode=e.target.value; renderAcc(); });
+  q('#aqsrc','change',e=>{ keep(); a.qsrc=e.target.value; renderAcc(); });
+  q('#aunit','change',()=>{ keep(); if(a.type==='metal') renderAcc(); });
+  q('#avadd','click',()=>{ keep(); const v=num(ed.nv.value); if(!ed.nv.date||v==null) return toast('Escolhe a data e escreve o valor'); a.values=(a.values||[]).filter(x=>x.date!==ed.nv.date); a.values.push({date:ed.nv.date,value:v}); a.values.sort((x,y)=>x.date.localeCompare(y.date)); ed.nv={date:new Date().toISOString().slice(0,10),value:''}; renderAcc(); });
+  q('.vdel','click',e=>{ keep(); a.values=(a.values||[]).filter(x=>x.date!==e.currentTarget.dataset.d); renderAcc(); });
+  q('.mdel','click',async e=>{ keep(); if(!confirm('Apagar este movimento?')) return; await delManual(e.currentTarget.dataset.id); render(); renderAcc(); });
+  q('#acancel','click',()=>{ S.aedit=null; m.remove(); });
+  m.addEventListener('click',e=>{ if(e.target===m){ S.aedit=null; m.remove(); } });
+  q('#adel','click',()=>{ const b=m.querySelector('#adelbox'); if(b) b.style.display=b.style.display==='none'?'block':'none'; });
+  q('#adelgo','click',async()=>{ await deleteAcc(ed.id,null); S.aedit=null; m.remove(); render(); });
+  q('#amergego','click',async()=>{ const to=val('#amerge'); if(!to) return; await deleteAcc(ed.id,to); S.aedit=null; m.remove(); render(); toast('Contas juntas'); });
+  q('#asave','click',async()=>{ keep(); a.name=(a.name||'').trim(); if(!a.name) return toast('Dá um nome à conta');
+    if((S.settings.accounts||[]).some(x=>x.id!==ed.id&&x.name.toLowerCase()===a.name.toLowerCase())) return toast('Já existe uma conta com esse nome');
+    if(a.mode==='qty') snapAcc(a);
+    await saveAcc(ed.id,a); S.aedit=null; m.remove(); render(); toast('Conta guardada'); });
+}
+// guarda uma conta: tira os nomes de extrato a outras contas, e atualiza as regras que usavam o nome antigo
+async function saveAcc(id,a){
+  const L=S.settings.accounts=S.settings.accounts||[], old=id?accById(id):null;
+  for(const o of L) if(o.id!==a.id) o.aliases=(o.aliases||[]).filter(n=>!(a.aliases||[]).includes(n));
+  if(old&&old.name!==a.name){ for(const r of S.settings.rules) for(const c of (r.conds||[])) if(c.f==='account') c.v=(c.v||[]).map(x=>x===old.name?a.name:x);
+    if(S.f.acc===old.name) S.f.acc=a.name; }
+  if(old) L[L.indexOf(old)]=a; else L.push(a);
+  await saveSettings();
+}
+async function deleteAcc(id,into){
+  const L=S.settings.accounts||[], a=accById(id); if(!a) return;
+  if(into){ const t=accById(into); if(t){ t.aliases=[...new Set([...(t.aliases||[]),...(a.aliases||[])])]; if(a.mode!=='tx'&&t.mode!=='tx') t.values=[...(t.values||[]),...(a.values||[]).filter(v=>!(t.values||[]).some(x=>x.date===v.date))].sort((x,y)=>x.date.localeCompare(y.date));
+    const b=S.batches[MANUAL_BATCH]; if(b&&b.rows.some(r=>r.accId===id)){ b.rows.forEach(r=>{ if(r.accId===id){ r.accId=into; r.account=t.name; } }); await saveBatch(b); } } }
+  S.settings.accounts=L.filter(x=>x.id!==id); if(S.f.acc===a.name) S.f.acc='';
+  await saveSettings();
+}
+// ---------- movimentos escritos à mão (carteira física, cripto, bancos sem extrato…) ----------
+function openManual(accId){ S.medit={accId,date:new Date().toISOString().slice(0,10),desc:'',amount:'',dir:'out',cat:'',kind:''}; renderManual(); }
+function renderManual(){
+  document.querySelectorAll('.modal').forEach(m=>m.remove()); const e=S.medit; if(!e) return; const a=accById(e.accId); if(!a) return;
+  const m=document.createElement('div'); m.className='modal';
+  m.innerHTML=`<div class="card"><h2>Novo movimento em ${esc(accLabel(a))}</h2>
+   <div class="row"><input type="date" id="mdate" value="${esc(e.date)}"><select id="mdir"><option value="out" ${e.dir==='out'?'selected':''}>Saída (−)</option><option value="in" ${e.dir==='in'?'selected':''}>Entrada (+)</option></select><input id="mamt" inputmode="decimal" placeholder="Valor em €" value="${esc(e.amount)}" style="width:110px"></div>
+   <div class="row"><input id="mdesc" placeholder="Descrição, ex.: Café, Levantamento, Compra de BTC" value="${esc(e.desc)}" style="flex:1"></div>
+   <div class="row"><span class="mut">Categoria</span>${catSelect(e.cat,'mcat',true).replace('— escolher —','— pelas regras —')}<select id="mkind"><option value="">Tipo pelo sinal</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${e.kind===k?'selected':''}>${v}</option>`).join('')}</select></div>
+   <div class="mut" style="font-size:12px">Um levantamento no banco que vai para a carteira física: regista aqui uma entrada do tipo «Transf. própria»; fica emparelhada com a saída do banco e não conta como rendimento nem gasto.</div>
+   <div class="row" style="justify-content:flex-end;margin:12px 0 0"><button class="b" id="mcancel">Cancelar</button><button class="b" id="mmore">Guardar e outro</button><button class="b pri" id="msave">Guardar</button></div></div>`;
+  document.body.appendChild(m);
+  const v=s=>m.querySelector(s).value, close=()=>{ S.medit=null; m.remove(); };
+  m.querySelector('#mcancel').onclick=close; m.addEventListener('click',ev=>{ if(ev.target===m) close(); });
+  const save=async more=>{ const amt=num(v('#mamt')), d=v('#mdate'), desc=v('#mdesc').trim();
+    if(!d) return toast('Escolhe a data'); if(amt==null||!amt) return toast('Escreve o valor'); if(!desc) return toast('Escreve uma descrição');
+    const amount=Math.round(Math.abs(amt)*100)/100*(v('#mdir')==='in'?1:-1), ck=v('.mcat'), kind=v('#mkind');
+    await addManual(a,{date:d,desc,amount},ck?splitKey(ck):null,kind||null);
+    S.medit=more?{...S.medit,desc:'',amount:'',date:d,dir:v('#mdir'),cat:ck,kind}:null; render(); if(more) renderManual(); else m.remove(); toast('Movimento guardado'); };
+  m.querySelector('#msave').onclick=()=>save(false); m.querySelector('#mmore').onclick=()=>save(true);
+}
+async function addManual(a,row,cat,kind){
+  const b=S.batches[MANUAL_BATCH]||{id:MANUAL_BATCH,filename:'Movimentos à mão',source:'manual',rows:[]};
+  const id='mn-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), order=b.rows.reduce((x,r)=>Math.max(x,r.order||0),0)+1;
+  b.rows.push({id,src:'manual',accId:a.id,account:a.name,date:row.date,desc:row.desc,amount:row.amount,order});
+  const ds=b.rows.map(r=>r.date).sort(); b.from=ds[0]; b.to=ds.at(-1); b.count=b.rows.length; b.importedAt=b.importedAt||new Date().toISOString();
+  if(cat||kind){ const ck=cat||(kind==='transfer'?['Transferências','Internas']:kind==='pass'?['Transferências','De terceiros']:[OUT,NOCAT]), ct=getCat(ck[0]); S.settings.overrides[id]={category:ck[0],sub:ck[1]||'',kind:kind||(ct&&ct.kind==='income'?'income':ct&&ct.kind==='expense'?'expense':row.amount>0?'income':'expense')}; }
+  await saveBatch(b); await saveSettings();
+}
+async function delManual(id){
+  const b=S.batches[MANUAL_BATCH]; if(!b) return; b.rows=b.rows.filter(r=>r.id!==id); delete S.settings.overrides[id]; delete S.settings.splits[id]; S.sel.delete(id);
+  if(b.rows.length){ const ds=b.rows.map(r=>r.date).sort(); b.from=ds[0]; b.to=ds.at(-1); b.count=b.rows.length; await saveBatch(b); } else await delBatch(MANUAL_BATCH);
+  await saveSettings();
+}
+// cotações das contas por quantidade (cripto e metais em €; ações/ETF na moeda da bolsa)
+async function refreshAccQuotes(){
+  const L=(S.settings.accounts||[]).filter(a=>a.mode==='qty'&&a.sym&&a.qsrc!=='none'); if(!L.length) return;
+  S.accMsg='A atualizar cotações…'; render();
+  try{
+    const pairs=[...new Set(L.filter(a=>a.qsrc==='fx').map(a=>a.sym))], syms=[...new Set(L.filter(a=>a.qsrc==='stock').map(a=>a.sym))];
+    const r=await api('quotes',{method:'POST',body:{pairs,symbols:syms,fx:L.some(a=>a.qsrc==='stock'&&a.ccy==='USD')}});
+    if(r.eurusd>0) S.settings.eurusd=r.eurusd; const fx=S.settings.eurusd, fail=[]; let n=0;
+    for(const a of L){ const q=a.qsrc==='fx'?r.rates&&r.rates[a.sym]:r.quotes&&r.quotes[a.sym]; let p=q&&q.price;
+      if(p&&a.qsrc==='stock'&&a.ccy==='USD') p=fx?p/fx:null;
+      if(p>0){ a.price=p*qtyFactor(a); a.priceDate=q.date||new Date().toISOString().slice(0,10); snapAcc(a); n++; } else fail.push(a.sym+(r.errors&&r.errors[a.sym]?': '+r.errors[a.sym]:'')); }
+    await saveSettings(); S.accMsg=`${n} cotações atualizadas.`+(fail.length?' Falhou: '+fail.join('; ').slice(0,300)+'.':'');
+  }catch(e){ S.accMsg='Não consegui obter cotações: '+e.message; }
+  render();
 }
 function vOrg(sec){
   const u=S.settings.rules||[], cs=S.settings.cats;
@@ -1243,7 +1465,7 @@ const IC={
  def:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'};
 const NAV_L=[['resumo','Resumo'],['rend','Rendimentos'],['gastos','Gastos'],['inv','Investimentos']];
 const NAV_R=[['mov','Movimentos'],['imp','Importar'],['def','Definições']];
-const SUBS={mov:[['lista','Lista'],['cat','Categorias'],['rules','Regras']],
+const SUBS={mov:[['lista','Lista'],['contas','Contas'],['cat','Categorias'],['rules','Regras']],
   imp:[['imp','Importar ficheiros'],['fmt','Formatos de importação']],
   def:[['look','Aparência'],['ai','Inteligência artificial'],['data','Dados e cópias'],['acct','Conta'],['users','Utilizadores'],['about','Sobre']]};
 const PATH={resumo:'resumo',rend:'rendimentos',gastos:'gastos',inv:'investimentos',mov:'movimentos',imp:'importar',def:'definicoes'};
@@ -1263,7 +1485,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={lista:'lista',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',ai:'ia',data:'dados',acct:'conta',users:'utilizadores',about:'sobre'};
+const SUBPATH={lista:'lista',contas:'contas',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',ai:'ia',data:'dados',acct:'conta',users:'utilizadores',about:'sobre'};
 const TITLE=Object.fromEntries([...NAV_L,...NAV_R]);
 function subnav(tab){
   const list=SUBS[tab].filter(([k])=>k!=='users'||(S.me&&S.me.admin));
@@ -1297,7 +1519,8 @@ function render(){
   const who=$('#who'); if(who) who.innerHTML=S.me?`<span class="mut">${esc(S.me.username)}</span> <button class="b pp who-out">Sair</button>`:'';
   applyColors(); const v={resumo:vResumo,rend:vRend,gastos:vGastos,inv:vInv,mov:vMov,imp:vImp,def:vDef}[S.tab](D); $('#main').innerHTML=v; bind(D);
   if(S.scrollDr){ S.scrollDr=false; const el=$('#drill'); if(el){ const r=el.getBoundingClientRect(); if(r.top<0||r.top>innerHeight-120) el.scrollIntoView({block:'start'}); } }
-  if(S.pendingCls){ const n=S.pendingCls; S.pendingCls=0; saveSettings().then(()=>{ if(n) logAdd(true,n+' movimentos novos classificados pelas regras'); }); }
+  if(S.pendingAcc&&!S.pendingCls){ const n=S.pendingAcc; S.pendingAcc=0; saveSettings().then(()=>logAdd(true,n+(n===1?' conta nova criada':' contas novas criadas')+' (vê Movimentos › Contas)')); }
+  if(S.pendingCls){ const n=S.pendingCls; S.pendingCls=0; if(S.pendingAcc){ logAdd(true,S.pendingAcc+' contas novas criadas (vê Movimentos › Contas)'); S.pendingAcc=0; } saveSettings().then(()=>{ if(n) logAdd(true,n+' movimentos novos classificados pelas regras'); }); }
   try{ localStorage.setItem('fp_ui',JSON.stringify({ser:S.ser,sort:S.sort,gran:S.gran,det:S.det,hid:[...S.hid],segOpen:S.segOpen})); }catch(_){}
 }
 function bind(D){
@@ -1307,6 +1530,14 @@ function bind(D){
   const goKpi=e=>go(e.currentTarget.dataset.go);
   on('.kpi[data-go]','click',goKpi); on('.kpi[data-go]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goKpi(e); } });
   bindExtra(D,on);
+  on('.kpi[data-gos]','click',e=>go('mov',e.currentTarget.dataset.gos)); on('.kpi[data-gos]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go('mov',e.currentTarget.dataset.gos); } });
+  on('.gocontas','click',e=>{ e.preventDefault(); go('mov','contas'); });
+  on('#accnew','click',()=>openAcc(null)); on('#accq','click',()=>refreshAccQuotes());
+  on('.accedit','click',e=>openAcc(e.currentTarget.closest('tr').dataset.acc));
+  on('.accmov','click',e=>openManual(e.currentTarget.closest('tr').dataset.acc));
+  on('.accsee','click',e=>{ const a=accById(e.currentTarget.closest('tr').dataset.acc); if(!a) return; S.f={acc:a.name,kind:'',cat:'',q:'',m:''}; S.limit=150; go('mov','lista'); });
+  on('#faman','click',()=>{ const a=accFind(S.f.acc); if(a) openManual(a.id); });
+  on('.mrow','click',async e=>{ const id=e.currentTarget.closest('tr').dataset.id; if(!confirm('Apagar este movimento escrito à mão?')) return; await delManual(id); render(); });
   on('#goimp','click',()=>go('imp','imp'));
   on('.sertog','click',e=>{ const k=e.currentTarget.dataset.s; S.ser[k]=!S.ser[k]; render(); });
   on('.gran','click',e=>{ const g=e.currentTarget.dataset.g; if(g===S.gran) return; S.gran=g; S.dr.m=null; if(S.dr.from==='chart'&&!S.dr.cat&&!S.dr.kind) S.dr.from=null; render(); });
