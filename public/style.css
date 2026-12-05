@@ -154,3 +154,7 @@ header.top .pg{display:none;font-size:17px}
 /* ícones dos tipos de conta */
 .aic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px;margin-right:6px;flex:none}
 h2 .aic{width:18px;height:18px}
+/* ícones da interface */
+.sv{width:1.05em;height:1.05em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.17em;flex:none}
+.sv.aic2{color:var(--s1)}.sv.warnc{color:var(--s2)}
+.pos .sv,.neg .sv{color:inherit}

@@ -27,6 +27,8 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 - **Património** no Resumo (no lugar de «Saldo nas contas»), com o total por liquidez, investimentos e bens,
   e um gráfico da evolução mês a mês em Movimentos › Contas. O separador Investimentos mostra também o valor e
   o peso de cada conta de investimento ou bem.
+- Ícones SVG em toda a app no lugar de emojis e símbolos de texto: tipos de conta, dividir, apagar (lixo),
+  tirar filtros, ordenar, abrir e fechar, mover regras, avisos, sucesso e erro, reaplicar regras e IA.
 - No canto da app, ao lado da versão, aparece o código do build (o commit de onde a imagem foi feita).
   Muda em cada imagem publicada, por isso dá para ver se o Unraid já atualizou.
 - «Investido» passa a contar só as transferências próprias sem par que saem ou entram em contas de banco,
