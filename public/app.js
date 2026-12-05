@@ -192,13 +192,15 @@ async function api(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','quotes','rulesV','colors','formats','parsers','accNames','avKey'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','quotes','rulesV','colors','formats','parsers','accNames','avKey','ui'];
 async function initDb(){
   try{
     const st=await api('state'); S.me=st.user||null;
     if(st.settings) Object.assign(S.settings,st.settings);
     for(const b of (st.batches||[])) S.batches[b.id]=b;
     S.settings=JSON.parse(JSON.stringify(S.settings)); migrate(); S.dbOk=true;
+    // a aparência guardada na conta passa a valer também neste browser
+    if(S.settings.ui&&window.MealheiroUI) MealheiroUI.set(S.settings.ui,true);
   }catch(e){ console.warn('servidor indisponível',e); S.dbOk=false; throw e; }
 }
 async function saveSettings(){ CACHE=null; rebuildRules(); if(!S.dbOk) return;
@@ -573,6 +575,7 @@ function vDef(D){
   const subnav=`<div class="row" style="gap:6px">${DEFSECS.filter(([k])=>k!=='users'||(S.me&&S.me.admin)).map(([k,l])=>`<button class="b pp dsec ${sec===k?'on':''}" data-s="${k}">${l}</button>`).join('')}</div>`;
   if(sec==='fmt') return subnav+vFormats(D);
   if(sec==='quotes') return subnav+vQuotesCfg();
+  if(sec==='look') return subnav+vLook();
   if(sec==='data') return subnav+vData(D);
   if(sec==='acct') return subnav+vAccount();
   if(sec==='users') return subnav+vUsers();
@@ -594,8 +597,24 @@ function vDef(D){
    <textarea id="cjson" rows="5" style="width:100%;font:12px monospace;background:var(--surface);color:var(--t1);border:1px solid var(--line);border-radius:8px" placeholder="Cola aqui o JSON das categorias"></textarea>
    <div class="row" style="margin:6px 0 0"><button class="b pri" id="cimp">Importar (juntar às existentes)</button><button class="b" id="cimpr">Importar (substituir)</button></div><div class="mut" id="cmsg" style="margin-top:6px">Juntar acrescenta as que faltam. Substituir fica só com as do ficheiro (as que estiverem em uso por regras ou movimentos voltam a ser criadas).</div></div>`;
 }
+// ---------- definições: aparência ----------
+function vLook(){
+  const UI=window.MealheiroUI; if(!UI) return '<div class="card">Aparência indisponível.</div>';
+  const p=UI.get(), dark=UI.isDark(), custom=Object.keys(S.settings.colors||{}).length>0;
+  const pv=c=>`<div class="pv">${c.map(x=>`<div class="${x}"><i class="n" style="width:70%"></i><i style="width:45%;background:var(--s1)"></i><i class="n" style="width:55%"></i></div>`).join('')}</div>`;
+  const modes=[['light','Claro','Sempre claro',['l']],['auto','Automático','Segue o modo do sistema',['l',p.oled?'o':'d']],['dark','Escuro','Sempre escuro',[p.oled?'o':'d']]];
+  const dots=c=>`<span class="dots">${c.map(x=>`<i style="background:${x}"></i>`).join('')}</span>`;
+  return `<div class="card"><h2>Modo</h2><div class="mut" style="margin-bottom:10px">Também mudas o modo no botão do cabeçalho, em qualquer página.</div>
+   <div class="opts" role="radiogroup" aria-label="Modo">${modes.map(([k,l,d,c])=>`<button type="button" class="opt lmode" role="radio" data-m="${k}" aria-checked="${p.mode===k}">${pv(c)}<span><b>${l}</b><br><small>${d}</small></span></button>`).join('')}</div></div>
+  <div class="card"><h2>Tema de cores</h2><div class="mut" style="margin-bottom:10px">Cada tema tem tons próprios para o modo claro e para o escuro: muda a cor principal, os gráficos (rendimento, gastos e investimento) e o fundo.</div>
+   <div class="opts" role="radiogroup" aria-label="Tema de cores">${UI.THEMES.map(([k,l,lc,dc])=>`<button type="button" class="opt lthm" role="radio" data-t="${k}" aria-checked="${p.theme===k}"><b>${esc(l)}</b><span style="display:flex;justify-content:space-between;align-items:center;gap:6px"><small>Claro</small>${dots(lc)}</span><span style="display:flex;justify-content:space-between;align-items:center;gap:6px"><small>Escuro</small>${dots(dc)}</span></button>`).join('')}</div>
+   ${custom?`<div class="warn" style="margin:12px 0 0">Tens cores personalizadas nos gráficos (Resumo › Fluxo mensal › Cores), que se sobrepõem às do tema. <button class="b pp" id="lcolreset">Usar as cores do tema</button></div>`:''}</div>
+  <div class="card"><div class="tgl"><div><h2 style="margin:0 0 4px">Preto OLED</h2><div class="mut">No modo escuro, usa preto puro no fundo. Poupa bateria em ecrãs OLED e dá mais contraste.${dark?'':' <b>Só se nota quando o modo escuro está ativo.</b>'}</div></div>
+   <label class="switch"><input type="checkbox" id="loled" ${p.oled?'checked':''} aria-label="Preto OLED"><span></span></label></div></div>
+  <div class="mut" style="margin:-4px 2px 14px;font-size:12px">A aparência fica guardada na tua conta, por isso é igual em todos os dispositivos onde entras.</div>`;
+}
 // ---------- definições: formatos, cotações, dados, conta, utilizadores ----------
-const DEFSECS=[['cat','Categorias'],['rules','Regras'],['fmt','Formatos de importação'],['quotes','Cotações'],['data','Dados e cópias'],['acct','Conta'],['users','Utilizadores']];
+const DEFSECS=[['cat','Categorias'],['rules','Regras'],['fmt','Formatos de importação'],['quotes','Cotações'],['look','Aparência'],['data','Dados e cópias'],['acct','Conta'],['users','Utilizadores']];
 const FMT_NEW=()=>({id:Math.random().toString(36).slice(2,9),name:'',account:'',ext:'csv',match:'',delimiter:'auto',skip:0,hasHeader:true,date:'',dateFmt:'DMY',desc:'',amount:'',debit:'',credit:'',decimal:',',invert:false,balance:'',valueDate:'',counterparty:'',memo:''});
 function vFormats(){
   const pz=S.settings.parsers, an=S.settings.accNames, fm=S.settings.formats||[];
@@ -662,6 +681,10 @@ function vUsers(){
   <div class="card"><h2>Novo utilizador</h2><div class="row"><input id="nu" placeholder="Nome de utilizador" autocomplete="off"><input type="password" id="np" placeholder="Palavra-passe (mín. 8)" autocomplete="new-password"><label style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="na">Administrador</label><button class="b pri" id="nadd">Criar</button></div></div>`;
 }
 function bindExtra(D,on){
+  on('.lmode','click',e=>MealheiroUI.set({mode:e.currentTarget.dataset.m}));
+  on('.lthm','click',e=>MealheiroUI.set({theme:e.currentTarget.dataset.t}));
+  on('#loled','change',e=>MealheiroUI.set({oled:e.target.checked}));
+  on('#lcolreset','click',async()=>{ S.settings.colors={}; await saveSettings(); render(); toast('Os gráficos voltaram às cores do tema'); });
   on('.dsec','click',e=>{ S.defSec=e.currentTarget.dataset.s; if(S.defSec==='users') S.users=null; render(); });
   on('.who-out,#logout2','click',async()=>{ try{ await api('auth/logout',{method:'POST',body:{}}); }catch(_){} location.href='login'; });
   // formatos
@@ -884,6 +907,10 @@ function bind(D){
     c.subs.splice(k,1); await saveSettings(); render(); });
 }
 //__BOOT__
+// aparência: guarda na conta quando muda (no cabeçalho ou em Definições) e redesenha
+let uiSaveT=null;
+window.addEventListener('mealheiro-ui',e=>{ S.settings.ui=e.detail; try{ render(); }catch(_){} clearTimeout(uiSaveT); uiSaveT=setTimeout(()=>{ saveSettings(); },400); });
+window.addEventListener('mealheiro-ui-sys',()=>{ try{ render(); }catch(_){} });
 try{ const u=JSON.parse(localStorage.getItem('fp_ui')||'null'); if(u){ if(u.ser) Object.assign(S.ser,u.ser); if(u.sort&&u.sort.k) S.sort=u.sort; } }catch(_){}
 (async()=>{
   const safe=()=>{ try{ render(); }catch(e){ $('#main').innerHTML='<div class="warn">Erro ao desenhar a página: '+esc(e&&e.stack||e)+'</div>'; } };
