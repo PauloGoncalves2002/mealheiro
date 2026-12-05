@@ -999,7 +999,7 @@ async function aiSave(){ const e=S.aiEdit; if(!e) return;
   if(e.clearKey) body.apiKey=''; else if(e.apiKey) body.apiKey=e.apiKey;
   await api('ai',{method:'PUT',body}); S.ai=await api('ai'); S.aiEdit=null; }
 function vDef(D){
-  const sec=S.sec.def, f={ai:vAI,data:()=>vData(D),acct:vAccount,users:()=>S.me&&S.me.admin?vUsers():vLook()}[sec]||vLook;
+  const sec=S.sec.def, f={ai:vAI,data:()=>vData(D),acct:vAccount,users:()=>S.me&&S.me.admin?vUsers():vLook(),about:vAbout}[sec]||vLook;
   return subnav('def')+f();
 }
 function vQuotesCfg(){
@@ -1245,9 +1245,25 @@ const NAV_L=[['resumo','Resumo'],['rend','Rendimentos'],['gastos','Gastos'],['in
 const NAV_R=[['mov','Movimentos'],['imp','Importar'],['def','Definições']];
 const SUBS={mov:[['lista','Lista'],['cat','Categorias'],['rules','Regras']],
   imp:[['imp','Importar ficheiros'],['fmt','Formatos de importação']],
-  def:[['look','Aparência'],['ai','Inteligência artificial'],['data','Dados e cópias'],['acct','Conta'],['users','Utilizadores']]};
+  def:[['look','Aparência'],['ai','Inteligência artificial'],['data','Dados e cópias'],['acct','Conta'],['users','Utilizadores'],['about','Sobre']]};
 const PATH={resumo:'resumo',rend:'rendimentos',gastos:'gastos',inv:'investimentos',mov:'movimentos',imp:'importar',def:'definicoes'};
-const SUBPATH={lista:'lista',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',ai:'ia',data:'dados',acct:'conta',users:'utilizadores'};
+// projeto no GitHub: código, novidades, problemas e licença
+const REPO='https://github.com/PauloGoncalves2002/mealheiro';
+const LINKS={changelog:REPO+'/blob/main/CHANGELOG.md',issues:REPO+'/issues',newIssue:REPO+'/issues/new',roadmap:REPO+'#roadmap',license:REPO+'/blob/main/LICENSE'};
+const GH_ICON='<path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>';
+function vAbout(){
+  const a=(h,t)=>`<a href="${h}" target="_blank" rel="noopener">${t}</a>`;
+  return `<div class="card about"><h2>Mealheiro ${S.version?'<span class="mut">v'+esc(S.version)+'</span>':''}</h2>
+   <div class="mut" style="margin-bottom:10px">Finanças pessoais self-hosted: junta extratos de vários bancos e corretoras, categoriza com regras e mostra para onde vai o dinheiro. Os teus dados ficam só no teu servidor.</div>
+   <ul class="links">
+    <li>${a(REPO,'<svg viewBox="0 0 16 16" aria-hidden="true">'+GH_ICON+'</svg> Código no GitHub')}</li>
+    <li>${a(LINKS.changelog,'Novidades (histórico de versões)')}</li>
+    <li>${a(LINKS.roadmap,'Roadmap')}</li>
+    <li>${a(LINKS.newIssue,'Reportar um problema ou sugerir uma ideia')}</li>
+    <li>${a(LINKS.license,'Licença MIT')}</li>
+   </ul></div>`;
+}
+const SUBPATH={lista:'lista',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',ai:'ia',data:'dados',acct:'conta',users:'utilizadores',about:'sobre'};
 const TITLE=Object.fromEntries([...NAV_L,...NAV_R]);
 function subnav(tab){
   const list=SUBS[tab].filter(([k])=>k!=='users'||(S.me&&S.me.admin));
@@ -1277,7 +1293,7 @@ function render(){
   $('#nav').innerHTML=navHtml();
   const pg=$('#pg'); if(pg) pg.textContent=TITLE[S.tab]||'';
   document.title=(S.tab==='resumo'?'':TITLE[S.tab]+' · ')+'Mealheiro';
-  const vr=$('#ver'); if(vr) vr.textContent=S.version?'v'+S.version:'';
+  const vr=$('#ver'); if(vr) vr.innerHTML=S.version?`<a href="${LINKS.changelog}" target="_blank" rel="noopener" title="Novidades desta versão">Mealheiro v${esc(S.version)}</a><span aria-hidden="true">·</span><a href="${REPO}" target="_blank" rel="noopener" title="Código no GitHub" aria-label="Código no GitHub"><svg viewBox="0 0 16 16" aria-hidden="true">${GH_ICON}</svg></a>`:'';
   const who=$('#who'); if(who) who.innerHTML=S.me?`<span class="mut">${esc(S.me.username)}</span> <button class="b pp who-out">Sair</button>`:'';
   applyColors(); const v={resumo:vResumo,rend:vRend,gastos:vGastos,inv:vInv,mov:vMov,imp:vImp,def:vDef}[S.tab](D); $('#main').innerHTML=v; bind(D);
   if(S.scrollDr){ S.scrollDr=false; const el=$('#drill'); if(el){ const r=el.getBoundingClientRect(); if(r.top<0||r.top>innerHeight-120) el.scrollIntoView({block:'start'}); } }

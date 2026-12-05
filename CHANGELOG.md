@@ -33,6 +33,9 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
   notas, categoria, subcategoria, tipo e valor, do mais antigo para o mais recente. Os movimentos
   divididos aparecem numa linha por parte. O Excel vem com datas e valores como números e filtros nas
   colunas; o CSV usa `;` e vírgula decimal, como o Excel português espera.
+- A versão no canto passa a ser um link: «Mealheiro vX.Y.Z» abre as novidades (este ficheiro) e o ícone
+  abre o código no GitHub. Há uma secção nova **Definições › Sobre** com a versão e os links para o
+  código, as novidades, o roadmap, reportar um problema e a licença.
 - Navegação nova: à esquerda o que se vê (Resumo, Rendimentos, Gastos, Investimentos) e à direita o que
   se gere (Movimentos, Importar e as Definições no ícone ⚙). No telemóvel passa a ser uma barra em baixo.
 - Páginas novas **Rendimentos** e **Gastos**, com o detalhe por categoria que estava no Resumo, os
