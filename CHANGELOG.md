@@ -9,6 +9,25 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
+- **Contas**, em Movimentos › Contas: bancos, corretoras, carteira física, cripto (carteiras ou corretoras),
+  imobiliário, ouro e metais, e outros bens. Cada conta tem um tipo e uma forma de calcular o valor:
+  - **Saldo dos movimentos**: o saldo que vem no extrato ou, sem ele, o saldo inicial mais os movimentos.
+  - **Valor à mão**: registas o valor em datas (por exemplo uma casa) e fica o histórico.
+  - **Quantidade × cotação**: cripto, ouro em gramas ou onças, ações fora da DEGIRO. O botão «Atualizar
+    cotações» vai buscar o preço em euros à Alpha Vantage, e cada atualização fica no histórico.
+  - **Posições da DEGIRO**: o valor das posições abertas do separador Investimentos.
+- As contas que já existiam passam sozinhas: cada nome de conta dos extratos vira uma conta de banco e a
+  DEGIRO uma corretora. Podes mudar o nome e o tipo, ligar vários nomes de extrato à mesma conta, juntar
+  duas contas, ou arquivar uma para a tirar do património. As regras com «Conta é…» continuam a funcionar
+  com o nome antigo e o novo.
+- **Movimentos à mão**: em contas que vão pelo saldo dos movimentos (por exemplo a carteira física) há um
+  botão «+ Movimento». Um levantamento registado como «Transf. própria» fica emparelhado com a saída do banco.
+- **Património** no Resumo (no lugar de «Saldo nas contas»), com o total por liquidez, investimentos e bens,
+  e um gráfico da evolução mês a mês em Movimentos › Contas. O separador Investimentos mostra também o valor e
+  o peso de cada conta de investimento ou bem.
+- «Investido» passa a contar só as transferências próprias sem par que saem ou entram em contas de banco,
+  para que um levantamento para a carteira física não pareça dinheiro investido.
+
 ## 0.5.0 — 2026-12-05
 
 - Categorias reorganizadas. Quem já tem dados passa automaticamente (regras, movimentos e divisões);

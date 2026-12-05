@@ -13,6 +13,7 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 - **Categorias configuráveis:** as categorias e as regras de partida são genéricas. Podes mudá-las, apagá-las, repor as predefinidas e exportá-las ou importá-las em JSON.
 - **Importação de qualquer banco:** há formatos incluídos e podes criar o teu para qualquer CSV ou Excel, com pré-visualização.
 - **IA opcional, local ou na nuvem:** ao importar um extrato de um banco desconhecido, a IA descobre as colunas e cria o formato sozinha. Se o banco mudar o ficheiro, adapta o formato. Também organiza: descreves como queres as tuas categorias e a IA propõe categorias, subcategorias e regras a partir dos teus movimentos.
+- **Contas e património:** bancos, corretoras, carteira física, cripto, imobiliário, ouro e outros bens, cada um com o seu tipo. O valor vem do saldo dos movimentos (importados ou escritos à mão), de valores que registas em datas, ou de quantidade × cotação. O Resumo mostra o património total e há um gráfico da sua evolução por liquidez, investimentos e bens.
 - **Investimentos:** posições, custo médio, mais-valias realizadas (FIFO), comissões e cotações opcionais via Alpha Vantage.
 - **Vários utilizadores:** cada um com os seus dados. O primeiro é o administrador.
 - **Cópias de segurança:** descarrega e restaura tudo num ficheiro JSON.
@@ -210,7 +211,7 @@ Ideias para próximas versões, sem ordem fixa.
 
 - [ ] Mais funções de investimentos (calculadora FIRE, etc.)
 - [ ] Melhores fontes de API de investimentos
-- [ ] Suporte para criptomoedas
+- [x] Suporte para criptomoedas (contas por quantidade × cotação)
 - [ ] Calendário de dividendos e rendimento passivo
 
 ### App
@@ -225,4 +226,4 @@ Ideias para próximas versões, sem ordem fixa.
 
 ## English summary
 
-Mealheiro ("piggy bank") is a self-hosted personal finance web app (UI in European Portuguese). It imports bank and broker statements (DEGIRO CSV, Crédito Agrícola Excel, Moey and CGD PDFs, plus user-defined CSV/Excel formats for any bank; an optional AI model, local such as Ollama or LM Studio, or cloud through any OpenAI-compatible API or Anthropic, can create these formats from an unknown statement and repair them when a bank changes its export), categorises transactions with condition-based rules, and shows interactive summaries and investment performance. It runs as a single Docker container with username/password login, multiple users and JSON-file storage in `/data`. See the Unraid template in `unraid/`. MIT licensed.
+Mealheiro ("piggy bank") is a self-hosted personal finance web app (UI in European Portuguese). It imports bank and broker statements (DEGIRO CSV, Crédito Agrícola Excel, Moey and CGD PDFs, plus user-defined CSV/Excel formats for any bank; an optional AI model, local such as Ollama or LM Studio, or cloud through any OpenAI-compatible API or Anthropic, can create these formats from an unknown statement and repair them when a bank changes its export), categorises transactions with condition-based rules, tracks every account (banks, brokers, cash, crypto wallets, real estate, gold) as part of a net-worth view, and shows interactive summaries and investment performance. It runs as a single Docker container with username/password login, multiple users and JSON-file storage in `/data`. See the Unraid template in `unraid/`. MIT licensed.
