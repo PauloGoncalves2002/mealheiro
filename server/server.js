@@ -12,6 +12,8 @@ const AI = require('./ai.js');
 const ROOT = path.resolve(__dirname, '..');
 // versão da app (fonte única: package.json; antes da 1.0 é 0.MENOR.CORREÇÃO)
 const VERSION = (() => { try { return require('../package.json').version || '0.0.0'; } catch (_) { return '0.0.0'; } })();
+// commit de onde a imagem Docker foi feita (vem do GitHub Actions): muda em cada imagem publicada
+const BUILD = String(process.env.BUILD_SHA || '').replace(/[^0-9a-f]/gi, '').slice(0, 7);
 const CFG = {
   port: +(process.env.PORT || 8080),
   host: process.env.HOST || '0.0.0.0',
@@ -196,8 +198,8 @@ async function handleApi(req, res, url) {
     // proteção CSRF: só aceitamos pedidos JSON feitos pela própria app
     if (req.headers['x-requested-with'] !== 'mealheiro') throw httpErr(403, 'Pedido recusado');
   }
-  if (p === 'auth/status' && m === 'GET') { const u = currentUser(req); return send(res, 200, { needsSetup: USERS.length === 0, loggedIn: !!u, version: VERSION }); }
-  if (p === 'version' && m === 'GET') return send(res, 200, { version: VERSION });
+  if (p === 'auth/status' && m === 'GET') { const u = currentUser(req); return send(res, 200, { needsSetup: USERS.length === 0, loggedIn: !!u, version: VERSION, build: BUILD }); }
+  if (p === 'version' && m === 'GET') return send(res, 200, { version: VERSION, build: BUILD });
   if (p === 'auth/setup' && m === 'POST') {
     if (USERS.length) throw httpErr(409, 'Já existe uma conta de administrador');
     const b = await readBody(req); const u = await createUser(String(b.username || '').trim(), b.password, true);
@@ -223,7 +225,7 @@ async function handleApi(req, res, url) {
     for (const [h, s] of Object.entries(SESSIONS)) if (s.uid === u.id && h !== req.sessHash) delete SESSIONS[h];
     saveSessions(); return send(res, 200, { ok: true });
   }
-  if (p === 'state' && m === 'GET') return send(res, 200, { user: pubUser(u), version: VERSION, ...(await loadState(u)) });
+  if (p === 'state' && m === 'GET') return send(res, 200, { user: pubUser(u), version: VERSION, build: BUILD, ...(await loadState(u)) });
   if (p === 'settings' && m === 'PUT') {
     const b = await readBody(req); if (!b || typeof b !== 'object' || Array.isArray(b)) throw httpErr(400, 'Definições inválidas');
     await writeJson(path.join(userDir(u.id), 'settings.json'), b); return send(res, 200, { ok: true });

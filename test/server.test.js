@@ -9,7 +9,7 @@ const http = require('node:http');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mealheiro-test-'));
 process.env.DATA_DIR = dir;
-delete process.env.ADMIN_USERNAME; delete process.env.ADMIN_PASSWORD;
+delete process.env.ADMIN_USERNAME; delete process.env.ADMIN_PASSWORD; delete process.env.BUILD_SHA;
 const srv = require('../server/server.js');
 
 let base, server;
@@ -42,8 +42,8 @@ test('fluxo completo', async () => {
   assert.strictEqual((await anon('GET', 'api/state')).status, 401);
   const ver = require('../package.json').version;
   assert.match(ver, /^\d+\.\d+\.\d+$/);
-  assert.deepStrictEqual((await anon('GET', 'api/auth/status')).body, { needsSetup: true, loggedIn: false, version: ver });
-  assert.deepStrictEqual((await anon('GET', 'api/version')).body, { version: ver });
+  assert.deepStrictEqual((await anon('GET', 'api/auth/status')).body, { needsSetup: true, loggedIn: false, version: ver, build: '' });
+  assert.deepStrictEqual((await anon('GET', 'api/version')).body, { version: ver, build: '' });
   // primeira conta = administrador
   assert.strictEqual((await a('POST', 'api/auth/setup', { username: 'ana', password: 'curta' })).status, 400);
   const s = await a('POST', 'api/auth/setup', { username: 'ana', password: 'palavra-passe-1' });

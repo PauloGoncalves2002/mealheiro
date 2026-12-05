@@ -9,6 +9,8 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
+## 0.6.0 — 2026-12-05
+
 - **Contas**, em Movimentos › Contas: bancos, corretoras, carteira física, cripto (carteiras ou corretoras),
   imobiliário, ouro e metais, e outros bens. Cada conta tem um tipo e uma forma de calcular o valor:
   - **Saldo dos movimentos**: o saldo que vem no extrato ou, sem ele, o saldo inicial mais os movimentos.
@@ -25,6 +27,8 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 - **Património** no Resumo (no lugar de «Saldo nas contas»), com o total por liquidez, investimentos e bens,
   e um gráfico da evolução mês a mês em Movimentos › Contas. O separador Investimentos mostra também o valor e
   o peso de cada conta de investimento ou bem.
+- No canto da app, ao lado da versão, aparece o código do build (o commit de onde a imagem foi feita).
+  Muda em cada imagem publicada, por isso dá para ver se o Unraid já atualizou.
 - «Investido» passa a contar só as transferências próprias sem par que saem ou entram em contas de banco,
   para que um levantamento para a carteira física não pareça dinheiro investido.
 
