@@ -57,3 +57,12 @@ test('Crédito Agrícola: usa o nome de conta dado', () => {
   assert.strictEqual(rows[0].amount, -5);
   assert.strictEqual(P.parseCA(aoa)[0].account, 'Crédito Agrícola');
 });
+
+test('IA: JSON tirado da resposta do modelo e campos filtrados', () => {
+  const AI = require('../server/ai.js');
+  assert.deepStrictEqual(AI.extractJson('<think>hmm {x}</think>Claro!\n```json\n{"a":1}\n```'), { a: 1 });
+  assert.deepStrictEqual(AI.extractJson('resposta: {"b": {"c": 2}} fim'), { b: { c: 2 } });
+  assert.throws(() => AI.extractJson('sem json'));
+  const f = AI.sanitizeFormat({ date: 'Data', amount: 'Valor', debit: 'D', skip: '3', dateFmt: 'XYZ', decimal: '.', hack: 1 });
+  assert.deepStrictEqual([f.skip, f.dateFmt, f.decimal, f.debit, f.hack, f.hasHeader], [3, 'DMY', '.', '', undefined, true]);
+});

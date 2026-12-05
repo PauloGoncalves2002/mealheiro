@@ -1,6 +1,6 @@
 # 🐷 Mealheiro
 
-Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corretoras num só sítio, categoriza os movimentos com regras ao estilo dos filtros de email e mostra para onde vai o dinheiro. Corre num contentor Docker (por exemplo no Unraid), tem login e guarda tudo numa pasta tua. Nada sai do teu servidor.
+Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corretoras num só sítio, categoriza os movimentos com regras ao estilo dos filtros de email e mostra para onde vai o dinheiro. Corre num contentor Docker (por exemplo no Unraid), tem login e guarda tudo numa pasta tua. Nada sai do teu servidor (a não ser que ligues uma IA na nuvem: ver abaixo).
 
 *English summary at the end.*
 
@@ -11,6 +11,7 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 - **Regras automáticas:** cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data, dia do mês) e aplica-se quando todas ou qualquer uma se cumprem. As regras correm ao importar ou quando carregas num botão, por isso nunca mudam movimentos já classificados sem pedires.
 - **Categorias configuráveis:** as categorias e as regras de partida são genéricas. Podes mudá-las, apagá-las e exportá-las ou importá-las em JSON.
 - **Importação de qualquer banco:** há formatos incluídos e podes criar o teu para qualquer CSV ou Excel, com pré-visualização.
+- **IA opcional, local ou na nuvem:** ao importar um extrato de um banco desconhecido, a IA descobre as colunas e cria o formato sozinha. Se o banco mudar o ficheiro, adapta o formato.
 - **Investimentos:** posições, custo médio, mais-valias realizadas (FIFO), comissões e cotações opcionais via Alpha Vantage.
 - **Vários utilizadores:** cada um com os seus dados. O primeiro é o administrador.
 - **Cópias de segurança:** descarrega e restaura tudo num ficheiro JSON.
@@ -28,6 +29,30 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 Para criar um formato: **Definições › Formatos de importação › + Novo formato**. Escolhe um ficheiro de exemplo, escreve o título das colunas (ou o número da coluna) e vês logo os movimentos lidos. Se puseres um *texto de deteção* (por exemplo o nome do banco), o formato é escolhido sozinho ao importar. Os formatos exportam-se em JSON, por isso podes partilhá-los. Se criares um para o teu banco, abre um pull request para o pôr em `formats/`.
 
 Os duplicados são ignorados, por isso podes importar extratos que se sobrepõem.
+
+### Formatos criados pela IA
+
+Em **Definições › Inteligência artificial** ligas um modelo de IA. A partir daí:
+
+- **Banco novo:** se nenhum formato reconhece um CSV ou Excel, a IA olha para as primeiras linhas, diz onde estão a data, a descrição, o valor (ou débito e crédito), o saldo e o texto de deteção, e o formato fica criado. A app confirma a proposta no ficheiro inteiro antes de a usar e, se ler poucos movimentos, pede uma correção à IA.
+- **O banco mudou o ficheiro:** se um formato que já existia deixar de ler o extrato (colunas com outro nome, linhas novas no início…), a IA corrige-o e mantém o nome e a conta.
+- **No editor de formatos:** o botão **✨ Preencher com IA** preenche os campos a partir do ficheiro de exemplo.
+
+Os formatos feitos pela IA ficam marcados com ✨ IA em Formatos de importação, onde os podes rever. Os movimentos são sempre lidos pela app, nunca pela IA, por isso o resultado é o mesmo que com um formato feito à mão.
+
+Serve qualquer serviço compatível com a API da OpenAI e a API da Anthropic:
+
+| Serviço | Tipo | Endereço |
+|---|---|---|
+| Ollama (local) | Compatível com OpenAI | `http://IP-DO-SERVIDOR:11434/v1` |
+| LM Studio, llama.cpp, vLLM (local) | Compatível com OpenAI | `http://IP-DO-SERVIDOR:1234/v1` (a porta do teu servidor) |
+| OpenAI, OpenRouter, Groq, Mistral… | Compatível com OpenAI | o endereço `/v1` do serviço |
+| Google Gemini | Compatível com OpenAI | `https://generativelanguage.googleapis.com/v1beta/openai` |
+| Anthropic (Claude) | Anthropic | `https://api.anthropic.com` |
+
+O Mealheiro corre num contentor, por isso `localhost` é o próprio contentor: usa o IP do servidor ou `host.docker.internal` (no Linux, junta `extra_hosts: ["host.docker.internal:host-gateway"]` ao serviço no docker-compose).
+
+**Privacidade:** só vão as primeiras 50 linhas do ficheiro. Com **Anonimizar** ligado (por omissão), os textos dos movimentos vão como `xxxx` e os números de conta como `#`; ficam os títulos das colunas, as datas e os valores. Com um modelo local nada sai da tua rede. A chave da API fica no servidor, não volta ao browser e não entra nas cópias de segurança.
 
 ## Instalação
 
@@ -78,6 +103,9 @@ O botão no cabeçalho muda entre **claro**, **automático** (segue o sistema) e
 | `PUID`, `PGID` | `1000` | Utilizador e grupo com que o servidor corre no contentor. Ao arrancar, a pasta de dados passa a ser deles (no Unraid: `99` e `100`). |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | vazias | Criam a conta de administrador no primeiro arranque. Se ficarem vazias, crias a conta na página. |
 | `ALPHA_VANTAGE_KEY` | vazia | Chave para cotações, usada quando o utilizador não tem a sua |
+| `AI_PROVIDER` | vazia | IA para quem não configurar a sua: `openai` (qualquer serviço compatível, incluindo Ollama) ou `anthropic` |
+| `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | vazias | Endereço, modelo e chave dessa IA |
+| `AI_TIMEOUT_S` | `180` | Tempo máximo de espera pela resposta da IA |
 | `COOKIE_SECURE` | `false` | `true` quando acedes por HTTPS |
 | `TRUST_PROXY` | `false` | `true` atrás de um proxy reverso, para o limite de tentativas de login usar o IP real |
 | `SESSION_DAYS` | `30` | Duração da sessão |
@@ -97,12 +125,13 @@ data/
   sessions.json       sessões ativas
   users/<id>/
     settings.json     categorias, regras, formatos, classificações
+    ai.json           configuração da IA (com a chave, se houver)
     batches/*.json    cada ficheiro importado, já convertido em movimentos
 ```
 
 Faz cópia desta pasta (no Unraid, por exemplo com o plugin *Appdata Backup*) ou usa **Definições › Dados e cópias** para descarregar um JSON.
 
-Os extratos são lidos no browser. O servidor só recebe os movimentos já convertidos.
+Os extratos são lidos no browser. O servidor só recebe os movimentos já convertidos (e, se usares a IA, as primeiras linhas do ficheiro para as enviar ao modelo).
 
 ## Desenvolvimento
 
@@ -113,6 +142,7 @@ DATA_DIR=./data npm start
 ```
 
 - `server/server.js`: servidor HTTP sem dependências (login, sessões, API, ficheiros).
+- `server/ai.js`: ligação aos modelos de IA (compatíveis com OpenAI e Anthropic) e proposta de formatos.
 - `public/parsers.js`: leitores dos extratos, também usados pelos testes em Node.
 - `public/app.js`: a interface.
 - `unraid/mealheiro.xml`: template do Unraid.
@@ -127,4 +157,4 @@ Nunca ponhas extratos reais no repositório. Usa dados inventados nos testes.
 
 ## English summary
 
-Mealheiro ("piggy bank") is a self-hosted personal finance web app (UI in European Portuguese). It imports bank and broker statements (DEGIRO CSV, Crédito Agrícola Excel, Moey and CGD PDFs, plus user-defined CSV/Excel formats for any bank), categorises transactions with condition-based rules, and shows interactive summaries and investment performance. It runs as a single Docker container with username/password login, multiple users and JSON-file storage in `/data`. See the Unraid template in `unraid/`. MIT licensed.
+Mealheiro ("piggy bank") is a self-hosted personal finance web app (UI in European Portuguese). It imports bank and broker statements (DEGIRO CSV, Crédito Agrícola Excel, Moey and CGD PDFs, plus user-defined CSV/Excel formats for any bank; an optional AI model, local such as Ollama or LM Studio, or cloud through any OpenAI-compatible API or Anthropic, can create these formats from an unknown statement and repair them when a bank changes its export), categorises transactions with condition-based rules, and shows interactive summaries and investment performance. It runs as a single Docker container with username/password login, multiple users and JSON-file storage in `/data`. See the Unraid template in `unraid/`. MIT licensed.

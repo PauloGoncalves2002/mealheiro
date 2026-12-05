@@ -92,3 +92,55 @@ test('fluxo completo', async () => {
   const raw = fs.readFileSync(path.join(dir, 'users.json'), 'utf8');
   assert.ok(!raw.includes('palavra-passe-1'));
 });
+
+// IA: um servidor falso faz de modelo (compatível com OpenAI e Anthropic) para testar sem rede
+test('inteligência artificial: configuração, teste e proposta de formato', async () => {
+  const seen = [];
+  const reply = JSON.stringify({ name: 'Banco Teste', account: 'Banco Teste · à ordem', match: 'Data Mov.', hasHeader: true, skip: 1, date: 'Data Mov.', dateFmt: 'DMY',
+    desc: 'Descritivo', amount: 'Valor', debit: 'x', decimal: ',', balance: 'Saldo', invert: 'sim', extra: 'ignorado' });
+  const fake = http.createServer((req, res) => {
+    let body = ''; req.on('data', c => body += c); req.on('end', () => {
+      seen.push({ url: req.url, headers: req.headers, body: JSON.parse(body) });
+      res.setHeader('content-type', 'application/json');
+      if (req.url === '/v1/messages') res.end(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: 'Aqui está:\n```json\n' + reply + '\n```' }] }));
+      else res.end(JSON.stringify({ choices: [{ message: { content: reply } }] }));
+    });
+  });
+  await new Promise(r => fake.listen(0, '127.0.0.1', r));
+  const fakeUrl = `http://127.0.0.1:${fake.address().port}`;
+  try {
+    const c = client();
+    assert.strictEqual((await c('POST', 'api/auth/login', { username: 'ana', password: 'palavra-passe-1' })).status, 200);
+    let g = await c('GET', 'api/ai');
+    assert.strictEqual(g.body.provider, ''); assert.strictEqual(g.body.server, null); assert.strictEqual(g.body.hasKey, false);
+    // sem configuração, pedir um formato dá erro claro
+    assert.strictEqual((await c('POST', 'api/ai/format', { rows: [['a']] })).status, 400);
+    assert.strictEqual((await c('PUT', 'api/ai', { provider: 'openai', baseUrl: 'ftp://x' })).status, 400);
+    // compatível com OpenAI (ex.: Ollama), com chave
+    assert.strictEqual((await c('PUT', 'api/ai', { provider: 'openai', baseUrl: fakeUrl + '/v1/', model: 'modelo-local', apiKey: 'segredo-1' })).status, 200);
+    g = await c('GET', 'api/ai');
+    assert.strictEqual(g.body.hasKey, true); assert.strictEqual(g.body.baseUrl, fakeUrl + '/v1'); assert.ok(!JSON.stringify(g.body).includes('segredo-1'));
+    const rows = [['Extrato'], ['Data Mov.', 'Descritivo', 'Valor', 'Saldo'], ['02/01/2026', 'xxxx', '-1,00', '9,00']];
+    let f = await c('POST', 'api/ai/format', { filename: 'extrato.csv', ext: 'csv', rows, total: 3 });
+    assert.strictEqual(f.status, 200);
+    assert.deepStrictEqual([f.body.format.date, f.body.format.amount, f.body.format.debit, f.body.format.invert, f.body.format.extra], ['Data Mov.', 'Valor', '', false, undefined]);
+    const last = seen.at(-1);
+    assert.strictEqual(last.url, '/v1/chat/completions'); assert.strictEqual(last.headers.authorization, 'Bearer segredo-1'); assert.strictEqual(last.body.model, 'modelo-local');
+    assert.ok(last.body.messages[1].content.includes('Data Mov.'));
+    // guardar sem chave mantém a chave; a cópia de segurança não a leva e o restauro não a apaga
+    assert.strictEqual((await c('PUT', 'api/ai', { provider: 'openai', baseUrl: fakeUrl + '/v1', model: 'outro' })).status, 200);
+    assert.strictEqual((await c('GET', 'api/ai')).body.hasKey, true);
+    const ex = await c('GET', 'api/export'); assert.ok(!JSON.stringify(ex.body).includes('segredo-1'));
+    assert.strictEqual((await c('POST', 'api/restore', ex.body)).status, 200);
+    assert.strictEqual((await c('GET', 'api/ai')).body.hasKey, true);
+    // Anthropic: cabeçalhos próprios e só o texto da resposta conta
+    assert.strictEqual((await c('PUT', 'api/ai', { provider: 'anthropic', baseUrl: fakeUrl, model: 'claude-teste', apiKey: 'segredo-2' })).status, 200);
+    f = await c('POST', 'api/ai/format', { filename: 'extrato.xlsx', ext: 'xlsx', rows, total: 3 });
+    assert.strictEqual(f.status, 200); assert.strictEqual(f.body.format.name, 'Banco Teste');
+    assert.strictEqual(seen.at(-1).url, '/v1/messages'); assert.strictEqual(seen.at(-1).headers['x-api-key'], 'segredo-2'); assert.ok(seen.at(-1).headers['anthropic-version']);
+    const t = await c('POST', 'api/ai/test', {}); assert.strictEqual(t.status, 200); assert.strictEqual(t.body.model, 'claude-teste');
+    // desligada
+    assert.strictEqual((await c('PUT', 'api/ai', { provider: 'off' })).status, 200);
+    assert.strictEqual((await c('POST', 'api/ai/test', {})).status, 400);
+  } finally { fake.close(); }
+});

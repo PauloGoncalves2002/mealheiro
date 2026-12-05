@@ -201,6 +201,7 @@ async function initDb(){
     S.settings=JSON.parse(JSON.stringify(S.settings)); migrate(); S.dbOk=true;
     // a aparência guardada na conta passa a valer também neste browser
     if(S.settings.ui&&window.MealheiroUI) MealheiroUI.set(S.settings.ui,true);
+    try{ S.ai=await api('ai'); }catch(_){ S.ai=null; }
   }catch(e){ console.warn('servidor indisponível',e); S.dbOk=false; throw e; }
 }
 async function saveSettings(){ CACHE=null; rebuildRules(); if(!S.dbOk) return;
@@ -257,12 +258,21 @@ async function importFile(f){
     if(!pick){ step='a detetar formato'; const peek=ext==='csv'?(await readText(f)).slice(0,3000):null;
       pick=fmts.find(x=>x.match&&(x.ext||'any')!=='pdf'&&(x.ext==='any'||!x.ext||x.ext===ext)&&peek!=null&&norm(peek).includes(norm(x.match)));
       if(!pick&&ext==='xlsx'){ const t=await readTable(f); pick=fmts.find(x=>x.match&&norm(t.text).includes(norm(x.match))); } }
-    if(pick){ step='a ler ('+pick.name+')'; const t=await readTable(f,pick.delimiter); step='a processar ('+pick.name+')'; rows=P.parseGeneric(t.aoa,pick); src='gen'; account=pick.account||pick.name; }
+    if(pick){ step='a ler ('+pick.name+')'; const t=await readTable(f,pick.delimiter); step='a processar ('+pick.name+')';
+      try{ rows=P.parseGeneric(t.aoa,pick); if(!rows.length) throw new Error('nenhum movimento encontrado'); }
+      catch(e){ if(!aiAuto()) throw e;
+        // o banco mudou o ficheiro: a IA corrige o formato, que fica com o mesmo nome, conta e identificador
+        step='a adaptar o formato «'+pick.name+'» com IA'; const o=await aiFormatFor(t,{filename:f.name,ext,previous:pick});
+        const keep=pick.match&&norm(t.text).includes(norm(pick.match))?pick.match:o.f.match;
+        Object.assign(pick,o.f,{id:pick.id,name:pick.name,account:pick.account||o.f.account,ext:pick.ext,delimiter:pick.delimiter,match:keep,ai:true,aiAt:new Date().toISOString()});
+        await saveSettings(); rows=P.parseGeneric(t.aoa,pick);
+        logAdd(true,`Formato «${pick.name}» adaptado pela IA (${e.message}). Confirma-o em Definições › Formatos de importação.`); }
+      src='gen'; account=pick.account||pick.name; }
   }
-  if(!rows){
-  if(ext==='csv'&&(forced==='degiro'||forced==='auto')){ step='a ler CSV'; const text=await readText(f); if(!/Produto,ISIN|Product,ISIN/.test(text.slice(0,300))||(!pz.degiro&&forced==='auto')) throw new Error('CSV não reconhecido. Cria um formato para este banco em Definições › Formatos de importação.'); step='a processar CSV'; rows=P.parseDegiro(text); src='degiro'; account=accName('degiro'); }
+  if(!rows){ try{
+  if(ext==='csv'&&(forced==='degiro'||forced==='auto')){ step='a ler CSV'; const text=await readText(f); if(!/Produto,ISIN|Product,ISIN/.test(text.slice(0,300))||(!pz.degiro&&forced==='auto')) throw unrec('CSV não reconhecido. Cria um formato para este banco em Definições › Formatos de importação'+(aiOn()?'':' ou liga a IA para o criar sozinho')+'.'); step='a processar CSV'; rows=P.parseDegiro(text); src='degiro'; account=accName('degiro'); }
   else if(ext==='xlsx'&&(forced==='ca'||forced==='auto')){ step='a carregar biblioteca Excel'; const t=await readTable(f); const aoa=t.aoa;
-    if(!aoa.some(r=>r&&r[0]==='Data Movimento')||(!pz.ca&&forced==='auto')) throw new Error('Excel não reconhecido. Cria um formato para este banco em Definições › Formatos de importação.');
+    if(!aoa.some(r=>r&&r[0]==='Data Movimento')||(!pz.ca&&forced==='auto')) throw unrec('Excel não reconhecido. Cria um formato para este banco em Definições › Formatos de importação'+(aiOn()?'':' ou liga a IA para o criar sozinho')+'.');
     step='a processar Excel'; const acc=(aoa.find(r=>r&&/Número de Conta/.test(r[0]||''))||[])[1]||''; account=accName('ca')+(acc?' ·'+String(acc).slice(-4):''); rows=P.parseCA(aoa,account); src='ca'; }
   else if(ext==='pdf'){ step='a carregar biblioteca PDF'; const buf=await readBuf(f); step='a ler PDF'; const lines=await pdfLines(buf); const isCgd=lines.some(l=>/Consultar saldos e movimentos|Caixa Geral de Dep/i.test(l));
     if(isCgd&&(pz.cgd||forced==='cgd')&&forced!=='moey'){ step='a processar PDF da CGD'; account=accName('cgd'); const r=P.parseCGDLines(lines,account); rows=r.rows; src='cgd'; extra={chainOk:r.chainOk,final:r.finalBalance}; if(!r.chainOk) logAdd(false,f.name+': a cadeia de saldos não bate — confirma o parsing'); }
@@ -271,7 +281,11 @@ async function importFile(f){
     extra={chainOk:r.chainOk,opening:r.openingBalance,final:r.finalBalance}; if(!r.chainOk) logAdd(false,f.name+': a cadeia de saldos não bate — confirma o parsing'); } }
   else if(!ext) throw new Error('tipo de ficheiro não suportado (usa .csv, .xlsx ou .pdf)');
   else throw new Error('o formato escolhido não lê ficheiros '+ext.toUpperCase()+'. Cria um formato em Definições › Formatos de importação.');
-  }
+  }catch(e){ if(!(e.unrec&&forced==='auto'&&aiAuto()&&(ext==='csv'||ext==='xlsx'))) throw e;
+    step='a criar um formato novo com IA'; const t=await readTable(f); const o=await aiFormatFor(t,{filename:f.name,ext});
+    const nf={...FMT_NEW(),...o.f,ext,delimiter:'auto',ai:true,aiAt:new Date().toISOString()}; if(!nf.name) nf.name=f.name.replace(/\.[^.]+$/,'');
+    rows=P.parseGeneric(t.aoa,nf); S.settings.formats.push(nf); await saveSettings(); src='gen'; account=nf.account||nf.name;
+    logAdd(true,`Novo formato «${nf.name}» criado pela IA${nf.match?'':' (sem texto de deteção: escolhe-o à mão da próxima vez)'}. Confirma-o em Definições › Formatos de importação.`); } }
   if(!rows||!rows.length) throw new Error('nenhum movimento encontrado no ficheiro');
   step='a guardar';
   const have=new Set(mergedRows().map(r=>r.id)), fresh=rows.filter(r=>!have.has(r.id));
@@ -280,6 +294,47 @@ async function importFile(f){
   const bt={id:'b_'+src+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),source:src,account,filename:f.name,month,importedAt:new Date().toISOString(),from:dates[0],to:dates.at(-1),count:fresh.length,rows:fresh,...extra};
   await saveBatch(bt); return {name:f.name,added:fresh.length,total:rows.length};
   }catch(e){ throw new Error('('+step+') '+(e&&e.message||e)); }
+}
+// ---------- IA: criar e adaptar formatos de importação ----------
+const unrec=msg=>Object.assign(new Error(msg),{unrec:true});
+const aiOn=()=>!!(S.ai&&(S.ai.provider?S.ai.provider!=='off':S.ai.server));
+const aiAuto=()=>aiOn()&&S.ai.auto!==false;
+const DATE_LIKE=/^\s*(\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}|\d{8})(\s|$|T)/;
+const cellS=c=>c==null?'':String(c);
+// primeiras linhas para a IA; com «anonimizar», só fica legível o cabeçalho, as datas e os números
+function aiSample(aoa,anon){
+  const rows=aoa.slice(0,50).map(r=>(r||[]).slice(0,25).map(c=>cellS(c).slice(0,60)));
+  if(!anon) return rows;
+  const first=rows.findIndex(r=>r.some(c=>DATE_LIKE.test(c)));
+  let hdr=-1; for(let i=(first<0?rows.length:first)-1;i>=0;i--) if(rows[i].filter(c=>c.trim()).length>=2){ hdr=i; break; }
+  const mask=c=>c.replace(/\d{9,}|(?:\d{4}[ -]){2,}\d{1,4}/g,m=>m.replace(/\d/g,'#')).replace(/[A-Za-zÀ-ÖØ-öø-ÿ]{4,}/g,w=>'x'.repeat(w.length));
+  return rows.map((r,i)=>i===hdr?r:r.map(c=>DATE_LIKE.test(c)&&c.length<=20?c:mask(c)));
+}
+// testa a proposta da IA no ficheiro inteiro (procurando o cabeçalho e com a linha indicada) e fica com a melhor
+function aiTry(aoa,f){ let best=null, err=null;
+  for(const c of f.hasHeader!==false?[{...f,skip:-1},f]:[f]){ try{ const rows=P.parseGeneric(aoa,c); if(rows.length&&(!best||rows.length>best.rows.length)) best={rows,f:c}; }catch(e){ err=e; } }
+  if(!best) throw err||new Error('nenhum movimento lido com o formato proposto'); return best; }
+// texto de deteção: o da IA se aparecer mesmo no ficheiro; senão, a linha do cabeçalho
+function aiMatch(f,text){
+  if(f.match&&norm(text).includes(norm(f.match))) return f.match;
+  if(f.hasHeader===false) return '';
+  const want=[f.date,...String(f.desc||'').split('+')].map(norm).filter(x=>x&&!/^\d+$/.test(x));
+  const ln=String(text||'').split(/\r?\n/).find(l=>want.length&&want.every(w=>norm(l).includes(w)));
+  return ln?ln.trim().slice(0,80):'';
+}
+async function aiFormatFor(t,{filename,ext,previous}){
+  const sample=aiSample(t.aoa,S.ai.anonymize!==false), dataRows=t.aoa.filter(r=>r&&r.some(c=>DATE_LIKE.test(cellS(c)))).length;
+  const prev=previous?Object.fromEntries(Object.entries(previous).filter(([k])=>!['id','ai','aiAt'].includes(k))):null;
+  let error=null, best=null;
+  for(let k=0;k<2;k++){
+    const r=await api('ai/format',{method:'POST',body:{filename,ext,rows:sample,total:t.aoa.length,previous:prev,error}});
+    try{ const got=aiTry(t.aoa,r.format); if(!best||got.rows.length>best.rows.length) best=got;
+      if(got.rows.length>=Math.max(1,dataRows*0.5)) break;
+      error=`com esse formato só li ${got.rows.length} movimentos, mas há cerca de ${dataRows} linhas com datas`; }
+    catch(e){ error=e.message; }
+  }
+  if(!best) throw new Error('a IA não conseguiu descobrir o formato: '+error);
+  best.f.match=aiMatch(best.f,t.text); return best;
 }
 async function importFiles(files){
   if(!files.length){ logAdd(false,'Nenhum ficheiro recebido do seletor.'); return render(); }
@@ -574,6 +629,7 @@ function vDef(D){
   const sec=S.defSec||'cat';
   const subnav=`<div class="row" style="gap:6px">${DEFSECS.filter(([k])=>k!=='users'||(S.me&&S.me.admin)).map(([k,l])=>`<button class="b pp dsec ${sec===k?'on':''}" data-s="${k}">${l}</button>`).join('')}</div>`;
   if(sec==='fmt') return subnav+vFormats(D);
+  if(sec==='ai') return subnav+vAI();
   if(sec==='quotes') return subnav+vQuotesCfg();
   if(sec==='look') return subnav+vLook();
   if(sec==='data') return subnav+vData(D);
@@ -614,7 +670,7 @@ function vLook(){
   <div class="mut" style="margin:-4px 2px 14px;font-size:12px">A aparência fica guardada na tua conta, por isso é igual em todos os dispositivos onde entras.</div>`;
 }
 // ---------- definições: formatos, cotações, dados, conta, utilizadores ----------
-const DEFSECS=[['cat','Categorias'],['rules','Regras'],['fmt','Formatos de importação'],['quotes','Cotações'],['look','Aparência'],['data','Dados e cópias'],['acct','Conta'],['users','Utilizadores']];
+const DEFSECS=[['cat','Categorias'],['rules','Regras'],['fmt','Formatos de importação'],['ai','Inteligência artificial'],['quotes','Cotações'],['look','Aparência'],['data','Dados e cópias'],['acct','Conta'],['users','Utilizadores']];
 const FMT_NEW=()=>({id:Math.random().toString(36).slice(2,9),name:'',account:'',ext:'csv',match:'',delimiter:'auto',skip:0,hasHeader:true,date:'',dateFmt:'DMY',desc:'',amount:'',debit:'',credit:'',decimal:',',invert:false,balance:'',valueDate:'',counterparty:'',memo:''});
 function vFormats(){
   const pz=S.settings.parsers, an=S.settings.accNames, fm=S.settings.formats||[];
@@ -622,7 +678,7 @@ function vFormats(){
    ${Object.entries(BUILTIN).map(([k,[l,ext]])=>`<div class="row"><label style="display:inline-flex;gap:6px;align-items:center;min-width:290px"><input type="checkbox" class="bion" data-k="${k}" ${pz[k]?'checked':''}>${esc(l)}</label><span class="mut">Conta</span><input class="bian" data-k="${k}" value="${esc(an[k]||'')}" placeholder="${esc(DEF_ACC[k])}"></div>`).join('')}</div>
   <div class="card"><h2>Formatos personalizados (CSV ou Excel)</h2><div class="mut" style="margin-bottom:8px">Para qualquer banco que exporte CSV ou Excel: diz em que coluna está a data, a descrição e o valor. Se puseres um «texto de deteção» (uma palavra que só aparece nos ficheiros desse banco, como o nome do banco ou um título de coluna), o formato é escolhido sozinho ao importar. Se não, escolhe-o na lista do separador Importar.</div>
    <div class="row"><button class="b pri" id="fadd">+ Novo formato</button><label class="b" style="cursor:pointer">Importar formato (JSON)<input type="file" id="ffile" accept=".json,application/json" style="display:none"></label></div>
-   ${fm.map((f,i)=>`<div class="card" data-fi="${i}" style="padding:10px;margin:8px 0 0"><div class="row" style="margin:0;justify-content:space-between"><div><b>${esc(f.name||'(sem nome)')}</b> <span class="pill">${esc((f.ext||'any').toUpperCase())}</span><div class="mut" style="font-size:12px">Conta: ${esc(f.account||f.name||'—')} · Data: ${esc(f.date||'?')} · Descrição: ${esc(f.desc||'?')} · ${f.amount?'Valor: '+esc(f.amount):'Débito/crédito: '+esc((f.debit||'?')+' / '+(f.credit||'?'))}${f.match?' · Deteta: «'+esc(f.match)+'»':' · Sem deteção automática'}</div></div>
+   ${fm.map((f,i)=>`<div class="card" data-fi="${i}" style="padding:10px;margin:8px 0 0"><div class="row" style="margin:0;justify-content:space-between"><div><b>${esc(f.name||'(sem nome)')}</b> <span class="pill">${esc((f.ext||'any').toUpperCase())}</span>${f.ai?' <span class="pill" title="Criado ou adaptado pela IA'+(f.aiAt?' em '+esc(f.aiAt.slice(0,10)):'')+'">✨ IA</span>':''}<div class="mut" style="font-size:12px">Conta: ${esc(f.account||f.name||'—')} · Data: ${esc(f.date||'?')} · Descrição: ${esc(f.desc||'?')} · ${f.amount?'Valor: '+esc(f.amount):'Débito/crédito: '+esc((f.debit||'?')+' / '+(f.credit||'?'))}${f.match?' · Deteta: «'+esc(f.match)+'»':' · Sem deteção automática'}</div></div>
      <div class="row" style="margin:0"><button class="b fedit">Editar</button><button class="b fexp">Exportar</button><button class="b fdel">✕</button></div></div></div>`).join('')||'<div class="mut" style="margin-top:8px">Ainda não criaste nenhum.</div>'}
   </div>`;
 }
@@ -646,18 +702,45 @@ function renderFmt(){
    <div class="row">${inp('date','Data *','ex.: Data mov.')}${inp('desc','Descrição *','ex.: Descrição',200)}${inp('valueDate','Data valor','opcional')}</div>
    <div class="row">${inp('amount','Valor (com sinal)','ex.: Montante')}<span class="mut">ou</span>${inp('debit','Débito','ex.: Débito',110)}${inp('credit','Crédito','ex.: Crédito',110)}${sel('invert','Sinal',[['false','Normal'],['true','Inverter (cartões de crédito)']])}</div>
    <div class="row">${inp('balance','Saldo','opcional')}${inp('counterparty','Contraparte','opcional')}${inp('memo','Nota','opcional')}</div>
-   <div class="row"><label class="b" style="cursor:pointer">Testar com um ficheiro<input type="file" id="fprev" accept=".csv,.txt,.xlsx,.xls,.ods" style="display:none"></label></div>
+   <div class="row"><label class="b" style="cursor:pointer">Testar com um ficheiro<input type="file" id="fprev" accept=".csv,.txt,.xlsx,.xls,.ods" style="display:none"></label>${aiOn()?`<button class="b" id="fai" ${ed.prev?'':'disabled title="Escolhe primeiro um ficheiro de exemplo"'}>✨ Preencher com IA</button>`:''}<span class="mut" id="faimsg" style="font-size:12px"></span></div>
    <div class="warn" id="fpv" style="margin:8px 0;overflow:auto">${fmtPreview()}</div>
    <div class="row"><button class="b pri" id="fsave">Guardar</button><button class="b" id="fcancel">Cancelar</button><span class="mut" id="fhint" style="font-size:12px"></span></div></div>`;
   document.body.appendChild(m);
   const upd=()=>{ m.querySelector('#fpv').innerHTML=fmtPreview(); };
   let tmr=null;
   m.querySelectorAll('.fi').forEach(el=>el.addEventListener(el.tagName==='SELECT'?'change':'input',e=>{ const k=e.target.dataset.k; let v=e.target.value; if(k==='hasHeader'||k==='invert') v=v==='true'; if(k==='skip') v=parseInt(v,10)||0; f[k]=v; clearTimeout(tmr); tmr=setTimeout(upd,250); }));
-  m.querySelector('#fprev').addEventListener('change',async e=>{ const file=e.target.files[0]; if(!file) return; try{ ed.prev=await readTable(file,f.delimiter); if(!f.name) f.name=file.name.replace(/\.[^.]+$/,''); f.ext=extOf(file.name)||f.ext; renderFmt(); }catch(err){ m.querySelector('#fpv').innerHTML='<span class="neg">'+esc(err.message)+'</span>'; } });
+  m.querySelector('#fprev').addEventListener('change',async e=>{ const file=e.target.files[0]; if(!file) return; try{ ed.prev=await readTable(file,f.delimiter); ed.prevName=file.name; if(!f.name) f.name=file.name.replace(/\.[^.]+$/,''); f.ext=extOf(file.name)||f.ext; renderFmt(); }catch(err){ m.querySelector('#fpv').innerHTML='<span class="neg">'+esc(err.message)+'</span>'; } });
+  const fai=m.querySelector('#fai'); if(fai) fai.onclick=async()=>{ const msg=m.querySelector('#faimsg'); fai.disabled=true; msg.textContent='A pedir à IA…';
+    try{ const o=await aiFormatFor(ed.prev,{filename:ed.prevName||'',ext:f.ext,previous:f.date?f:null});
+      Object.assign(f,o.f,{id:f.id,name:f.name||o.f.name,account:f.account||o.f.account,delimiter:f.delimiter,ext:f.ext,ai:true,aiAt:new Date().toISOString()}); renderFmt(); }
+    catch(err){ msg.textContent='Erro: '+err.message; fai.disabled=false; } };
   m.querySelector('#fcancel').onclick=()=>{ S.fedit=null; renderFmt(); };
   m.querySelector('#fsave').onclick=async()=>{ if(!f.name.trim()||!f.date||!f.desc||!(f.amount||f.debit||f.credit)){ m.querySelector('#fhint').textContent='Faltam o nome, a data, a descrição e o valor (ou débito/crédito).'; return; }
     f.name=f.name.trim(); const L=S.settings.formats; if(ed.i>=0) L[ed.i]=f; else L.push(f); S.fedit=null; renderFmt(); await saveSettings(); render(); toast('Formato guardado'); };
 }
+const AI_PRESETS=[['Ollama','openai','http://host.docker.internal:11434/v1','llama3.1'],['LM Studio','openai','http://host.docker.internal:1234/v1',''],['OpenAI','openai','https://api.openai.com/v1',''],['OpenRouter','openai','https://openrouter.ai/api/v1',''],['Google Gemini','openai','https://generativelanguage.googleapis.com/v1beta/openai',''],['Anthropic (Claude)','anthropic','https://api.anthropic.com','claude-opus-5-5']];
+function vAI(){
+  const a=S.ai; if(!a){ api('ai').then(r=>{ S.ai=r; render(); }).catch(e=>toast(e.message)); return '<div class="card">A carregar…</div>'; }
+  const e=S.aiEdit||(S.aiEdit={provider:a.provider,baseUrl:a.baseUrl,model:a.model,apiKey:'',clearKey:false,auto:a.auto,anonymize:a.anonymize});
+  const own=e.provider==='openai'||e.provider==='anthropic', dflt=own?a.defaults[e.provider]:null;
+  const srv=a.server?`${a.server.provider==='anthropic'?'Anthropic':'compatível com OpenAI'} · ${a.server.model}`:'nenhuma definida pelo administrador';
+  const opt=(v,t)=>`<option value="${v}" ${e.provider===v?'selected':''}>${esc(t)}</option>`;
+  return `<div class="card"><h2>Inteligência artificial</h2><div class="mut" style="margin-bottom:8px">Quando importas um extrato de um banco que a app não conhece, a IA olha para as primeiras linhas, descobre as colunas (data, descrição, valor, saldo…) e cria o formato de importação sozinha. Se um banco mudar o ficheiro e o formato deixar de funcionar, a IA adapta-o. Os formatos ficam em Formatos de importação, onde os podes rever. Os movimentos são sempre lidos pela app, não pela IA.</div>
+   <div class="row"><label style="display:inline-flex;flex-direction:column;font-size:12px;gap:2px" class="mut">Serviço<select class="aif" data-k="provider">${opt('','Usar a do servidor ('+srv+')')}${opt('off','Desligada')}${opt('openai','Compatível com OpenAI (Ollama, LM Studio, OpenAI, OpenRouter, Gemini…)')}${opt('anthropic','Anthropic (Claude)')}</select></label></div>
+   ${own?`<div class="row"><span class="mut">Predefinições:</span>${AI_PRESETS.map((p,i)=>`<button class="b pp aipre" data-i="${i}">${esc(p[0])}</button>`).join('')}</div>
+   <div class="row"><label style="display:inline-flex;flex-direction:column;font-size:12px;gap:2px" class="mut">Endereço da API<input class="aif" data-k="baseUrl" value="${esc(e.baseUrl||'')}" placeholder="${esc(dflt.baseUrl)}" style="width:330px"></label>
+    <label style="display:inline-flex;flex-direction:column;font-size:12px;gap:2px" class="mut">Modelo<input class="aif" data-k="model" value="${esc(e.model||'')}" placeholder="${esc(dflt.model)}" style="width:200px"></label></div>
+   <div class="row"><label style="display:inline-flex;flex-direction:column;font-size:12px;gap:2px" class="mut">Chave da API${e.provider==='openai'?' (os modelos locais não precisam)':''}<input type="password" class="aif" data-k="apiKey" value="${esc(e.apiKey||'')}" placeholder="${a.hasKey&&!e.clearKey?'guardada · deixa vazio para manter':'chave'}" autocomplete="off" style="width:330px"></label>
+    ${a.hasKey?`<label style="display:inline-flex;gap:4px;align-items:center;font-size:12px"><input type="checkbox" class="aif" data-k="clearKey" ${e.clearKey?'checked':''}>Apagar a chave guardada</label>`:''}</div>
+   <div class="mut" style="font-size:12px">Modelos locais: o Mealheiro corre num contentor, por isso <code>localhost</code> é o próprio contentor. Usa o IP do servidor (ex.: <code>http://192.168.1.10:11434/v1</code>) ou <code>host.docker.internal</code> (no Linux, junta <code>extra_hosts: ["host.docker.internal:host-gateway"]</code> ao docker-compose).</div>`:''}
+   <div class="tgl" style="margin-top:10px"><div><b>Criar e adaptar formatos sozinha</b><div class="mut">Ao importar, se nenhum formato reconhecer o ficheiro (ou o formato dele falhar), pede à IA. Desligado, só usas a IA no botão «Preencher com IA» do editor de formatos.</div></div><label class="switch"><input type="checkbox" class="aif" data-k="auto" ${e.auto!==false?'checked':''}><span></span></label></div>
+   <div class="tgl" style="margin-top:10px"><div><b>Anonimizar o que é enviado</b><div class="mut">Envia só as primeiras 50 linhas, com os textos dos movimentos trocados por «xxxx» e os números de conta por «#». Ficam os títulos das colunas, as datas e os valores, que chegam para descobrir o formato. Recomendado para serviços na nuvem.</div></div><label class="switch"><input type="checkbox" class="aif" data-k="anonymize" ${e.anonymize!==false?'checked':''}><span></span></label></div>
+   <div class="row" style="margin-top:10px"><button class="b pri" id="aisave">Guardar</button><button class="b" id="aitest">Guardar e testar a ligação</button></div><div class="mut" id="aimsg"></div></div>`;
+}
+async function aiSave(){ const e=S.aiEdit; if(!e) return;
+  const body={provider:e.provider,baseUrl:e.baseUrl,model:e.model,auto:e.auto,anonymize:e.anonymize};
+  if(e.clearKey) body.apiKey=''; else if(e.apiKey) body.apiKey=e.apiKey;
+  await api('ai',{method:'PUT',body}); S.ai=await api('ai'); S.aiEdit=null; }
 function vQuotesCfg(){
   return `<div class="card"><h2>Cotações (Alpha Vantage)</h2><div class="mut" style="margin-bottom:8px">Para atualizar os preços das posições abertas, cria uma chave grátis em alphavantage.co (o plano grátis permite 25 pedidos por dia) e cola-a aqui. A chave fica guardada no servidor, só para a tua conta. Se o administrador definiu <code>ALPHA_VANTAGE_KEY</code> no contentor, essa é usada quando aqui não houver nenhuma.</div>
    <div class="row"><input type="password" id="avk" value="${esc(S.settings.avKey||'')}" placeholder="Chave da API" autocomplete="off" style="min-width:240px"><button class="b pri" id="avsave">Guardar</button></div></div>`;
@@ -696,6 +779,13 @@ function bindExtra(D,on){
   on('.fexp','click',e=>{ const f=S.settings.formats[fI(e)]; download('formato-'+(f.name||'banco').replace(/[^\w-]+/g,'_')+'.json',JSON.stringify({mealheiroFormato:1,...f},null,1),'application/json'); });
   on('.fdel','click',async e=>{ const b=e.currentTarget; if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Confirmar?'; return; } S.settings.formats.splice(fI(e),1); await saveSettings(); render(); });
   on('#ffile','change',async e=>{ const file=e.target.files[0]; if(!file) return; try{ const j=JSON.parse(await readText(file)); const list=Array.isArray(j)?j:[j]; for(const x of list){ const f={...FMT_NEW(),...x,id:Math.random().toString(36).slice(2,9)}; delete f.mealheiroFormato; if(!f.name||!f.date) throw new Error('ficheiro sem nome ou coluna da data'); S.settings.formats.push(f); } await saveSettings(); render(); toast(list.length+' formato(s) importado(s)'); }catch(err){ toast('Não consegui importar: '+err.message); } });
+  // inteligência artificial
+  on('.aif','change',e=>{ const k=e.target.dataset.k, v=e.target.type==='checkbox'?e.target.checked:e.target.value; S.aiEdit[k]=v; if(k==='provider'){ S.aiEdit.baseUrl=''; S.aiEdit.model=''; render(); } });
+  on('.aif','input',e=>{ if(e.target.type!=='checkbox'&&e.target.tagName!=='SELECT') S.aiEdit[e.target.dataset.k]=e.target.value; });
+  on('.aipre','click',e=>{ const p=AI_PRESETS[+e.currentTarget.dataset.i]; Object.assign(S.aiEdit,{provider:p[1],baseUrl:p[2],model:p[3]}); render(); });
+  on('#aisave','click',async()=>{ try{ await aiSave(); render(); toast('Configuração da IA guardada'); }catch(err){ $('#aimsg').textContent='Erro: '+err.message; } });
+  on('#aitest','click',async()=>{ const msg=$('#aimsg'); try{ await aiSave(); render(); const m=$('#aimsg'); m.textContent='A testar… (um modelo local pode demorar a arrancar)';
+    const r=await api('ai/test',{method:'POST',body:{}}); $('#aimsg').textContent=`Ligação OK: ${r.model} respondeu «${r.reply}» em ${(r.ms/1000).toFixed(1)} s.`; }catch(err){ ($('#aimsg')||msg).textContent='Erro: '+err.message; } });
   // cotações
   on('#avsave','click',async()=>{ S.settings.avKey=$('#avk').value.trim(); await saveSettings(); toast('Chave guardada'); });
   // dados
