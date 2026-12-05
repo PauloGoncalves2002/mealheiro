@@ -9,6 +9,11 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
+- Categorias de rendimento novas: **Salário** (Ordenado, Subsídios, Prémios), **Trabalho extra**
+  (Recibos verdes, Vendas), **Investimentos** (Juros, Dividendos, Rendas), **Estado** (Reembolso de IRS,
+  Prestações sociais) e **Outros rendimentos** (Presentes, Depósitos, Não identificado). Quem ainda tem a
+  categoria «Rendimento» passa automaticamente: Salário → Salário/Ordenado e o resto → Outros rendimentos.
+- Regra nova por defeito para o reembolso do IRS.
 - Navegação nova: à esquerda o que se vê (Resumo, Rendimentos, Gastos, Investimentos) e à direita o que
   se gere (Movimentos, Importar e as Definições no ícone ⚙). No telemóvel passa a ser uma barra em baixo.
 - Páginas novas **Rendimentos** e **Gastos**, com o detalhe por categoria que estava no Resumo, os

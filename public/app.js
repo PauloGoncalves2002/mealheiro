@@ -30,7 +30,11 @@ const DEFAULT_CATS=[
  {name:'Educação',kind:'expense',subs:['Propinas']},
  {name:'Finanças',kind:'expense',subs:['Comissões bancárias']},
  {name:'Doações',kind:'expense',subs:[]},
- {name:'Rendimento',kind:'income',subs:['Salário','Depósitos']},
+ {name:'Salário',kind:'income',subs:['Ordenado','Subsídios (férias/Natal)','Prémios']},
+ {name:'Trabalho extra',kind:'income',subs:['Recibos verdes','Vendas']},
+ {name:'Investimentos',kind:'income',subs:['Juros','Dividendos','Rendas']},
+ {name:'Estado',kind:'income',subs:['Reembolso de IRS','Prestações sociais']},
+ {name:'Outros rendimentos',kind:'income',subs:['Presentes','Depósitos','Não identificado']},
  {name:'Transferências',kind:'other',sys:true,subs:['Contas próprias','Pessoas']},
  {name:'Terceiros',kind:'other',sys:true,subs:[]},
  {name:OUT,kind:'other',sys:true,subs:[NOCAT,'Levantamentos']},
@@ -40,9 +44,10 @@ const LEGACY={};
 // ---------- regras por defeito ----------
 const DEFAULT_RULES = [
  // Regras genéricas de partida, pensadas para bancos portugueses. Edita-as, apaga-as ou acrescenta as tuas em Movimentos › Regras.
- ['\\bSALARIO\\b|\\bVENCIMENTO\\b|ORDENADO','Rendimento','Salário','income'],
+ ['\\bSALARIO\\b|\\bVENCIMENTO\\b|ORDENADO','Salário','Ordenado','income'],
+ ['REEMBOLSO ?(DE )?IRS|REEMB\\.? ?IRS','Estado','Reembolso de IRS','income'],
  ['benef iguais|entre contas proprias|TRF\\.? ?P/ CONTA PROPRIA','Transferências','Contas próprias','transfer'],
- ['Dep\\.? ?Num|DEPOSITO NUMERARIO','Rendimento','Depósitos','income'],
+ ['Dep\\.? ?Num|DEPOSITO NUMERARIO','Outros rendimentos','Depósitos','income'],
  ['IPS/|TRF MBW|MB WAY|Trf imediata|Trf crédito|TRANSFERENCIA','Transferências','Pessoas','sign'],
  ['NETFLIX|SPOTIFY|DISNEY|HBO|AMAZON PRIME|YOUTUBE|APPLE\\.COM|GOOGLE|\\bMEO\\b|NOS COMUNIC|VODAFONE|\\bDIGI\\b|NOWO','Casa e serviços','Subscrições e telecom','expense'],
  ['EDP|GALP ENERGIA|ENDESA|IBERDROLA|GOLDENERGY|AGUAS|SMAS|EPAL','Casa e serviços','Água, luz e gás','expense'],
@@ -98,10 +103,23 @@ function resolveDef(c,s){ const st=S.settings, sk=c+SEP+s; if(st.subAlias[sk]!==
   if(st.catDel.includes(c)) return [OUT,NOCAT]; if(st.catAlias[c]) c=st.catAlias[c]; return [c,s]; }
 function getCat(n){ return S.settings.cats.find(c=>c.name===n); }
 function ensureCat(c,s){ if(!c) return; let x=getCat(c); if(!x){ x={name:c,kind:'expense',subs:[]}; S.settings.cats.push(x); } if(s&&!x.subs.includes(s)) x.subs.push(s); }
+// 0.5: a categoria única «Rendimento» passa a Salário, Trabalho extra, Investimentos, Estado e Outros rendimentos.
+// Só mexe se «Rendimento» ainda existir como categoria de rendimento; quem já a mudou fica como está.
+function migrateIncomeCats(st){
+  st.catsV=2; const i=st.cats.findIndex(c=>c.name==='Rendimento'&&c.kind==='income'); if(i<0) return;
+  const old=st.cats[i], MAP={'Salário':['Salário','Ordenado'],'Depósitos':['Outros rendimentos','Depósitos']};
+  const to=s=>MAP[s]||['Outros rendimentos',s||''];
+  const fix=r=>{ if(r.category!=='Rendimento') return; const [c,sb]=to(r.sub||''); r.category=c; r.sub=sb; };
+  st.rules.forEach(fix); Object.values(st.overrides).forEach(fix); Object.values(st.splits).forEach(a=>a.forEach(fix));
+  st.cats.splice(i,1,...DEFAULT_CATS.filter(c=>c.kind==='income'&&!getCat(c.name)).map(c=>JSON.parse(JSON.stringify(c))));
+  for(const s of old.subs) if(!MAP[s]) ensureCat('Outros rendimentos',s);
+  for(const k of Object.keys(st.catAlias)) if(st.catAlias[k]==='Rendimento') delete st.catAlias[k];
+}
 function migrate(){
   const st=S.settings;
   st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{});
-  if(!st.cats||!st.cats.length) st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS));
+  if(!st.cats||!st.cats.length){ st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS)); st.catsV=2; }
+  if(!st.catsV) migrateIncomeCats(st);
   for(const r of st.rules) if(r.sub===undefined){ const l=LEGACY[r.category]; if(l){ r.category=l[0]; r.sub=l[1]; } else r.sub=''; }
   for(const o of Object.values(st.overrides)) if(o.sub===undefined){ const l=LEGACY[o.category]; if(l){ o.category=l[0]; o.sub=l[1]; } else o.sub=''; }
   if(!st.rulesV){ st.rules=[...st.rules, ...DEFAULT_RULES.map(r=>{ const [c,s]=resolveDef(r.category,r.sub); return {pattern:r.pattern,category:c,sub:s,kind:r.kind}; })]; st.rulesV=2; }
@@ -192,7 +210,7 @@ async function api(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','quotes','rulesV','colors','formats','parsers','accNames','avKey','ui'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','quotes','rulesV','catsV','colors','formats','parsers','accNames','avKey','ui'];
 async function initDb(){
   try{
     const st=await api('state'); S.me=st.user||null; S.version=st.version||'';
