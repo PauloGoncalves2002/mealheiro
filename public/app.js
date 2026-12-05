@@ -25,7 +25,7 @@ const DEFAULT_CATS=[
  {name:'Transportes',kind:'expense',subs:['Combustível','Portagens e estacionamento','Transportes públicos e TVDE','Manutenção do carro']},
  {name:'Saúde',kind:'expense',subs:['Farmácia','Consultas e exames','Seguros de saúde']},
  {name:'Compras',kind:'expense',subs:['Roupa','Casa e bricolage','Eletrónica','Online']},
- {name:'Lazer',kind:'expense',subs:['Subscrições','Jogos','Viagens','Saídas']},
+ {name:'Lazer e hobbies',kind:'expense',subs:['Streaming e media','Música','Videojogos','Jogos','Apostas','Viagens','Saídas','Desporto','Outros hobbies']},
  {name:'Animais',kind:'expense',subs:['Alimentação e acessórios','Veterinário']},
  {name:'Pessoal',kind:'expense',subs:['Educação','Doações','Presentes']},
  {name:'Finanças e Estado',kind:'expense',subs:['Comissões bancárias','Seguros','Impostos e taxas']},
@@ -48,13 +48,16 @@ const DEFAULT_RULES = [
  ['benef iguais|entre contas proprias|TRF\\.? ?P/ CONTA PROPRIA','Transferências','Contas próprias','transfer'],
  ['Dep\\.? ?Num|DEPOSITO NUMERARIO','Outros rendimentos','Depósitos','income'],
  ['IPS/|TRF MBW|MB WAY|Trf imediata|Trf crédito|TRANSFERENCIA','Transferências','Pessoas','sign'],
- ['NETFLIX|SPOTIFY|DISNEY|HBO|AMAZON PRIME|YOUTUBE|APPLE\\.COM|GOOGLE','Lazer','Subscrições','expense'],
+ ['NETFLIX|SPOTIFY|DISNEY|HBO|AMAZON PRIME|YOUTUBE|APPLE\\.COM|GOOGLE','Lazer e hobbies','Streaming e media','expense'],
  ['\\bMEO\\b|NOS COMUNIC|VODAFONE|\\bDIGI\\b|NOWO','Casa','Internet e telemóvel','expense'],
  ['EDP|GALP ENERGIA|ENDESA|IBERDROLA|GOLDENERGY|AGUAS|SMAS|EPAL','Casa','Água, luz e gás','expense'],
  ['UBER *EATS|GLOVO|BOLT FOOD','Alimentação','Entregas','expense'],
  ['WORTEN|FNAC|MEDIA ?MARKT|PCDIGA','Compras','Eletrónica','expense'],
  ['AMAZON|AMZN|ALIEXPRESS|SHEIN|TEMU','Compras','Online','expense'],
- ['STEAM|PLAYSTATION|NINTENDO|XBOX|EPIC GAMES|HUMBLE','Lazer','Jogos','expense'],
+ ['STEAM|PLAYSTATION|NINTENDO|XBOX|EPIC GAMES|HUMBLE','Lazer e hobbies','Videojogos','expense'],
+ ['BETCLIC|BETANO|PLACARD|SANTA CASA|JOGOS SC|SOLVERDE|ESC ?ONLINE|BWIN|POKERSTARS|CASINO','Lazer e hobbies','Apostas','expense'],
+ ['DISCOGS|BANDCAMP|VINIL|VINYL|DISCOS','Lazer e hobbies','Música','expense'],
+ ['GINASIO|FITNESS|SOLINCA|HOLMES PLACE|GO ?FIT|VIVA ?GYM|BASIC-FIT|PADEL','Lazer e hobbies','Desporto','expense'],
  ['MCDONALD|BURGER KING|\\bKFC\\b|TELEPIZZA|PIZZA HUT|STARBUCKS|RESTAURANTE|PASTELARIA|CAFE |SNACK','Alimentação','Restaurantes e cafés','expense'],
  ['CONTINENTE|PINGO DOCE|LIDL|ALDI|INTERMARCHE|MINIPRECO|AUCHAN|MERCADONA|E\\.LECLERC|\\bSPAR\\b','Alimentação','Supermercado','expense'],
  ['FARMAC|WELLS','Saúde','Farmácia','expense'],
@@ -76,7 +79,7 @@ const DEFAULT_RULES = [
 ].map(([p,c,s,k]) => ({pattern:p, category:c, sub:s, kind:k, builtin:true}));
 // 0.5: regras por defeito antigas (padrão) que foram divididas ou mudaram de categoria -> regras novas (categoria, subcategoria) que as substituem
 const OLD_RULES={
- 'NETFLIX|SPOTIFY|DISNEY|HBO|AMAZON PRIME|YOUTUBE|APPLE\\.COM|GOOGLE|\\bMEO\\b|NOS COMUNIC|VODAFONE|\\bDIGI\\b|NOWO':[['Lazer','Subscrições'],['Casa','Internet e telemóvel']],
+ 'NETFLIX|SPOTIFY|DISNEY|HBO|AMAZON PRIME|YOUTUBE|APPLE\\.COM|GOOGLE|\\bMEO\\b|NOS COMUNIC|VODAFONE|\\bDIGI\\b|NOWO':[['Lazer e hobbies','Streaming e media'],['Casa','Internet e telemóvel']],
  'AMAZON|AMZN|ALIEXPRESS|SHEIN|TEMU|WORTEN|FNAC':[['Compras','Eletrónica'],['Compras','Online']],
  'MCDONALD|BURGER KING|\\bKFC\\b|TELEPIZZA|PIZZA HUT|STARBUCKS|RESTAURANTE|PASTELARIA|CAFE |SNACK|UBER *EATS|GLOVO|BOLT FOOD':[['Alimentação','Entregas'],['Alimentação','Restaurantes e cafés']],
  'FARMAC|WELLS|HOSPITAL|CLINICA':[['Saúde','Farmácia'],['Saúde','Consultas e exames']],
@@ -87,8 +90,8 @@ const OLD_RULES={
 // 0.5: categoria/subcategoria de despesa antiga -> nova ('Cat\tSub' ou só 'Cat' para as restantes subcategorias, que mantêm o nome)
 const OLD_EXP={
  'Alimentação\tRestauração e lazer':['Alimentação','Restaurantes e cafés'],
- 'Lazer\tJogos e digital':['Lazer','Jogos'],
- 'Casa e serviços\tSubscrições e telecom':['Lazer','Subscrições'],
+ 'Lazer\tJogos e digital':['Lazer e hobbies','Videojogos'], 'Lazer':['Lazer e hobbies'],
+ 'Casa e serviços\tSubscrições e telecom':['Lazer e hobbies','Streaming e media'],
  'Casa e serviços\tSeguros':['Finanças e Estado','Seguros'],
  'Casa e serviços\tTaxas e serviços':['Finanças e Estado','Impostos e taxas'],
  'Casa e serviços':['Casa'],
@@ -171,12 +174,31 @@ function migrateExpenseCats(st){
   const ex=st.cats.filter(c=>c.kind==='expense').sort((a,b)=>rk(a)-rk(b)); let j=0; st.cats=st.cats.map(c=>c.kind==='expense'?ex[j++]:c);
   for(const k of Object.keys(st.catAlias)){ const v=st.catAlias[k]; if(old.has(v)) st.catAlias[k]=to(v,'')[0]; }
 }
+// 0.5: «Lazer» passa a «Lazer e hobbies» (Subscrições -> Streaming e media, Jogos -> Videojogos) e ganha regras
+// para apostas, música e desporto.
+function migrateLeisure(st){
+  st.catsV=4; const N='Lazer e hobbies', MAP={'Subscrições':'Streaming e media','Jogos':'Videojogos'}, c=getCat('Lazer');
+  if(c&&c.kind==='expense'&&!getCat(N)){
+    const fix=r=>{ if(r.category!=='Lazer') return; r.category=N; r.sub=MAP[r.sub]||r.sub||''; };
+    st.rules.forEach(fix); Object.values(st.overrides).forEach(fix); Object.values(st.splits).forEach(a=>a.forEach(fix));
+    c.name=N; c.subs=c.subs.map(x=>MAP[x]||x);
+    for(const k of Object.keys(st.catAlias)) if(st.catAlias[k]==='Lazer') st.catAlias[k]=N;
+  }
+  if(getCat(N)&&getCat(N).kind==='expense'){
+    for(const sb of DEFAULT_CATS.find(x=>x.name===N).subs) ensureCat(N,sb);
+    const have=new Set(st.rules.map(r=>((r.conds||[])[0]||{}).v?.[0]));
+    const add=DEFAULT_RULES.filter(r=>r.category===N&&['Apostas','Música','Desporto'].includes(r.sub)&&!have.has(r.pattern)).map(r=>fromPattern(r.pattern,r.category,r.sub,r.kind));
+    // antes da regra dos levantamentos, se ainda lá estiver, para ficarem junto das outras despesas
+    const j=st.rules.findIndex(r=>r.category===OUT&&r.sub==='Levantamentos'); st.rules.splice(j<0?st.rules.length:j,0,...add);
+  }
+}
 function migrate(){
   const st=S.settings;
   st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{});
-  if(!st.cats||!st.cats.length){ st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS)); st.catsV=3; }
+  if(!st.cats||!st.cats.length){ st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS)); st.catsV=4; }
   if(!st.catsV) migrateIncomeCats(st);
   if(st.catsV<3) migrateExpenseCats(st);
+  if(st.catsV<4) migrateLeisure(st);
   for(const r of st.rules) if(r.sub===undefined){ const l=LEGACY[r.category]; if(l){ r.category=l[0]; r.sub=l[1]; } else r.sub=''; }
   for(const o of Object.values(st.overrides)) if(o.sub===undefined){ const l=LEGACY[o.category]; if(l){ o.category=l[0]; o.sub=l[1]; } else o.sub=''; }
   if(!st.rulesV){ st.rules=[...st.rules, ...DEFAULT_RULES.map(r=>{ const [c,s]=resolveDef(r.category,r.sub); return {pattern:r.pattern,category:c,sub:s,kind:r.kind}; })]; st.rulesV=2; }

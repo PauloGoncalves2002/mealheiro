@@ -15,9 +15,10 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
   categoria «Rendimento» passa automaticamente: Salário → Salário/Ordenado e o resto → Outros rendimentos.
 - Regra nova por defeito para o reembolso do IRS.
 - Categorias de despesa reorganizadas: **Casa**, **Alimentação** (com Entregas à parte dos Restaurantes),
-  **Transportes**, **Saúde**, **Compras** (Roupa, Casa e bricolage, Eletrónica, Online), **Lazer** (com as
-  Subscrições), **Animais**, **Pessoal** (Educação, Doações, Presentes) e **Finanças e Estado** (Comissões,
+  **Transportes**, **Saúde**, **Compras** (Roupa, Casa e bricolage, Eletrónica, Online), **Lazer e hobbies**
+  (Streaming e media, Música, Videojogos, Jogos, Apostas, Viagens, Saídas, Desporto, Outros hobbies), **Animais**, **Pessoal** (Educação, Doações, Presentes) e **Finanças e Estado** (Comissões,
   Seguros, Impostos e taxas). As regras por defeito que juntavam coisas diferentes foram divididas.
+  Regras novas para apostas (Betclic, Placard, Santa Casa…), música (Discogs, Bandcamp) e ginásios.
   Quem já tem dados passa automaticamente; para separar movimentos antigos (por exemplo telecom das
   subscrições) usa «Reaplicar todas as regras» em Movimentos › Regras.
 - Navegação nova: à esquerda o que se vê (Resumo, Rendimentos, Gastos, Investimentos) e à direita o que
