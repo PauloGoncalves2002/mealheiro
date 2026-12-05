@@ -26,6 +26,13 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 - Regras por defeito: as que juntavam coisas diferentes foram divididas, e há regras novas para o
   reembolso do IRS, apostas (Betclic, Placard, Santa Casa…), tabacarias, música (Discogs, Bandcamp),
   ginásios, clínicas e seguros de saúde.
+- **Repor predefinidas**: em Movimentos › Categorias, «Repor categorias predefinidas» volta à lista
+  original (as tuas que ainda estiverem em uso ficam). Em Regras, «Repor regras predefinidas» troca todas
+  as regras pelas originais; «Juntar regras predefinidas» continua a acrescentá-las no fim.
+- **Exportar movimentos** em CSV ou Excel, só com o que está filtrado no ecrã: data, conta, descrição,
+  notas, categoria, subcategoria, tipo e valor, do mais antigo para o mais recente. Os movimentos
+  divididos aparecem numa linha por parte. O Excel vem com datas e valores como números e filtros nas
+  colunas; o CSV usa `;` e vírgula decimal, como o Excel português espera.
 - Navegação nova: à esquerda o que se vê (Resumo, Rendimentos, Gastos, Investimentos) e à direita o que
   se gere (Movimentos, Importar e as Definições no ícone ⚙). No telemóvel passa a ser uma barra em baixo.
 - Páginas novas **Rendimentos** e **Gastos**, com o detalhe por categoria que estava no Resumo, os
