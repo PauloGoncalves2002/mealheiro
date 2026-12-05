@@ -9,6 +9,8 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
+## 0.5.0 — 2026-12-05
+
 - Categorias reorganizadas. Quem já tem dados passa automaticamente (regras, movimentos e divisões);
   para separar movimentos antigos que estavam juntos (por exemplo telecom e streaming) usa «Reaplicar
   todas as regras» em Movimentos › Regras.
