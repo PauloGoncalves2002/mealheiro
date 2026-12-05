@@ -14,6 +14,12 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
   Prestações sociais) e **Outros rendimentos** (Presentes, Depósitos, Não identificado). Quem ainda tem a
   categoria «Rendimento» passa automaticamente: Salário → Salário/Ordenado e o resto → Outros rendimentos.
 - Regra nova por defeito para o reembolso do IRS.
+- Categorias de despesa reorganizadas: **Casa**, **Alimentação** (com Entregas à parte dos Restaurantes),
+  **Transportes**, **Saúde**, **Compras** (Roupa, Casa e bricolage, Eletrónica, Online), **Lazer** (com as
+  Subscrições), **Animais**, **Pessoal** (Educação, Doações, Presentes) e **Finanças e Estado** (Comissões,
+  Seguros, Impostos e taxas). As regras por defeito que juntavam coisas diferentes foram divididas.
+  Quem já tem dados passa automaticamente; para separar movimentos antigos (por exemplo telecom das
+  subscrições) usa «Reaplicar todas as regras» em Movimentos › Regras.
 - Navegação nova: à esquerda o que se vê (Resumo, Rendimentos, Gastos, Investimentos) e à direita o que
   se gere (Movimentos, Importar e as Definições no ícone ⚙). No telemóvel passa a ser uma barra em baixo.
 - Páginas novas **Rendimentos** e **Gastos**, com o detalhe por categoria que estava no Resumo, os
