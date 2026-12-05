@@ -44,7 +44,7 @@ Guia completo, com atualização automática pelo Watchtower: [UNRAID.md](UNRAID
 3. Confirma a porta (8080) e a pasta de dados (`/mnt/user/appdata/mealheiro`) e carrega em **Apply**.
 4. Abre `http://IP-DO-UNRAID:8080` e cria a conta de administrador.
 
-O template corre o contentor como `nobody:users` (`--user 99:100`), como as outras apps do Unraid. A imagem é publicada em `ghcr.io/paulogoncalves2002/mealheiro` pelo GitHub Actions.
+O template corre o servidor como `nobody:users` (`PUID=99`, `PGID=100`), como as outras apps do Unraid. A imagem é publicada em `ghcr.io/paulogoncalves2002/mealheiro` pelo GitHub Actions.
 
 ### Docker Compose
 
@@ -71,6 +71,7 @@ npm start
 |---|---|---|
 | `PORT` | `8080` | Porta do servidor |
 | `DATA_DIR` | `/data` no contentor | Pasta dos dados |
+| `PUID`, `PGID` | `1000` | Utilizador e grupo com que o servidor corre no contentor. Ao arrancar, a pasta de dados passa a ser deles (no Unraid: `99` e `100`). |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | vazias | Criam a conta de administrador no primeiro arranque. Se ficarem vazias, crias a conta na página. |
 | `ALPHA_VANTAGE_KEY` | vazia | Chave para cotações, usada quando o utilizador não tem a sua |
 | `COOKIE_SECURE` | `false` | `true` quando acedes por HTTPS |

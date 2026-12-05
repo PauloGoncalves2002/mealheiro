@@ -21,9 +21,12 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY server ./server
 COPY public ./public
-RUN mkdir -p /data && chown -R node:node /data
-# Por omissão corre como o utilizador "node" (uid 1000). No Unraid usa --user 99:100 (nobody:users).
-USER node
+RUN mkdir -p /data && chown node:node /data
+# O processo arranca como root só para corrigir o dono de /data (o Docker cria as pastas montadas do
+# anfitrião como root) e logo a seguir passa a correr como PUID:PGID, antes de abrir a porta.
+# Por omissão 1000:1000 (o utilizador "node"); no Unraid usa PUID=99 e PGID=100 (nobody:users).
+ENV PUID=1000 \
+    PGID=1000
 VOLUME ["/data"]
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD wget -qO- http://127.0.0.1:${PORT}/healthz || exit 1

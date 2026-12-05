@@ -46,12 +46,12 @@ Depois: *Docker* → *Add Container* → *Template* → **mealheiro** → confir
 | Name         | `mealheiro`                                    |
 | Repository   | `ghcr.io/paulogoncalves2002/mealheiro:latest`   |
 | Network Type | `bridge`                                       |
-| Extra Parameters (modo avançado) | `--user 99:100`            |
 
 *Add another Path, Port, Variable, Label or Device*:
 
 - **Port**: Container Port `8080` → Host Port `8080` (ou outra livre)
 - **Path**: Container Path `/data` → Host Path `/mnt/user/appdata/mealheiro`
+- **Variable**: `PUID` = `99` e `PGID` = `100` (nobody:users)
 - **Variable** (opcional): `TZ` = `Europe/Lisbon`
 - **Label**: `com.centurylinklabs.watchtower.enable` = `true` (a imagem já a traz; isto só a torna visível)
 
@@ -61,7 +61,7 @@ Depois: *Docker* → *Add Container* → *Template* → **mealheiro** → confir
 
 1. *Docker* → *Add New Stack* → `mealheiro`.
 2. Cola o `docker-compose.yml` e muda o volume para `/mnt/user/appdata/mealheiro:/data`
-   e descomenta `user: "99:100"`.
+   e muda `PUID` para `99` e `PGID` para `100`.
 3. Se já tens um Watchtower a correr, apaga o serviço `watchtower` do ficheiro.
 4. *Compose Up*.
 
