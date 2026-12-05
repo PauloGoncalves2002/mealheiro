@@ -8,9 +8,9 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 
 - **Resumo interativo:** rendimento, gastos, poupança e saldo por período e um gráfico por ano, mês, semana ou dia com cores à escolha. Toca em qualquer mês para ver os movimentos.
 - **Rendimentos e Gastos:** cada um na sua página, com o detalhe por categoria e subcategoria, os maiores gastos e o rendimento de cada mês.
-- **Movimentos:** pesquisa, filtros, edição em massa, divisão de um movimento por várias categorias e exportação para CSV.
+- **Movimentos:** pesquisa, filtros, edição em massa, divisão de um movimento por várias categorias e exportação para CSV ou Excel (só o que está filtrado).
 - **Regras automáticas:** cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data, dia do mês) e aplica-se quando todas ou qualquer uma se cumprem. As regras correm ao importar ou quando carregas num botão, por isso nunca mudam movimentos já classificados sem pedires.
-- **Categorias configuráveis:** as categorias e as regras de partida são genéricas. Podes mudá-las, apagá-las e exportá-las ou importá-las em JSON.
+- **Categorias configuráveis:** as categorias e as regras de partida são genéricas. Podes mudá-las, apagá-las, repor as predefinidas e exportá-las ou importá-las em JSON.
 - **Importação de qualquer banco:** há formatos incluídos e podes criar o teu para qualquer CSV ou Excel, com pré-visualização.
 - **IA opcional, local ou na nuvem:** ao importar um extrato de um banco desconhecido, a IA descobre as colunas e cria o formato sozinha. Se o banco mudar o ficheiro, adapta o formato. Também organiza: descreves como queres as tuas categorias e a IA propõe categorias, subcategorias e regras a partir dos teus movimentos.
 - **Investimentos:** posições, custo médio, mais-valias realizadas (FIFO), comissões e cotações opcionais via Alpha Vantage.
