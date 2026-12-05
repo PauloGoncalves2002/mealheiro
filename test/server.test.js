@@ -40,7 +40,10 @@ test('fluxo completo', async () => {
   // sem sessão: página redireciona para o login e a API recusa
   assert.strictEqual((await anon('GET', '')).status, 302);
   assert.strictEqual((await anon('GET', 'api/state')).status, 401);
-  assert.deepStrictEqual((await anon('GET', 'api/auth/status')).body, { needsSetup: true, loggedIn: false });
+  const ver = require('../package.json').version;
+  assert.match(ver, /^\d+\.\d+\.\d+$/);
+  assert.deepStrictEqual((await anon('GET', 'api/auth/status')).body, { needsSetup: true, loggedIn: false, version: ver });
+  assert.deepStrictEqual((await anon('GET', 'api/version')).body, { version: ver });
   // primeira conta = administrador
   assert.strictEqual((await a('POST', 'api/auth/setup', { username: 'ana', password: 'curta' })).status, 400);
   const s = await a('POST', 'api/auth/setup', { username: 'ana', password: 'palavra-passe-1' });

@@ -118,3 +118,16 @@ input[type=checkbox],input[type=radio]{accent-color:var(--s1)}
 @media (max-width:560px){header.top h1 .nm{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 .pp.on,.b.on{background:color-mix(in srgb,var(--s1) 16%,var(--surface));color:var(--t1);border-color:var(--s1)}
+/* ---------- gráfico principal: categorias/subcategorias ---------- */
+.segp{display:grid;gap:8px;margin:0 0 8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
+.segh{display:flex;gap:6px;align-items:center;margin-bottom:4px;font-size:13px}.segh b{margin-right:4px}.segh .pp{padding:2px 8px;font-size:12px}
+.segl{display:flex;flex-wrap:wrap;gap:4px}
+.segc{display:inline-flex;flex-wrap:wrap;gap:3px;padding:2px;border:1px dashed var(--line);border-radius:9px}
+button.segt{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;font-size:12px;border-radius:999px}
+button.segt.cat{font-weight:600}button.segt i{width:9px;height:9px;border-radius:2px;flex:none}
+button.segt.off{opacity:.42;text-decoration:line-through}button.segt.off i{background:var(--t2)!important}
+/* ---------- canto: definições e versão ---------- */
+.gear{display:grid;place-items:center;width:34px;height:34px;border-radius:999px;border:1px solid var(--line);background:var(--chip);color:var(--t2);cursor:pointer;padding:0}
+.gear:hover{color:var(--t1)}.gear.on{background:color-mix(in srgb,var(--s1) 16%,var(--surface));border-color:var(--s1);color:var(--s1)}
+.gear svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#ver{position:fixed;right:8px;bottom:6px;font-size:10px;color:var(--t2);opacity:.55;pointer-events:none;z-index:1;font-variant-numeric:tabular-nums}
