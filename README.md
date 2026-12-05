@@ -214,6 +214,11 @@ Ideias para próximas versões, sem ordem fixa.
 - [x] Suporte para criptomoedas (contas por quantidade × cotação)
 - [ ] Calendário de dividendos e rendimento passivo
 
+### Ecossistema de apps
+
+- [ ] Servidor com webUI (atual) com instalação mais simples em Windows, macOS, Linux, etc.
+- [ ] App cliente para Android e iOS que se liga ao servidor
+
 ### App
 
 - [ ] App instalável (PWA)
