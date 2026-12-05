@@ -67,6 +67,16 @@ test('fluxo completo', async () => {
   assert.strictEqual(ex.body.batches.length, 1);
   assert.strictEqual((await b('POST', 'api/restore', ex.body)).status, 200);
   assert.strictEqual((await b('GET', 'api/state')).body.batches.length, 1);
+  // cópia de um utilizador sem definições (settings: null) também se restaura
+  const ex2 = await b('GET', 'api/export');
+  assert.strictEqual((await b('POST', 'api/restore', { ...ex2.body, settings: null })).status, 200);
+  // cópia feita na app "Finanças pessoais" (artefacto): mesmo formato, com id nas definições
+  const art = { app: 'mealheiro', version: 1, source: 'artifact', settings: { id: 'settings', rules: [], cats: [{ name: 'Y', kind: 'expense', subs: [] }], colors: {} },
+    batches: [{ id: 'b_ca_x1', source: 'ca', account: 'CA', rows: [{ id: 'ca-1', src: 'ca', date: '2025-01-02', desc: 'x', amount: -1 }] }] };
+  assert.strictEqual((await b('POST', 'api/restore', art)).status, 200);
+  st = await b('GET', 'api/state');
+  assert.strictEqual(st.body.batches[0].id, 'b_ca_x1'); assert.strictEqual(st.body.settings.cats[0].name, 'Y'); assert.strictEqual(st.body.settings.id, undefined);
+  assert.strictEqual((await b('POST', 'api/restore', { settings: [], batches: [] })).status, 400);
   assert.strictEqual((await b('DELETE', 'api/data')).status, 200);
   assert.strictEqual((await b('GET', 'api/state')).body.batches.length, 0);
   // mudar palavra-passe e terminar sessão

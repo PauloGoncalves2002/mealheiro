@@ -645,7 +645,7 @@ function vQuotesCfg(){
 }
 function vData(D){
   const nb=Object.keys(S.batches).length;
-  return `<div class="card"><h2>Cópia de segurança</h2><div class="mut" style="margin-bottom:8px">Descarrega tudo o que é teu (importações, categorias, regras, formatos e classificações) num ficheiro JSON. Também podes copiar a pasta de dados do contentor.</div>
+  return `<div class="card"><h2>Cópia de segurança</h2><div class="mut" style="margin-bottom:8px">Descarrega tudo o que é teu (importações, movimentos, categorias, regras, classificações, divisões, formatos, preços e cores) num ficheiro JSON. Também podes copiar a pasta de dados do contentor.<br>O ficheiro é compatível com a app <b>Finanças pessoais</b> do Claude: lá, em Definições › Cópia de segurança, exporta tudo e restaura aqui o ficheiro (ou ao contrário). Restaurar substitui todos os teus dados atuais.</div>
    <div class="row"><button class="b pri" id="bkexp">Descarregar cópia</button><label class="b" style="cursor:pointer">Restaurar cópia…<input type="file" id="bkfile" accept=".json,application/json" style="display:none"></label></div><div class="mut" id="bkmsg"></div></div>
   <div class="card"><h2>Apagar dados</h2><div class="mut" style="margin-bottom:8px">Tens ${nb} importações e ${D.bank.length+D.dg.length} movimentos. Apagar remove tudo da tua conta (os outros utilizadores não são afetados). Não há volta atrás, por isso descarrega antes uma cópia.</div>
    <div class="row"><button class="b" id="wipe">Apagar todos os meus dados</button></div></div>`;
@@ -678,7 +678,7 @@ function bindExtra(D,on){
   // dados
   on('#bkexp','click',async()=>{ try{ const j=await api('export'); download('mealheiro-copia-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(j),'application/json'); }catch(e){ toast('Erro: '+e.message); } });
   on('#bkfile','change',async e=>{ const file=e.target.files[0]; if(!file) return; const msg=$('#bkmsg');
-    try{ const j=JSON.parse(await readText(file)); if(!j||!j.settings||!Array.isArray(j.batches)) throw new Error('não parece uma cópia do Mealheiro');
+    try{ const j=JSON.parse(await readText(file)); if(!j||typeof j!=='object'||!Array.isArray(j.batches)) throw new Error('não parece uma cópia do Mealheiro nem da app Finanças pessoais');
       if(!confirmBox('Restaurar substitui todos os teus dados atuais pelos da cópia ('+j.batches.length+' importações). Continuar?')) return;
       msg.textContent='A restaurar…'; await api('restore',{method:'POST',body:j}); location.reload(); }catch(err){ msg.textContent='Erro: '+err.message; } });
   on('#wipe','click',async e=>{ const b=e.currentTarget; if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Tens a certeza? Carrega outra vez para apagar tudo'; return; } try{ await api('data',{method:'DELETE'}); location.reload(); }catch(err){ toast('Erro: '+err.message); } });
