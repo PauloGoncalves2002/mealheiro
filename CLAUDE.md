@@ -7,4 +7,9 @@
   A versão aparece no canto da app e é assim que o dono vê se o Unraid já atualizou.
   Não cries a etiqueta `vX.Y.Z` num branch: a etiqueta publica a imagem Docker, e cria-se depois do merge
   (`git tag -a vX.Y.Z -m "Versão X.Y.Z"` no commit de `main`, e `git push --follow-tags`).
+- **Ícones: sempre SVG, nunca emojis.** Ícones de traço em `viewBox="0 0 24 24"`, sem preenchimento,
+  `stroke="currentColor"`, `stroke-width` 1.8, pontas e junções redondas (o estilo dos ícones da navegação,
+  `IC` em `public/app.js`, e dos tipos de conta, `ACC_TYPES`). A cor vem de `currentColor`/variáveis do tema.
+  Dentro de `<option>` não há SVG: aí fica só o texto. Antes de acrescentar ícones novos, mostra uma
+  pré-visualização ao dono para ele escolher.
 - Testes: `npm test`.
