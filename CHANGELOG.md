@@ -16,7 +16,7 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 - Regra nova por defeito para o reembolso do IRS.
 - Categorias de despesa reorganizadas: **Casa**, **Alimentação** (com Entregas à parte dos Restaurantes),
   **Transportes**, **Saúde**, **Compras** (Roupa, Casa e bricolage, Eletrónica, Online), **Lazer e hobbies**
-  (Streaming e media, Música, Videojogos, Jogos, Apostas, Tabaco e substâncias, Viagens, Saídas, Desporto, Outros hobbies), **Animais**, **Pessoal** (Educação, Doações, Presentes) e **Finanças e Estado** (Comissões,
+  (Streaming e media, Música, Videojogos, Jogos de mesa e cartas, Apostas, Tabaco e substâncias, Viagens, Saídas, Desporto, Outros hobbies), **Animais**, **Pessoal** (Educação, Doações, Presentes) e **Finanças e Estado** (Comissões,
   Seguros, Impostos e taxas). As regras por defeito que juntavam coisas diferentes foram divididas.
   Regras novas para apostas (Betclic, Placard, Santa Casa…), tabacaria, música (Discogs, Bandcamp) e ginásios.
   Quem já tem dados passa automaticamente; para separar movimentos antigos (por exemplo telecom das
