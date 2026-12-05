@@ -20,19 +20,21 @@ const SEP='\t', OUT='Outros', NOCAT='Sem categoria';
 const BUILTIN={degiro:['DEGIRO (corretora) · CSV de transações','.csv'],ca:['Crédito Agrícola · Excel de movimentos','.xlsx'],moey:['Moey · extrato mensal em PDF','.pdf'],cgd:['Caixa Geral de Depósitos · PDF «Consulta de movimentos»','.pdf']};
 const DEF_ACC={degiro:'DEGIRO',ca:'Crédito Agrícola',moey:'Moey',cgd:'Caixa Geral de Depósitos'};
 const DEFAULT_CATS=[
- {name:'Alimentação',kind:'expense',subs:['Supermercado','Restauração e lazer']},
- {name:'Compras',kind:'expense',subs:['Online','Lojas']},
- {name:'Lazer',kind:'expense',subs:['Jogos e digital']},
- {name:'Casa e serviços',kind:'expense',subs:['Renda ou prestação','Água, luz e gás','Subscrições e telecom','Pagamentos recorrentes','Seguros','Taxas e serviços']},
- {name:'Transportes',kind:'expense',subs:['Combustível','Portagens e outros']},
- {name:'Saúde',kind:'expense',subs:['Farmácia']},
- {name:'Animais',kind:'expense',subs:['Veterinário']},
- {name:'Educação',kind:'expense',subs:['Propinas']},
- {name:'Finanças',kind:'expense',subs:['Comissões bancárias']},
- {name:'Doações',kind:'expense',subs:[]},
- {name:'Rendimento',kind:'income',subs:['Salário','Depósitos']},
- {name:'Transferências',kind:'other',sys:true,subs:['Contas próprias','Pessoas']},
- {name:'Terceiros',kind:'other',sys:true,subs:[]},
+ {name:'Casa',kind:'expense',subs:['Renda ou prestação','Água, luz e gás','Internet e telemóvel','Manutenção']},
+ {name:'Alimentação',kind:'expense',subs:['Supermercado','Restaurantes e cafés','Entregas']},
+ {name:'Transportes',kind:'expense',subs:['Combustível','Portagens e estacionamento','Transportes públicos e TVDE','Manutenção do carro']},
+ {name:'Saúde',kind:'expense',subs:['Farmácia','Consultas e exames','Seguros de saúde']},
+ {name:'Compras',kind:'expense',subs:['Roupa','Casa e bricolage','Eletrónica','Online']},
+ {name:'Lazer e hobbies',kind:'expense',subs:['Streaming e media','Música','Videojogos','Jogos de mesa e cartas','Apostas','Tabaco e substâncias','Viagens','Saídas','Desporto','Outros hobbies']},
+ {name:'Animais',kind:'expense',subs:['Alimentação e acessórios','Veterinário']},
+ {name:'Pessoal',kind:'expense',subs:['Educação','Doações','Presentes']},
+ {name:'Finanças e Estado',kind:'expense',subs:['Comissões bancárias','Seguros','Impostos e taxas']},
+ {name:'Salário',kind:'income',subs:['Ordenado','Subsídios (férias/Natal)','Prémios']},
+ {name:'Trabalho extra',kind:'income',subs:['Recibos verdes','Vendas']},
+ {name:'Investimentos',kind:'income',subs:['Juros','Dividendos','Rendas']},
+ {name:'Estado',kind:'income',subs:['Reembolso de IRS','Prestações sociais']},
+ {name:'Outros rendimentos',kind:'income',subs:['Presentes','Depósitos','Não identificado']},
+ {name:'Transferências',kind:'other',sys:true,subs:['Internas','De terceiros']},
  {name:OUT,kind:'other',sys:true,subs:[NOCAT,'Levantamentos']},
 ];
 // nomes antigos (categorias planas) -> categoria/subcategoria (para regras importadas de versões antigas)
@@ -40,28 +42,64 @@ const LEGACY={};
 // ---------- regras por defeito ----------
 const DEFAULT_RULES = [
  // Regras genéricas de partida, pensadas para bancos portugueses. Edita-as, apaga-as ou acrescenta as tuas em Movimentos › Regras.
- ['\\bSALARIO\\b|\\bVENCIMENTO\\b|ORDENADO','Rendimento','Salário','income'],
- ['benef iguais|entre contas proprias|TRF\\.? ?P/ CONTA PROPRIA','Transferências','Contas próprias','transfer'],
- ['Dep\\.? ?Num|DEPOSITO NUMERARIO','Rendimento','Depósitos','income'],
- ['IPS/|TRF MBW|MB WAY|Trf imediata|Trf crédito|TRANSFERENCIA','Transferências','Pessoas','sign'],
- ['NETFLIX|SPOTIFY|DISNEY|HBO|AMAZON PRIME|YOUTUBE|APPLE\\.COM|GOOGLE|\\bMEO\\b|NOS COMUNIC|VODAFONE|\\bDIGI\\b|NOWO','Casa e serviços','Subscrições e telecom','expense'],
- ['EDP|GALP ENERGIA|ENDESA|IBERDROLA|GOLDENERGY|AGUAS|SMAS|EPAL','Casa e serviços','Água, luz e gás','expense'],
- ['AMAZON|AMZN|ALIEXPRESS|SHEIN|TEMU|WORTEN|FNAC','Compras','Online','expense'],
- ['STEAM|PLAYSTATION|NINTENDO|XBOX|EPIC GAMES|HUMBLE','Lazer','Jogos e digital','expense'],
- ['MCDONALD|BURGER KING|\\bKFC\\b|TELEPIZZA|PIZZA HUT|STARBUCKS|RESTAURANTE|PASTELARIA|CAFE |SNACK|UBER *EATS|GLOVO|BOLT FOOD','Alimentação','Restauração e lazer','expense'],
+ ['\\bSALARIO\\b|\\bVENCIMENTO\\b|ORDENADO','Salário','Ordenado','income'],
+ ['REEMBOLSO ?(DE )?IRS|REEMB\\.? ?IRS','Estado','Reembolso de IRS','income'],
+ ['benef iguais|entre contas proprias|TRF\\.? ?P/ CONTA PROPRIA','Transferências','Internas','transfer'],
+ ['Dep\\.? ?Num|DEPOSITO NUMERARIO','Outros rendimentos','Depósitos','income'],
+ ['IPS/|TRF MBW|MB WAY|Trf imediata|Trf crédito|TRANSFERENCIA','Transferências','De terceiros','sign'],
+ ['NETFLIX|SPOTIFY|DISNEY|HBO|AMAZON PRIME|YOUTUBE|APPLE\\.COM|GOOGLE','Lazer e hobbies','Streaming e media','expense'],
+ ['\\bMEO\\b|NOS COMUNIC|VODAFONE|\\bDIGI\\b|NOWO','Casa','Internet e telemóvel','expense'],
+ ['EDP|GALP ENERGIA|ENDESA|IBERDROLA|GOLDENERGY|AGUAS|SMAS|EPAL','Casa','Água, luz e gás','expense'],
+ ['UBER *EATS|GLOVO|BOLT FOOD','Alimentação','Entregas','expense'],
+ ['WORTEN|FNAC|MEDIA ?MARKT|PCDIGA','Compras','Eletrónica','expense'],
+ ['AMAZON|AMZN|ALIEXPRESS|SHEIN|TEMU','Compras','Online','expense'],
+ ['STEAM|PLAYSTATION|NINTENDO|XBOX|EPIC GAMES|HUMBLE','Lazer e hobbies','Videojogos','expense'],
+ ['BETCLIC|BETANO|PLACARD|SANTA CASA|JOGOS SC|SOLVERDE|ESC ?ONLINE|BWIN|POKERSTARS|CASINO','Lazer e hobbies','Apostas','expense'],
+ ['TABAC|\\bIQOS\\b|HEETS|VAPE|SMOKE ?SHOP','Lazer e hobbies','Tabaco e substâncias','expense'],
+ ['DISCOGS|BANDCAMP|VINIL|VINYL|DISCOS','Lazer e hobbies','Música','expense'],
+ ['GINASIO|FITNESS|SOLINCA|HOLMES PLACE|GO ?FIT|VIVA ?GYM|BASIC-FIT|PADEL','Lazer e hobbies','Desporto','expense'],
+ ['MCDONALD|BURGER KING|\\bKFC\\b|TELEPIZZA|PIZZA HUT|STARBUCKS|RESTAURANTE|PASTELARIA|CAFE |SNACK','Alimentação','Restaurantes e cafés','expense'],
  ['CONTINENTE|PINGO DOCE|LIDL|ALDI|INTERMARCHE|MINIPRECO|AUCHAN|MERCADONA|E\\.LECLERC|\\bSPAR\\b','Alimentação','Supermercado','expense'],
- ['FARMAC|WELLS|HOSPITAL|CLINICA','Saúde','Farmácia','expense'],
- ['VETERIN|\\bVET\\b|\\bZU\\b|TIENDANIMAL|KIWOKO','Animais','Veterinário','expense'],
- ['SEGURO|FIDELIDADE|ALLIANZ|GENERALI|TRANQUILIDADE|AGEAS|ZURICH|OK! ?TELESEGUROS','Casa e serviços','Seguros','expense'],
+ ['FARMAC|WELLS','Saúde','Farmácia','expense'],
+ ['HOSPITAL|CLINICA|\\bCUF\\b|LUZ SAUDE|LABORATORIO|ANALISES','Saúde','Consultas e exames','expense'],
+ ['MEDIS|MULTICARE|ADVANCECARE','Saúde','Seguros de saúde','expense'],
+ ['VETERIN|\\bVET\\b','Animais','Veterinário','expense'],
+ ['\\bZU\\b|TIENDANIMAL|KIWOKO','Animais','Alimentação e acessórios','expense'],
+ ['SEGURO|FIDELIDADE|ALLIANZ|GENERALI|TRANQUILIDADE|AGEAS|ZURICH|OK! ?TELESEGUROS','Finanças e Estado','Seguros','expense'],
  ['GALP|\\bBP\\b|REPSOL|PRIO|CEPSA|ESSO|COMBUST','Transportes','Combustível','expense'],
- ['VIA VERDE|BRISA|ASCENDI|PORTAGEM|PARKING|ESTACIONAMENTO|EMEL|\\bCP\\b|METRO|CARRIS|UBER|BOLT','Transportes','Portagens e outros','expense'],
- ['PRIMARK|DECATHLON|IKEA|ZARA|H&M|LEROY MERLIN|BRICOMARCHE|CONFORAMA','Compras','Lojas','expense'],
- ['PROPINA|UNIVERSIDADE|ESCOLA','Educação','Propinas','expense'],
- ['Comiss|IMPOSTO SELO|MANUTENCAO CONTA|Disponibiliza','Finanças','Comissões bancárias','expense'],
- ['DONATIVO|DONATE','Doações','','expense'],
- ['Pag\\. DUC|PAYSHOP|AT - AUTORIDADE|SEG SOCIAL|CONS REG','Casa e serviços','Taxas e serviços','expense'],
+ ['VIA VERDE|BRISA|ASCENDI|PORTAGEM|PARKING|ESTACIONAMENTO|EMEL','Transportes','Portagens e estacionamento','expense'],
+ ['\\bCP\\b|METRO|CARRIS|UBER|BOLT','Transportes','Transportes públicos e TVDE','expense'],
+ ['PRIMARK|DECATHLON|ZARA|H&M','Compras','Roupa','expense'],
+ ['IKEA|LEROY MERLIN|BRICOMARCHE|CONFORAMA','Compras','Casa e bricolage','expense'],
+ ['PROPINA|UNIVERSIDADE|ESCOLA','Pessoal','Educação','expense'],
+ ['Comiss|IMPOSTO SELO|MANUTENCAO CONTA|Disponibiliza','Finanças e Estado','Comissões bancárias','expense'],
+ ['DONATIVO|DONATE','Pessoal','Doações','expense'],
+ ['Pag\\. DUC|PAYSHOP|AT - AUTORIDADE|SEG SOCIAL|CONS REG','Finanças e Estado','Impostos e taxas','expense'],
  ['\\bLEV(ANTAMENTO)?\\b|DISP CARTAO|ATM','Outros','Levantamentos','expense'],
 ].map(([p,c,s,k]) => ({pattern:p, category:c, sub:s, kind:k, builtin:true}));
+// 0.5: regras por defeito antigas (padrão) que foram divididas ou mudaram de categoria -> regras novas (categoria, subcategoria) que as substituem
+const OLD_RULES={
+ 'NETFLIX|SPOTIFY|DISNEY|HBO|AMAZON PRIME|YOUTUBE|APPLE\\.COM|GOOGLE|\\bMEO\\b|NOS COMUNIC|VODAFONE|\\bDIGI\\b|NOWO':[['Lazer e hobbies','Streaming e media'],['Casa','Internet e telemóvel']],
+ 'AMAZON|AMZN|ALIEXPRESS|SHEIN|TEMU|WORTEN|FNAC':[['Compras','Eletrónica'],['Compras','Online']],
+ 'MCDONALD|BURGER KING|\\bKFC\\b|TELEPIZZA|PIZZA HUT|STARBUCKS|RESTAURANTE|PASTELARIA|CAFE |SNACK|UBER *EATS|GLOVO|BOLT FOOD':[['Alimentação','Entregas'],['Alimentação','Restaurantes e cafés']],
+ 'FARMAC|WELLS|HOSPITAL|CLINICA':[['Saúde','Farmácia'],['Saúde','Consultas e exames']],
+ 'VETERIN|\\bVET\\b|\\bZU\\b|TIENDANIMAL|KIWOKO':[['Animais','Veterinário'],['Animais','Alimentação e acessórios']],
+ 'VIA VERDE|BRISA|ASCENDI|PORTAGEM|PARKING|ESTACIONAMENTO|EMEL|\\bCP\\b|METRO|CARRIS|UBER|BOLT':[['Transportes','Portagens e estacionamento'],['Transportes','Transportes públicos e TVDE']],
+ 'PRIMARK|DECATHLON|IKEA|ZARA|H&M|LEROY MERLIN|BRICOMARCHE|CONFORAMA':[['Compras','Roupa'],['Compras','Casa e bricolage']],
+};
+// 0.5: categoria/subcategoria de despesa antiga -> nova ('Cat\tSub' ou só 'Cat' para as restantes subcategorias, que mantêm o nome)
+const OLD_EXP={
+ 'Alimentação\tRestauração e lazer':['Alimentação','Restaurantes e cafés'],
+ 'Lazer\tJogos e digital':['Lazer e hobbies','Videojogos'], 'Lazer':['Lazer e hobbies'],
+ 'Casa e serviços\tSubscrições e telecom':['Lazer e hobbies','Streaming e media'],
+ 'Casa e serviços\tSeguros':['Finanças e Estado','Seguros'],
+ 'Casa e serviços\tTaxas e serviços':['Finanças e Estado','Impostos e taxas'],
+ 'Casa e serviços':['Casa'],
+ 'Transportes\tPortagens e outros':['Transportes','Portagens e estacionamento'],
+ 'Educação\tPropinas':['Pessoal','Educação'], 'Educação\t':['Pessoal','Educação'], 'Educação':['Pessoal'],
+ 'Doações\t':['Pessoal','Doações'], 'Doações':['Pessoal'],
+ 'Finanças':['Finanças e Estado'],
+};
 // ---------- regras com condições (estilo filtros de email) ----------
 const norm=x=>String(x==null?'':x).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
 const num=x=>{ const v=parseFloat(String(x).replace(/\s/g,'').replace(',','.')); return isNaN(v)?null:v; };
@@ -98,10 +136,87 @@ function resolveDef(c,s){ const st=S.settings, sk=c+SEP+s; if(st.subAlias[sk]!==
   if(st.catDel.includes(c)) return [OUT,NOCAT]; if(st.catAlias[c]) c=st.catAlias[c]; return [c,s]; }
 function getCat(n){ return S.settings.cats.find(c=>c.name===n); }
 function ensureCat(c,s){ if(!c) return; let x=getCat(c); if(!x){ x={name:c,kind:'expense',subs:[]}; S.settings.cats.push(x); } if(s&&!x.subs.includes(s)) x.subs.push(s); }
+// 0.5: a categoria única «Rendimento» passa a Salário, Trabalho extra, Investimentos, Estado e Outros rendimentos.
+// Só mexe se «Rendimento» ainda existir como categoria de rendimento; quem já a mudou fica como está.
+function migrateIncomeCats(st){
+  st.catsV=2; const i=st.cats.findIndex(c=>c.name==='Rendimento'&&c.kind==='income'); if(i<0) return;
+  const old=st.cats[i], MAP={'Salário':['Salário','Ordenado'],'Depósitos':['Outros rendimentos','Depósitos']};
+  const to=s=>MAP[s]||['Outros rendimentos',s||''];
+  const fix=r=>{ if(r.category!=='Rendimento') return; const [c,sb]=to(r.sub||''); r.category=c; r.sub=sb; };
+  st.rules.forEach(fix); Object.values(st.overrides).forEach(fix); Object.values(st.splits).forEach(a=>a.forEach(fix));
+  st.cats.splice(i,1,...DEFAULT_CATS.filter(c=>c.kind==='income'&&!getCat(c.name)).map(c=>JSON.parse(JSON.stringify(c))));
+  for(const s of old.subs) if(!MAP[s]) ensureCat('Outros rendimentos',s);
+  for(const k of Object.keys(st.catAlias)) if(st.catAlias[k]==='Rendimento') delete st.catAlias[k];
+}
+// 0.5: despesas reorganizadas em Casa, Alimentação, Transportes, Saúde, Compras, Lazer, Animais, Pessoal e Finanças e Estado.
+// As regras por defeito antigas que foram divididas são trocadas pelas novas; o resto das referências muda de nome.
+// Categorias que o utilizador criou (ou já mudou de tipo) ficam como estão.
+function migrateExpenseCats(st){
+  st.catsV=3;
+  const defOf=(c,sb)=>DEFAULT_RULES.find(r=>r.category===c&&r.sub===sb);
+  st.rules=st.rules.flatMap(r=>{ const c=r.conds||[], nw=c.length===1&&c[0].f==='text'&&c[0].op==='regex'&&OLD_RULES[c[0].v[0]];
+    return nw?nw.map(([cat,sb])=>{ const d=defOf(cat,sb); return {...fromPattern(d.pattern,cat,sb,d.kind),on:r.on!==false}; }):[r]; });
+  const OLDC=new Set(Object.keys(OLD_EXP).map(k=>k.split(SEP)[0]));
+  const isOld=n=>{ const c=getCat(n); return !!c&&c.kind==='expense'&&OLDC.has(n); };
+  const to=(c,sb)=>OLD_EXP[c+SEP+sb]||[OLD_EXP[c]?OLD_EXP[c][0]:c,sb];
+  const fix=r=>{ if(!isOld(r.category)) return; [r.category,r.sub]=to(r.category,r.sub||''); };
+  const moved=[]; for(const c of st.cats) if(isOld(c.name)) for(const sb of c.subs) moved.push(to(c.name,sb));
+  st.rules.forEach(fix); Object.values(st.overrides).forEach(fix); Object.values(st.splits).forEach(a=>a.forEach(fix));
+  // tira as categorias antigas, põe as novas no lugar da primeira despesa e junta-lhes as subcategorias que vieram das antigas
+  const old=new Set(st.cats.filter(c=>isOld(c.name)).map(c=>c.name));
+  st.cats=st.cats.filter(c=>!old.has(c.name));
+  const nw=DEFAULT_CATS.filter(c=>c.kind==='expense'&&!getCat(c.name)).map(c=>JSON.parse(JSON.stringify(c)));
+  let i=st.cats.findIndex(c=>c.kind==='expense'); if(i<0) i=st.cats.findIndex(c=>c.kind!=='expense'); if(i<0) i=st.cats.length;
+  st.cats.splice(i,0,...nw);
+  for(const d of DEFAULT_CATS) if(d.kind==='expense'){ const c=getCat(d.name); if(c&&c.kind==='expense') for(const sb of d.subs) ensureCat(d.name,sb); }
+  for(const [c,sb] of moved) ensureCat(c,sb);
+  const ord=DEFAULT_CATS.map(c=>c.name), rk=c=>c.kind!=='expense'?-1:ord.includes(c.name)?ord.indexOf(c.name):ord.length;
+  const ex=st.cats.filter(c=>c.kind==='expense').sort((a,b)=>rk(a)-rk(b)); let j=0; st.cats=st.cats.map(c=>c.kind==='expense'?ex[j++]:c);
+  for(const k of Object.keys(st.catAlias)){ const v=st.catAlias[k]; if(old.has(v)) st.catAlias[k]=to(v,'')[0]; }
+}
+// 0.5: «Lazer» passa a «Lazer e hobbies» (Subscrições -> Streaming e media, Jogos -> Videojogos) e ganha regras
+// para apostas, tabaco, música e desporto (Tabacaria e Drogas, de uma versão anterior, juntam-se em «Tabaco e substâncias» e Jogos passa a «Jogos de mesa e cartas»). Repetir é seguro (só junta o que falta).
+function migrateLeisure(st){
+  st.catsV=7; const N='Lazer e hobbies', MAP={'Subscrições':'Streaming e media','Jogos':'Videojogos'}, c=getCat('Lazer');
+  if(c&&c.kind==='expense'&&!getCat(N)){
+    const fix=r=>{ if(r.category!=='Lazer') return; r.category=N; r.sub=MAP[r.sub]||r.sub||''; };
+    st.rules.forEach(fix); Object.values(st.overrides).forEach(fix); Object.values(st.splits).forEach(a=>a.forEach(fix));
+    c.name=N; c.subs=c.subs.map(x=>MAP[x]||x);
+    for(const k of Object.keys(st.catAlias)) if(st.catAlias[k]==='Lazer') st.catAlias[k]=N;
+  }
+  if(getCat(N)&&getCat(N).kind==='expense'){
+    // nomes de subcategorias de versões anteriores desta mesma reorganização
+    const RN={'Tabacaria':'Tabaco e substâncias','Drogas':'Tabaco e substâncias','Jogos':'Jogos de mesa e cartas'};
+    const fixT=r=>{ if(r.category===N&&RN[r.sub]) r.sub=RN[r.sub]; };
+    st.rules.forEach(fixT); Object.values(st.overrides).forEach(fixT); Object.values(st.splits).forEach(a=>a.forEach(fixT));
+    const lc=getCat(N); lc.subs=[...new Set(lc.subs.map(x=>RN[x]||x))];
+    for(const sb of DEFAULT_CATS.find(x=>x.name===N).subs) ensureCat(N,sb);
+    const have=new Set(st.rules.map(r=>((r.conds||[])[0]||{}).v?.[0]));
+    const add=DEFAULT_RULES.filter(r=>r.category===N&&['Apostas','Tabaco e substâncias','Música','Desporto'].includes(r.sub)&&!have.has(r.pattern)).map(r=>fromPattern(r.pattern,r.category,r.sub,r.kind));
+    // antes da regra dos levantamentos, se ainda lá estiver, para ficarem junto das outras despesas
+    const j=st.rules.findIndex(r=>r.category===OUT&&r.sub==='Levantamentos'); st.rules.splice(j<0?st.rules.length:j,0,...add);
+  }
+}
+// 0.5: Transferências fica com Internas (Contas próprias) e De terceiros (Pessoas + a antiga categoria Terceiros).
+// O tipo de cada movimento (transferência própria, terceiros neutro, pelo sinal) não muda.
+function migrateTransfers(st){
+  st.catsV=8; const N='Transferências', I='Internas', D='De terceiros', RN={'Contas próprias':I,'Pessoas':D};
+  const tc=getCat('Terceiros'), merge=!!tc&&tc.sys;
+  const fix=r=>{ if(r.category===N&&RN[r.sub]) r.sub=RN[r.sub]; else if(merge&&r.category==='Terceiros'){ r.category=N; r.sub=D; } };
+  st.rules.forEach(fix); Object.values(st.overrides).forEach(fix); Object.values(st.splits).forEach(a=>a.forEach(fix));
+  if(merge){ st.cats=st.cats.filter(c=>c!==tc); for(const k of Object.keys(st.catAlias)) if(st.catAlias[k]==='Terceiros') st.catAlias[k]=N; }
+  let c=getCat(N); if(!c){ c={name:N,kind:'other',sys:true,subs:[]}; const j=st.cats.findIndex(x=>x.name===OUT); st.cats.splice(j<0?st.cats.length:j,0,c); }
+  c.subs=[...new Set([I,D,...c.subs.map(x=>RN[x]||x)])];
+  if(merge) for(const sb of tc.subs) ensureCat(N,sb);
+}
 function migrate(){
   const st=S.settings;
   st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{});
-  if(!st.cats||!st.cats.length) st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS));
+  if(!st.cats||!st.cats.length){ st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS)); st.catsV=8; }
+  if(!st.catsV) migrateIncomeCats(st);
+  if(st.catsV<3) migrateExpenseCats(st);
+  if(st.catsV<7) migrateLeisure(st);
+  if(st.catsV<8) migrateTransfers(st);
   for(const r of st.rules) if(r.sub===undefined){ const l=LEGACY[r.category]; if(l){ r.category=l[0]; r.sub=l[1]; } else r.sub=''; }
   for(const o of Object.values(st.overrides)) if(o.sub===undefined){ const l=LEGACY[o.category]; if(l){ o.category=l[0]; o.sub=l[1]; } else o.sub=''; }
   if(!st.rulesV){ st.rules=[...st.rules, ...DEFAULT_RULES.map(r=>{ const [c,s]=resolveDef(r.category,r.sub); return {pattern:r.pattern,category:c,sub:s,kind:r.kind}; })]; st.rulesV=2; }
@@ -192,7 +307,7 @@ async function api(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','quotes','rulesV','colors','formats','parsers','accNames','avKey','ui'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','quotes','rulesV','catsV','colors','formats','parsers','accNames','avKey','ui'];
 async function initDb(){
   try{
     const st=await api('state'); S.me=st.user||null; S.version=st.version||'';
