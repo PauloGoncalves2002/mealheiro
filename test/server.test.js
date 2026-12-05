@@ -139,6 +139,10 @@ test('inteligência artificial: configuração, teste e proposta de formato', as
     assert.strictEqual(f.status, 200); assert.strictEqual(f.body.format.name, 'Banco Teste');
     assert.strictEqual(seen.at(-1).url, '/v1/messages'); assert.strictEqual(seen.at(-1).headers['x-api-key'], 'segredo-2'); assert.ok(seen.at(-1).headers['anthropic-version']);
     const t = await c('POST', 'api/ai/test', {}); assert.strictEqual(t.status, 200); assert.strictEqual(t.body.model, 'claude-teste');
+    // organizar: o modelo devolve categorias e regras, o servidor filtra
+    const org = await c('POST', 'api/ai/organize', { request: 'x', groups: [{ t: 'ZOOPLUS', n: 2, dir: '-', cat: 'Outros' }], cats: [], rules: [] });
+    assert.strictEqual(org.status, 200); assert.ok(Array.isArray(org.body.rules) && Array.isArray(org.body.categories));
+    assert.strictEqual((await c('POST', 'api/ai/organize', { request: 'x', groups: [] })).status, 400);
     // desligada
     assert.strictEqual((await c('PUT', 'api/ai', { provider: 'off' })).status, 200);
     assert.strictEqual((await c('POST', 'api/ai/test', {})).status, 400);

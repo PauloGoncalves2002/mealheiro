@@ -257,12 +257,13 @@ async function handleApi(req, res, url) {
       apiKey: b.apiKey === undefined ? (c.apiKey || '') : String(b.apiKey || '').trim().slice(0, 400), auto: b.auto !== false, anonymize: b.anonymize !== false };
     await writeJson(aiFile(u.id), out); return send(res, 200, { ok: true, hasKey: !!out.apiKey });
   }
-  if ((p === 'ai/test' || p === 'ai/format') && m === 'POST') {
+  if ((p === 'ai/test' || p === 'ai/format' || p === 'ai/organize') && m === 'POST') {
     const b = await readBody(req, 1024 * 1024), cfg = AI.effective(await readJson(aiFile(u.id), {}));
     if (p === 'ai/test') {
       const t0 = Date.now(), txt = await AI.chat(cfg, 'Responde só com a palavra OK.', 'Teste de ligação.', 20);
       return send(res, 200, { ok: true, reply: String(txt).trim().slice(0, 80), ms: Date.now() - t0, provider: cfg.provider, model: cfg.model });
     }
+    if (p === 'ai/organize') return send(res, 200, await AI.organize(cfg, b));
     return send(res, 200, { format: await AI.suggestFormat(cfg, b) });
   }
   // administração de utilizadores

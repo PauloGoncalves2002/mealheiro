@@ -154,4 +154,81 @@ async function suggestFormat(cfg, body) {
   return sanitizeFormat(extractJson(text));
 }
 
-module.exports = { PROVIDERS, DEFAULTS, effective, envConfig, chat, extractJson, sanitizeFormat, suggestFormat, cleanUrl };
+// ---------- organizar: categorias, subcategorias e regras a partir do pedido do utilizador ----------
+// tipos e operadores das condições das regras (iguais aos de public/app.js)
+const FIELD_TYPE = { text: 't', desc: 't', cp: 't', account: 'a', amount: 'n', abs: 'n', day: 'n', dir: 'd', date: 'dt' };
+const FIELD_OPS = { t: ['contains', 'ncontains', 'is', 'nis', 'starts', 'ends', 'regex'], a: ['is', 'nis'], n: ['gt', 'lt', 'eq', 'between'], d: ['in', 'out'], dt: ['after', 'before', 'between'] };
+const RULE_KINDS = ['expense', 'income', 'transfer', 'pass', 'sign'];
+const CAT_KINDS = ['expense', 'income', 'other'];
+
+const ORGANIZE_SYSTEM = `És um assistente de finanças pessoais que organiza movimentos bancários (de bancos portugueses) em categorias, subcategorias e regras automáticas para uma app.
+Segues o pedido do utilizador, baseias-te nos movimentos reais que ele tem e respondes APENAS com um objeto JSON, sem texto antes nem depois.`;
+
+function organizePrompt(b) {
+  const cats = (b.cats || []).slice(0, 80).map(c => `- ${str(c.name, 60)} [${CAT_KINDS.includes(c.kind) ? c.kind : 'expense'}${c.sys ? ', do sistema' : ''}]${(c.subs || []).length ? ': ' + c.subs.slice(0, 40).map(x => str(x, 50)).join(' | ') : ''}`).join('\n');
+  const rules = (b.rules || []).slice(0, 120).map(r => '- ' + str(r, 200)).join('\n');
+  const groups = (b.groups || []).slice(0, 300).map(g => `${+g.n || 1}× ${g.dir === '+' ? 'entrada' : g.dir === '±' ? 'entrada/saída' : 'saída'}${g.avg != null ? ` ~${Math.round(+g.avg)}€` : ''} «${str(g.t, 90)}» → ${str(g.cat, 70)}`).join('\n');
+  return `PEDIDO DO UTILIZADOR (como quer organizar):
+${str(b.request, 2000) || '(sem indicações: propõe uma organização clara e útil)'}
+
+CATEGORIAS ATUAIS (nome [tipo]: subcategorias):
+${cats || '(nenhuma)'}
+
+REGRAS ATUAIS (a primeira que corresponde vence):
+${rules || '(nenhuma)'}
+
+MOVIMENTOS, agrupados por descrição (${+b.totalGroups || 0} grupos, ${+b.totalRows || 0} movimentos${b.onlyUncat ? '; só os que estão sem categoria' : ''}; vês os ${(b.groups || []).length} mais frequentes). Formato: quantidade× sentido ~valor médio «descrição» → categoria atual
+${groups || '(nenhum)'}
+
+Devolve um JSON assim:
+{
+ "notes": "2 a 4 frases a explicar a organização proposta",
+ "categories": [ { "name": "Nome", "kind": "expense" | "income" | "other", "subs": ["Sub 1", "Sub 2"] } ],
+ "rules": [ { "name": "nome curto", "match": "all" | "any", "conds": [ { "f": "text", "op": "contains", "v": ["PALAVRA1", "PALAVRA2"] } ], "category": "Nome", "sub": "Sub 1" ou "", "kind": "expense" | "income" | "transfer" | "pass" | "sign" } ]
+}
+Regras para a resposta:
+- Em "categories" põe só categorias NOVAS ou categorias existentes às quais acrescentas subcategorias (com o nome exatamente igual ao atual e só as subcategorias novas). Não mudes as categorias do sistema (Transferências, Terceiros, Outros), a não ser para lhes juntar subcategorias se o pedido o justificar.
+- Cada regra tem de usar uma categoria e subcategoria que existam (atuais ou em "categories").
+- Condições: "f" pode ser text (descrição + contraparte + nota), desc, cp, account, amount (com sinal, negativo = saída), abs (valor absoluto), dir, date, day (dia do mês).
+  Operadores: texto → contains, ncontains, is, nis, starts, ends, regex; account → is, nis; amount/abs/day → gt, lt, eq, between (2 valores); dir → in (entrada) ou out (saída), sem valores; date → after, before, between (AAAA-MM-DD).
+- Prefere {"f":"text","op":"contains","v":[...]} com várias palavras características TAL COMO APARECEM nas descrições (sem números que mudam de movimento para movimento, como datas, referências ou números de cartão). Um valor basta para corresponder. Usa regex só se for mesmo preciso.
+- "kind": expense para despesas, income para rendimentos, transfer só para transferências entre contas do próprio utilizador, pass para dinheiro de terceiros que entra e sai (neutro), sign quando o sentido decide (entrada = rendimento, saída = despesa).
+- Junta numa regra os comerciantes da mesma subcategoria. Ordena as regras da mais específica para a mais geral.
+- Concentra-te nos movimentos que o pedido pede e nos que estão em «Outros › Sem categoria». Não cries regras que repitam regras atuais, a não ser que o pedido peça para reorganizar.
+- Não inventes comerciantes que não aparecem nos movimentos.`;
+}
+
+function sanitizeOrganize(o) {
+  o = o && typeof o === 'object' ? o : {};
+  const cats = [], seen = new Map();
+  for (const c of (Array.isArray(o.categories) ? o.categories : []).slice(0, 60)) {
+    const name = str(c && c.name, 60).trim(); if (!name) continue;
+    const key = name.toLowerCase(), subs = [...new Set((Array.isArray(c.subs) ? c.subs : []).map(x => str(x, 60).trim()).filter(Boolean))].slice(0, 40);
+    if (seen.has(key)) { const x = seen.get(key); for (const s2 of subs) if (!x.subs.includes(s2)) x.subs.push(s2); continue; }
+    const x = { name, kind: CAT_KINDS.includes(c.kind) ? c.kind : 'expense', subs }; seen.set(key, x); cats.push(x);
+  }
+  const rules = [];
+  for (const r of (Array.isArray(o.rules) ? o.rules : []).slice(0, 150)) {
+    if (!r || typeof r !== 'object') continue;
+    const conds = [];
+    for (const c of (Array.isArray(r.conds) ? r.conds : []).slice(0, 8)) {
+      const f = FIELD_TYPE[c && c.f] ? c.f : 'text', ty = FIELD_TYPE[f], op = FIELD_OPS[ty].includes(c.op) ? c.op : FIELD_OPS[ty][0];
+      const v = (Array.isArray(c.v) ? c.v : c.v != null ? [c.v] : []).map(x => str(x, 200).trim()).filter(Boolean).slice(0, 40);
+      if (ty !== 'd' && !v.length) continue;
+      if (op === 'regex') { try { new RegExp(v[0], 'i'); } catch (e) { continue; } }
+      conds.push({ f, op, v: ty === 'd' ? [] : v });
+    }
+    const category = str(r.category, 60).trim();
+    if (!conds.length || !category) continue;
+    rules.push({ name: str(r.name, 80).trim(), match: r.match === 'any' ? 'any' : 'all', conds, category, sub: str(r.sub, 60).trim(), kind: RULE_KINDS.includes(r.kind) ? r.kind : 'expense' });
+  }
+  return { notes: str(o.notes, 1500).trim(), categories: cats, rules };
+}
+
+async function organize(cfg, body) {
+  if (!Array.isArray(body.groups) || !body.groups.length) throw Object.assign(new Error('Não há movimentos para analisar'), { status: 400 });
+  const text = await chat(cfg, ORGANIZE_SYSTEM, organizePrompt(body), 8000);
+  return sanitizeOrganize(extractJson(text));
+}
+
+module.exports = { PROVIDERS, DEFAULTS, effective, envConfig, chat, extractJson, sanitizeFormat, suggestFormat, cleanUrl, sanitizeOrganize, organize, organizePrompt };

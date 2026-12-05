@@ -642,12 +642,12 @@ function vDef(D){
   <div class="card"><div class="mut" style="margin-bottom:6px">Cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data…) e aplica-se quando <b>todas</b> ou <b>qualquer</b> delas se cumprem. O texto compara-se sem distinguir maiúsculas nem acentos. <b>A ordem conta:</b> vence a primeira regra da lista que corresponder. <b>As regras só correm quando importas movimentos novos</b> (classificam esses) <b>ou quando carregas num botão ↻</b>. Abrir a app ou editar uma regra não muda a categoria de nenhum movimento já existente.</div>
   <div class="row"><button class="b pri" id="radd">+ Nova regra</button><button class="b" id="rall">↻ Reaplicar todas as regras</button><button class="b" id="rdef">Repor regras predefinidas (no fim)</button></div><div class="mut" id="rmsg"></div></div>
   ${(()=>{ const cnt=ruleCounts(); return u.map((r,i)=>{ const ok=ruleValid(r); return `<div class="card" data-i="${i}" style="padding:10px;${r.on===false?'opacity:.55':''}"><div class="row" style="margin-bottom:6px;flex-wrap:nowrap;align-items:flex-start"><span class="pill">#${i+1}</span>
-   <div style="flex:1"><b>${esc(r.name||('Regra '+(i+1)))}</b><div style="font-size:13px;margin-top:2px">Se ${esc(ruleText(r))}</div><div style="font-size:13px">→ ${esc(label(r.category,r.sub))} · ${esc(RK[r.kind]||r.kind)}</div>
+   <div style="flex:1"><b>${esc(r.name||('Regra '+(i+1)))}</b>${r.ai?' <span class="pill">✨ IA</span>':''}<div style="font-size:13px;margin-top:2px">Se ${esc(ruleText(r))}</div><div style="font-size:13px">→ ${esc(label(r.category,r.sub))} · ${esc(RK[r.kind]||r.kind)}</div>
    <div class="mut" style="font-size:12px">${r.on===false?'Desativada':ok?(cnt[i]||0)+' movimentos correspondem (seria a regra vencedora)':'<span class="neg">Condição incompleta ou expressão inválida: a regra não se aplica</span>'}</div></div>
    <label style="display:inline-flex;gap:4px;align-items:center;font-size:12px"><input type="checkbox" class="ron" ${r.on===false?'':'checked'}>Ativa</label></div>
    <div class="row" style="margin:0"><button class="b redit">Editar</button><button class="b rup" ${i?'':'disabled'} title="Subir">↑</button><button class="b rdn" ${i<u.length-1?'':'disabled'} title="Descer">↓</button><button class="b rap" title="Aplicar só esta regra aos movimentos">↻ Esta</button><button class="b rfrom" title="Aplicar esta regra e as seguintes">↻ A partir daqui</button><button class="b rdup" title="Duplicar">Duplicar</button><button class="b rdel" title="Apagar">✕</button></div></div>`; }).join('')||'<div class="mut">Sem regras.</div>'; })()}`;
-  if(sec==='rules') return subnav+rulesH;
-  return subnav+catsH+`
+  if(sec==='rules') return subnav+aiOrgCard()+rulesH;
+  return subnav+aiOrgCard()+catsH+`
   <h2 style="margin:18px 0 6px">Exportar / importar categorias</h2>
   <div class="card"><div class="row"><button class="b" id="cexp">Exportar ficheiro</button><button class="b" id="cshow">Mostrar JSON</button><label class="b" style="cursor:pointer">Escolher ficheiro<input type="file" id="cfile" accept=".json,application/json" style="display:none"></label></div>
    <textarea id="cjson" rows="5" style="width:100%;font:12px monospace;background:var(--surface);color:var(--t1);border:1px solid var(--line);border-radius:8px" placeholder="Cola aqui o JSON das categorias"></textarea>
@@ -846,6 +846,88 @@ function renderRule(){
     S.redit=null; renderRule(); await saveSettings(); let n=null; if(apply){ n=applyRules('one',idx); await saveSettings(); } render(); toast(apply?'Regra guardada e aplicada: '+n+' movimentos alterados':'Regra guardada. Só muda movimentos quando a aplicares (↻) ou em importações novas.'); };
   q('#rsave','click',()=>save(false)); q('#rsave2','click',()=>save(true));
 }
+// ---------- IA: organizar categorias e regras a partir de um pedido ----------
+const AIORG_EX=['Separa supermercado de restaurantes e take-away. Quero uma categoria Casa com renda, luz, água e internet.','Cria uma categoria para o meu cão (ração, veterinário, banhos) e outra para o ginásio e desporto.','Organiza tudo o que está sem categoria, com poucas categorias e subcategorias claras.'];
+function aiOrgCard(){
+  if(!aiOn()) return `<div class="card"><h2>✨ Organizar com IA</h2><div class="mut">Descreve como queres organizar os gastos e a IA propõe categorias, subcategorias e regras a partir dos teus movimentos. Para usar, liga a IA em <button class="b pp dsec" data-s="ai">Inteligência artificial</button>.</div></div>`;
+  const o=S.aiorgF||(S.aiorgF={req:'',onlyUncat:false});
+  const nUn=derive().bank.filter(t=>t.category===OUT&&t.sub===NOCAT).length;
+  return `<div class="card"><h2>✨ Organizar com IA</h2><div class="mut" style="margin-bottom:8px">Descreve como queres organizar o teu dinheiro. A IA olha para os teus movimentos (agrupados por descrição) e propõe categorias, subcategorias e regras. Vês tudo antes de aceitar e escolhes o que fica.</div>
+   <textarea id="aoreq" rows="3" style="width:100%;font:inherit;background:var(--surface);color:var(--t1);border:1px solid var(--line);border-radius:8px;padding:8px" placeholder="ex.: ${esc(AIORG_EX[0])}">${esc(o.req)}</textarea>
+   <div class="row" style="margin:6px 0">${AIORG_EX.map((x,i)=>`<button class="b pp aoex" data-i="${i}" title="${esc(x)}">${esc(x.split(/[.,]/)[0])}</button>`).join('')}</div>
+   <div class="row"><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="aouncat" ${o.onlyUncat?'checked':''}>Só os movimentos sem categoria (${nUn})</label>
+    <button class="b pri" id="aogo" ${S.aiorgBusy?'disabled':''}>${S.aiorgBusy?'A pensar…':'Propor organização'}</button></div>
+   <div class="mut" style="font-size:12px">Vão para a IA as descrições dos movimentos (os grupos mais frequentes), as tuas categorias e regras. ${S.ai&&S.ai.anonymize!==false?'Com «Anonimizar» ligado não vão os valores e os números longos (cartões, contas) são escondidos.':'Vão também os valores médios.'} Num modelo local, nada sai da tua rede.</div>
+   <div class="mut" id="aomsg"></div></div>`;
+}
+const descKey=t=>norm(txText(t)).replace(/\d+/g,' ').replace(/[^\p{L} ]+/gu,' ').replace(/\s+/g,' ').trim().slice(0,48)||'(sem texto)';
+// movimentos agrupados por descrição (sem números), os grupos mais frequentes primeiro
+function aiDigest(onlyUncat,anon,max=200){
+  const g={}, rows=derive().bank.filter(t=>!onlyUncat||(t.category===OUT&&t.sub===NOCAT));
+  for(const t of rows){ const k=descKey(t), x=g[k]||(g[k]={t:txText(t),n:0,inn:0,out:0,sum:0,cats:{}}); x.n++; x.sum+=t.amount; if(t.amount>0) x.inn++; else x.out++; const l=label(t.category,t.sub); x.cats[l]=(x.cats[l]||0)+1; }
+  const mask=v=>anon?v.replace(/\d{6,}|(?:\d{4}[ -]){2,}\d{1,4}/g,m=>'#'.repeat(m.length)):v;
+  const all=Object.values(g).sort((a,b)=>b.n-a.n||Math.abs(b.sum)-Math.abs(a.sum));
+  return {totalGroups:all.length,totalRows:rows.length,groups:all.slice(0,max).map(x=>({t:mask(x.t).slice(0,90),n:x.n,dir:x.inn&&x.out?'±':x.inn?'+':'-',...(anon?{}:{avg:Math.round(x.sum/x.n)}),cat:Object.entries(x.cats).sort((a,b)=>b[1]-a[1])[0][0]}))};
+}
+async function aiOrganize(){
+  const f=S.aiorgF, anon=S.ai.anonymize!==false, dg=aiDigest(f.onlyUncat,anon);
+  if(!dg.groups.length) throw new Error(f.onlyUncat?'Não há movimentos sem categoria':'Ainda não há movimentos: importa primeiro um extrato');
+  const body={request:f.req,onlyUncat:f.onlyUncat,...dg,cats:S.settings.cats.map(c=>({name:c.name,kind:c.kind,sys:!!c.sys,subs:c.subs})),
+    rules:S.settings.rules.filter(r=>r.on!==false).map(r=>`${r.name?r.name+': ':''}se ${ruleText(r)} → ${label(r.category,r.sub)} (${r.kind})`)};
+  const p=await api('ai/organize',{method:'POST',body});
+  // nomes iguais aos existentes (sem contar maiúsculas e acentos) passam a ser os existentes
+  const canonC=n=>{ const c=S.settings.cats.find(x=>norm(x.name)===norm(n))||p.categories.find(x=>norm(x.name)===norm(n)); return c?c.name:n; };
+  const canonS=(c,s)=>{ if(!s) return ''; const subs=[...((getCat(c)||{}).subs||[]),...((p.categories.find(x=>x.name===c)||{}).subs||[])]; return subs.find(x=>norm(x)===norm(s))||s; };
+  for(const c of p.categories){ const ex=getCat(canonC(c.name)); c.name=canonC(c.name); c.exists=!!ex; if(ex){ c.subs=c.subs.filter(s=>!ex.subs.some(x=>norm(x)===norm(s))); c.kind=ex.kind; } }
+  p.categories=p.categories.filter(c=>!c.exists||c.subs.length);
+  const bank=derive().bank;
+  for(const r of p.rules){ r.category=canonC(r.category); r.sub=canonS(r.category,r.sub); r.on=true;
+    const c=compile(r); r.ok=!!c; r.hits=c?bank.filter(t=>c.test(t)):[]; r.uncat=r.hits.filter(t=>t.category===OUT&&t.sub===NOCAT).length;
+    r.ex=[...new Set(r.hits.map(t=>t.desc))].slice(0,3); r.missing=!getCat(r.category)&&!p.categories.some(x=>x.name===r.category); }
+  S.aiorg={prop:p,selC:new Set(p.categories.map((_,i)=>i)),selR:new Set(p.rules.map((r,i)=>r.ok&&r.hits.length?i:-1).filter(i=>i>=0)),place:'top',apply:S.aiorgF.onlyUncat?'uncat':'auto'};
+  renderAiOrg();
+}
+function renderAiOrg(){
+  document.querySelectorAll('.modal').forEach(m=>m.remove()); const o=S.aiorg; if(!o) return; const p=o.prop;
+  const m=document.createElement('div'); m.className='modal';
+  const cnt=o.selR.size, tot=new Set(p.rules.filter((r,i)=>o.selR.has(i)).flatMap(r=>r.hits.map(t=>t.id))).size;
+  m.innerHTML=`<div class="card" style="max-width:760px"><h2>✨ Proposta da IA</h2>${p.notes?`<div class="warn" style="margin-bottom:10px">${esc(p.notes)}</div>`:''}
+   <h2 style="margin:10px 0 6px;font-size:15px">Categorias e subcategorias novas</h2>
+   ${p.categories.map((c,i)=>`<label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input type="checkbox" class="aoc" data-i="${i}" ${o.selC.has(i)?'checked':''}><span><b>${esc(c.name)}</b> <span class="pill">${c.exists?'já existe':c.kind==='income'?'rendimento':c.kind==='other'?'sistema':'despesa'}</span>${c.subs.length?`<br><span class="mut" style="font-size:13px">${c.exists?'+ ':''}${c.subs.map(esc).join(' · ')}</span>`:''}</span></label>`).join('')||'<div class="mut">Nenhuma: as regras usam as categorias que já tens.</div>'}
+   <h2 style="margin:14px 0 6px;font-size:15px">Regras (${p.rules.length})</h2>
+   ${p.rules.map((r,i)=>`<label style="display:flex;gap:8px;align-items:flex-start;margin:6px 0;${r.ok&&r.hits.length?'':'opacity:.6'}"><input type="checkbox" class="aor" data-i="${i}" ${o.selR.has(i)?'checked':''} ${r.ok?'':'disabled'}><span style="flex:1"><b>${esc(r.name||'Regra')}</b> → ${esc(label(r.category,r.sub))} <span class="pill">${esc(RK[r.kind]||r.kind)}</span>
+     <br><span style="font-size:13px">Se ${esc(ruleText(r))}</span>
+     <br><span class="mut" style="font-size:12px">${!r.ok?'<span class="neg">Condição inválida</span>':r.hits.length?`${r.hits.length} movimentos${r.uncat?` (${r.uncat} sem categoria)`:''} · ex.: ${r.ex.map(esc).join(' · ')}`:'Não corresponde a nenhum movimento atual'}${r.missing&&!o.selC.size?' · a categoria é criada':''}</span></span></label>`).join('')||'<div class="mut">Nenhuma regra proposta.</div>'}
+   <div class="row" style="margin-top:12px"><span>Pôr as regras</span><select id="aoplace"><option value="top" ${o.place==='top'?'selected':''}>no início da lista (ganham às atuais)</option><option value="end" ${o.place==='end'?'selected':''}>no fim da lista</option><option value="replace" ${o.place==='replace'?'selected':''}>no lugar de todas as atuais</option></select></div>
+   <div class="row"><span>Aplicar já</span><select id="aoapply"><option value="uncat" ${o.apply==='uncat'?'selected':''}>só aos movimentos sem categoria</option><option value="auto" ${o.apply==='auto'?'selected':''}>a todos, menos os que classifiquei à mão</option><option value="none" ${o.apply==='none'?'selected':''}>não aplicar (só em importações novas ou com ↻)</option></select></div>
+   <div class="row"><button class="b pri" id="aook" ${cnt||o.selC.size?'':'disabled'}>Aceitar ${cnt} regras${o.selC.size?' e '+o.selC.size+' categorias':''}</button><button class="b" id="aoredo">Pedir outra proposta</button><button class="b" id="aocancel">Cancelar</button><span class="mut" style="font-size:12px">As regras escolhidas abrangem ${tot} movimentos.</span></div></div>`;
+  document.body.appendChild(m);
+  const q=(sel,ev,fn)=>m.querySelectorAll(sel).forEach(e=>e.addEventListener(ev,fn));
+  q('.aoc','change',e=>{ const i=+e.target.dataset.i; e.target.checked?o.selC.add(i):o.selC.delete(i); renderAiOrg(); });
+  q('.aor','change',e=>{ const i=+e.target.dataset.i; e.target.checked?o.selR.add(i):o.selR.delete(i); renderAiOrg(); });
+  q('#aoplace','change',e=>{ o.place=e.target.value; }); q('#aoapply','change',e=>{ o.apply=e.target.value; });
+  q('#aocancel','click',()=>{ S.aiorg=null; renderAiOrg(); });
+  q('#aoredo','click',()=>{ S.aiorg=null; renderAiOrg(); runAiOrg(); });
+  q('#aook','click',async()=>{ const n=await aiOrgAccept(); S.aiorg=null; renderAiOrg(); render(); toast(`Organização aplicada: ${cnt} regras${o.selC.size?', '+o.selC.size+' categorias':''}${o.apply==='none'?'':', '+n+' movimentos reclassificados'}.`); });
+}
+async function aiOrgAccept(){
+  const o=S.aiorg, p=o.prop, st=S.settings;
+  p.categories.forEach((c,i)=>{ if(!o.selC.has(i)) return; let x=getCat(c.name); if(!x){ x={name:c.name,kind:c.kind,subs:[]}; st.cats.push(x); } for(const s2 of c.subs) if(!x.subs.includes(s2)) x.subs.push(s2); });
+  const rules=p.rules.filter((r,i)=>o.selR.has(i)&&r.ok).map(r=>({name:r.name,on:true,match:r.match,conds:r.conds,category:r.category,sub:r.sub,kind:r.kind,ai:true}));
+  if(o.place==='replace') st.rules=rules; else if(o.place==='top') st.rules=[...rules,...st.rules]; else st.rules.push(...rules);
+  rebuildRules(); let n=0;
+  if(o.apply!=='none') for(const t of mergedRows()){ if(t.src==='degiro') continue;
+    const cur=st.overrides[t.id], un=!cur||(cur.category===OUT&&cur.sub===NOCAT);
+    if(o.apply==='uncat'&&!un) continue; if(o.apply==='auto'&&!un&&!cur.auto) continue;
+    const r=RULES.find(x=>x.test(t)); if(!r) continue; const res=ruleRes(r,t);
+    if(cur&&cur.category===res.category&&cur.sub===res.sub&&cur.kind===res.kind) continue;
+    st.overrides[t.id]={...res,auto:true}; n++; }
+  await saveSettings(); return n;
+}
+async function runAiOrg(){ const msg=()=>$('#aomsg');
+  S.aiorgBusy=true; render(); if(msg()) msg().textContent='A IA está a analisar os movimentos… (um modelo local pode demorar alguns minutos)';
+  try{ await aiOrganize(); S.aiorgBusy=false; render(); }
+  catch(e){ S.aiorgBusy=false; render(); if(msg()) msg().innerHTML='<span class="neg">Erro: '+esc(e.message)+'</span>'; else toast('Erro: '+e.message); } }
 // ---------- aplicar regras agora ----------
 function applyRules(mode,i){
   rebuildRules(); const st=S.settings, rows=mergedRows().filter(r=>r.src!=='degiro'); let n=0;
@@ -953,6 +1035,10 @@ function bind(D){
   const rmsg=t=>{ const el=$('#rmsg'); if(el) el.textContent=t; toast(t); };
   const needOk=(e,txt)=>{ if(e.currentTarget.dataset.sure!=='1'){ e.currentTarget.dataset.sure='1'; e.currentTarget.textContent=txt; return false; } return true; };
   on('#radd','click',()=>openRule(-1,'top'));
+  on('#aoreq','input',e=>{ S.aiorgF.req=e.target.value; });
+  on('#aouncat','change',e=>{ S.aiorgF.onlyUncat=e.target.checked; });
+  on('.aoex','click',e=>{ S.aiorgF.req=AIORG_EX[+e.currentTarget.dataset.i]; $('#aoreq').value=S.aiorgF.req; });
+  on('#aogo','click',()=>runAiOrg());
   const rI=e=>+e.currentTarget.closest('[data-i]').dataset.i;
   on('.redit','click',e=>openRule(rI(e)));
   on('.ron','change',async e=>{ S.settings.rules[rI(e)].on=e.target.checked; await saveSettings(); render(); });

@@ -66,3 +66,23 @@ test('IA: JSON tirado da resposta do modelo e campos filtrados', () => {
   const f = AI.sanitizeFormat({ date: 'Data', amount: 'Valor', debit: 'D', skip: '3', dateFmt: 'XYZ', decimal: '.', hack: 1 });
   assert.deepStrictEqual([f.skip, f.dateFmt, f.decimal, f.debit, f.hack, f.hasHeader], [3, 'DMY', '.', '', undefined, true]);
 });
+
+test('IA: proposta de organização filtrada (categorias, regras e condições válidas)', () => {
+  const AI = require('../server/ai.js');
+  const o = AI.sanitizeOrganize({
+    notes: 'ok',
+    categories: [{ name: 'Animais', kind: 'expense', subs: ['Ração', 'Ração', 'Banhos'] }, { name: 'animais', subs: ['Vet'] }, { name: '' }, { name: 'X', kind: 'nada' }],
+    rules: [
+      { name: 'Ração', conds: [{ f: 'text', op: 'contains', v: ['ZOOPLUS', 'TIENDANIMAL'] }], category: 'Animais', sub: 'Ração', kind: 'expense' },
+      { name: 'regex má', conds: [{ f: 'text', op: 'regex', v: ['(('] }], category: 'Animais' },
+      { name: 'sentido', conds: [{ f: 'dir', op: 'in', v: ['x'] }, { f: 'amount', op: 'gt', v: 1000 }], category: 'Rendimento', kind: 'banana' },
+      { name: 'sem categoria', conds: [{ f: 'text', op: 'contains', v: ['A'] }] },
+    ],
+  });
+  assert.deepStrictEqual(o.categories.map(c => [c.name, c.kind, c.subs]), [['Animais', 'expense', ['Ração', 'Banhos', 'Vet']], ['X', 'expense', []]]);
+  assert.strictEqual(o.rules.length, 2);
+  assert.deepStrictEqual(o.rules[1].conds, [{ f: 'dir', op: 'in', v: [] }, { f: 'amount', op: 'gt', v: ['1000'] }]);
+  assert.strictEqual(o.rules[1].kind, 'expense');
+  const p = AI.organizePrompt({ request: 'quero separar o cão', groups: [{ t: 'ZOOPLUS', n: 3, dir: '-', avg: -20, cat: 'Outros › Sem categoria' }], cats: [{ name: 'Outros', kind: 'other', sys: true, subs: ['Sem categoria'] }], rules: ['se x → y'], totalGroups: 1, totalRows: 3 });
+  assert.ok(p.includes('quero separar o cão') && p.includes('3× saída ~-20€ «ZOOPLUS»') && p.includes('Outros [other, do sistema]'));
+});

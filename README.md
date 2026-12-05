@@ -11,7 +11,7 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 - **Regras automáticas:** cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data, dia do mês) e aplica-se quando todas ou qualquer uma se cumprem. As regras correm ao importar ou quando carregas num botão, por isso nunca mudam movimentos já classificados sem pedires.
 - **Categorias configuráveis:** as categorias e as regras de partida são genéricas. Podes mudá-las, apagá-las e exportá-las ou importá-las em JSON.
 - **Importação de qualquer banco:** há formatos incluídos e podes criar o teu para qualquer CSV ou Excel, com pré-visualização.
-- **IA opcional, local ou na nuvem:** ao importar um extrato de um banco desconhecido, a IA descobre as colunas e cria o formato sozinha. Se o banco mudar o ficheiro, adapta o formato.
+- **IA opcional, local ou na nuvem:** ao importar um extrato de um banco desconhecido, a IA descobre as colunas e cria o formato sozinha. Se o banco mudar o ficheiro, adapta o formato. Também organiza: descreves como queres as tuas categorias e a IA propõe categorias, subcategorias e regras a partir dos teus movimentos.
 - **Investimentos:** posições, custo médio, mais-valias realizadas (FIFO), comissões e cotações opcionais via Alpha Vantage.
 - **Vários utilizadores:** cada um com os seus dados. O primeiro é o administrador.
 - **Cópias de segurança:** descarrega e restaura tudo num ficheiro JSON.
@@ -49,6 +49,17 @@ Serve qualquer serviço compatível com a API da OpenAI e a API da Anthropic:
 | OpenAI, OpenRouter, Groq, Mistral… | Compatível com OpenAI | o endereço `/v1` do serviço |
 | Google Gemini | Compatível com OpenAI | `https://generativelanguage.googleapis.com/v1beta/openai` |
 | Anthropic (Claude) | Anthropic | `https://api.anthropic.com` |
+
+### Organizar com IA
+
+Em **Definições › Regras** (ou **Categorias**), no cartão **✨ Organizar com IA**, escreve como queres organizar o dinheiro, por exemplo «separa supermercado de restaurantes e cria uma categoria para o cão». A IA vê os teus movimentos agrupados por descrição (os 200 grupos mais frequentes, ou só os que estão sem categoria), as categorias e as regras que já tens, e propõe:
+
+- categorias novas e subcategorias novas em categorias que já existem;
+- regras com condições, como as que fazes à mão.
+
+Antes de aceitar vês cada regra com quantos movimentos apanha e exemplos, e escolhes o que fica. Depois escolhes onde pôr as regras (no início da lista, no fim, ou no lugar das atuais) e se as aplicas já: aos movimentos sem categoria, ou a todos menos os que classificaste à mão. As regras da IA ficam marcadas com ✨ IA e editam-se como as outras.
+
+Aqui as descrições dos movimentos têm de ir para a IA. Com **Anonimizar** ligado, não vão os valores e os números longos (cartões, contas) são escondidos. Para não enviar nada para fora, usa um modelo local. Com 200 grupos o pedido é grande: num modelo local, aumenta a janela de contexto (no Ollama, por exemplo, `OLLAMA_CONTEXT_LENGTH=16384`).
 
 O Mealheiro corre num contentor, por isso `localhost` é o próprio contentor: usa o IP do servidor ou `host.docker.internal` (no Linux, junta `extra_hosts: ["host.docker.internal:host-gateway"]` ao serviço no docker-compose).
 
