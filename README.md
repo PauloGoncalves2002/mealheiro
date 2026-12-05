@@ -172,6 +172,51 @@ git push --follow-tags     # a etiqueta vX.Y.Z publica a imagem Docker com essa 
 
 Nunca ponhas extratos reais no repositório. Usa dados inventados nos testes.
 
+## Roadmap
+
+Ideias para próximas versões, sem ordem fixa.
+
+### Segurança e dados
+
+- [ ] Adicionar criptografia
+- [ ] Melhor gestão de multiutilizador
+- [ ] Backups automáticos cifrados
+
+### Importação e movimentos
+
+- [ ] Importação automática (pasta no Unraid ou emails do banco)
+- [ ] Deteção de duplicados ao importar
+- [ ] Afixar recibos a movimentos para subcategorizar melhor cada item
+- [ ] Melhorar fluxos de terceiros e movimentos internos
+- [ ] Detetar automaticamente abates de compras (ex.: pagar o restaurante por alguém e descontar a transferência de reembolso)
+
+### Categorização
+
+- [ ] Sugerir regras automáticas ao categorizar algo à mão
+- [ ] Sistema de tags (tipo: pagamento recorrente, serviço, compra de bem; prioridade: necessário, importante, desnecessário)
+
+### Orçamento e análise
+
+- [ ] Orçamentos por categoria com alertas (ex.: 80%)
+- [ ] Deteção de subscrições e aviso de subidas de preço
+- [ ] Previsão do saldo no fim do mês
+- [ ] Património líquido ao longo do tempo
+- [ ] Objetivos de poupança com progresso
+- [ ] Gráfico melhor e mais editável
+- [ ] Relatório mensal por email ou Discord
+- [ ] IRS: despesas dedutíveis e mais-valias
+
+### Investimentos
+
+- [ ] Mais funções de investimentos (calculadora FIRE, etc.)
+- [ ] Melhores fontes de API de investimentos
+- [ ] Suporte para criptomoedas
+- [ ] Calendário de dividendos e rendimento passivo
+
+### App
+
+- [ ] App instalável (PWA)
+
 ## Licença
 
 [MIT](LICENSE).
