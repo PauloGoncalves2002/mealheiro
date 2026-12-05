@@ -7,6 +7,9 @@
    `ghcr.io/paulogoncalves2002/mealheiro:latest` (~3 min).
 3. O **Watchtower**, a correr no Unraid, verifica a cada 5 minutos, descarrega a
    imagem nova e reinicia o Mealheiro. Os dados ficam em `/data`, por isso não se perdem.
+4. Para confirmar que atualizou, olha para o canto inferior direito da app: aparece
+   `Mealheiro vX.Y.Z · abc1234`. O código depois da versão é o commit de onde a imagem foi
+   feita (o mesmo que aparece no GitHub) e muda em cada imagem publicada.
 
 A imagem já traz a etiqueta `com.centurylinklabs.watchtower.enable=true`, por isso um
 Watchtower com `WATCHTOWER_LABEL_ENABLE=true` apanha-a sem configurar mais nada.

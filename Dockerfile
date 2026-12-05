@@ -13,7 +13,10 @@ LABEL com.centurylinklabs.watchtower.enable="true" \
       org.opencontainers.image.title="Mealheiro" \
       org.opencontainers.image.description="Finanças pessoais self-hosted" \
       org.opencontainers.image.licenses="MIT"
-ENV NODE_ENV=production \
+# commit do build (o GitHub Actions passa-o): aparece ao lado da versão, no canto da app
+ARG BUILD_SHA=""
+ENV BUILD_SHA=$BUILD_SHA \
+    NODE_ENV=production \
     PORT=8080 \
     DATA_DIR=/data
 WORKDIR /app
