@@ -136,6 +136,8 @@ function resolveDef(c,s){ const st=S.settings, sk=c+SEP+s; if(st.subAlias[sk]!==
   if(st.catDel.includes(c)) return [OUT,NOCAT]; if(st.catAlias[c]) c=st.catAlias[c]; return [c,s]; }
 function getCat(n){ return S.settings.cats.find(c=>c.name===n); }
 function ensureCat(c,s){ if(!c) return; let x=getCat(c); if(!x){ x={name:c,kind:'expense',subs:[]}; S.settings.cats.push(x); } if(s&&!x.subs.includes(s)) x.subs.push(s); }
+// versão das categorias por defeito: sobe quando DEFAULT_CATS muda e há uma migração nova
+const CATS_V=8;
 // 0.5: a categoria única «Rendimento» passa a Salário, Trabalho extra, Investimentos, Estado e Outros rendimentos.
 // Só mexe se «Rendimento» ainda existir como categoria de rendimento; quem já a mudou fica como está.
 function migrateIncomeCats(st){
@@ -212,7 +214,7 @@ function migrateTransfers(st){
 function migrate(){
   const st=S.settings;
   st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{});
-  if(!st.cats||!st.cats.length){ st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS)); st.catsV=8; }
+  if(!st.cats||!st.cats.length){ st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS)); st.catsV=CATS_V; }
   if(!st.catsV) migrateIncomeCats(st);
   if(st.catsV<3) migrateExpenseCats(st);
   if(st.catsV<7) migrateLeisure(st);
@@ -786,17 +788,43 @@ function emptyState(){
   return `<div class="card"><h2>Ainda sem dados</h2><p class="mut">Importa os extratos do teu banco no separador Importar. Há formatos incluídos (DEGIRO, Crédito Agrícola, Moey, Caixa Geral de Depósitos) e podes criar o teu para qualquer CSV ou Excel em Importar › Formatos de importação.</p>
   <button class="b pri" id="goimp">Ir para Importar</button></div>`;
 }
+// movimentos com os filtros do ecrã Movimentos (conta, tipo, categoria, mês, pesquisa)
+function movFiltered(D){
+  const f=S.f, hit=t=>partsOf(t).some(p=>p.category===f.cat);
+  return D.bank.filter(t=>(!f.acc||t.account===f.acc)&&(!f.kind||t.kind===f.kind)&&(!f.cat||hit(t))&&(!f.m||t.date.startsWith(f.m))&&(!f.q||([t.desc,t.counterparty,t.memo,t.category,t.sub].filter(Boolean).join(' ')).toLowerCase().includes(f.q.toLowerCase())));
+}
+// tabela limpa para exportar: uma linha por movimento (ou por parte, se estiver dividido), da mais antiga para a mais recente
+const EXP_HEAD=['Data','Conta','Descrição','Notas','Categoria','Subcategoria','Tipo','Valor (€)'];
+function exportRows(D){
+  const out=[];
+  for(const t of movFiltered(D).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0)){
+    const ps=partsOf(t), notas=[t.counterparty,t.memo].filter(x=>x&&x!==t.desc).join(' · ');
+    ps.forEach((p,i)=>out.push([t.date,t.account||'',(t.desc||'').replace(/\s+/g,' ').trim(),(ps.length>1?`Parte ${i+1} de ${ps.length}`+(notas?' · ':''):'')+notas,
+      p.category||'',p.sub||'',KINDS[t.kind]||t.kind||'',Math.round(p.amount*100)/100]));
+  }
+  return out;
+}
+const csvCell=v=>{ if(typeof v==='number') return String(v).replace('.',','); v=String(v==null?'':v); return /[;"\n\r]/.test(v)||/^\s|\s$/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; };
+const expName=ext=>{ const f=S.f; return 'movimentos-'+(f.m||new Date().toISOString().slice(0,10))+(f.acc?'-'+f.acc.replace(/[^\w-]+/g,'_'):'')+'.'+ext; };
+async function exportMov(D,kind){
+  const rows=exportRows(D); if(!rows.length) return toast('Não há movimentos para exportar com estes filtros');
+  if(kind==='csv') return download(expName('csv'),'\ufeff'+[EXP_HEAD,...rows].map(r=>r.map(csvCell).join(';')).join('\r\n'),'text/csv;charset=utf-8');
+  await loadXlsx();
+  const ws=XLSX.utils.aoa_to_sheet([EXP_HEAD,...rows.map(r=>{ const [y,m,d]=r[0].split('-').map(Number); return [new Date(Date.UTC(y,m-1,d)),...r.slice(1)]; })],{cellDates:true});
+  const n=rows.length+1; for(let i=2;i<=n;i++){ if(ws['A'+i]) ws['A'+i].z='yyyy-mm-dd'; if(ws['H'+i]) ws['H'+i].z='#,##0.00'; }
+  ws['!cols']=[{wch:11},{wch:18},{wch:48},{wch:28},{wch:20},{wch:24},{wch:18},{wch:12}]; ws['!autofilter']={ref:'A1:H'+n};
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Movimentos');
+  download(expName('xlsx'),XLSX.write(wb,{bookType:'xlsx',type:'array'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
 function vMov(D){
   if(S.sec.mov!=='lista') return subnav('mov')+vOrg(S.sec.mov);
-  const f=S.f, cn=catGroups().map(c=>c.name);
-  const hit=t=>partsOf(t).some(p=>p.category===f.cat);
-  let rows=D.bank.filter(t=>(!f.acc||t.account===f.acc)&&(!f.kind||t.kind===f.kind)&&(!f.cat||hit(t))&&(!f.m||t.date.startsWith(f.m))&&(!f.q||([t.desc,t.counterparty,t.memo,t.category,t.sub].filter(Boolean).join(' ')).toLowerCase().includes(f.q.toLowerCase())));
+  const f=S.f, cn=catGroups().map(c=>c.name), rows=movFiltered(D);
   const shown=rows.slice(0,S.limit);
   return subnav('mov')+`<div class="row"><select id="fa"><option value="">Todas as contas</option>${Object.keys(D.accs).map(a=>`<option ${f.acc===a?'selected':''}>${esc(a)}</option>`).join('')}</select>
    <select id="fk"><option value="">Todos os tipos</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${f.kind===k?'selected':''}>${v}</option>`).join('')}</select>
    <select id="fc"><option value="">Todas as categorias</option>${cn.map(c=>`<option ${f.cat===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
    <input type="month" id="fm" value="${f.m}"><input type="search" id="fq" placeholder="Pesquisar…" value="${esc(f.q)}">
-   <button class="b" id="exp">Exportar CSV</button></div>
+   <button class="b" id="exp" title="Exporta os movimentos filtrados">Exportar CSV</button><button class="b" id="expx" title="Exporta os movimentos filtrados">Exportar Excel</button></div>
   <div class="mut" style="margin-bottom:6px">${rows.length} movimentos · entradas ${eur(sum(rows.filter(t=>t.amount>0),t=>t.amount))} · saídas ${eur(sum(rows.filter(t=>t.amount<0),t=>t.amount))}</div>
   <div class="card" id="bulk"><div class="row" style="margin:0"><b id="bcount">${S.sel.size} selecionados</b>${catSelect('','bc',true)}<select class="bk"><option value="">Manter tipo</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="b pri" id="bapply">Aplicar aos selecionados</button><button class="b" id="bclear">Limpar seleção</button></div><div class="mut" style="margin-top:4px">Marca as linhas (ou o quadrado do cabeçalho para todas as ${rows.length} filtradas), escolhe a categoria e/ou o tipo e aplica.</div></div>
   <div class="card tw"><table><thead><tr><th><input type="checkbox" id="selall"></th><th>Data</th><th>Conta</th><th>Descrição</th><th class="n">Valor</th><th>Categoria</th><th>Tipo</th><th></th></tr></thead><tbody>
@@ -864,11 +892,13 @@ function vOrg(sec){
   const u=S.settings.rules||[], cs=S.settings.cats;
   const ix=c=>cs.indexOf(c), grp=(k,t)=>`<h2 style="margin:14px 0 6px">${t}</h2>${cs.filter(c=>c.kind===k).map(c=>catCard(c,ix(c))).join('')||'<div class="mut">Nenhuma.</div>'}`;
   const catsH=`<div class="card"><h2>Nova categoria</h2><div class="row"><input id="ncn" placeholder="Nome, ex.: Habitação"><select id="nck"><option value="expense">Despesa</option><option value="income">Rendimento</option></select><button class="b pri" id="ncadd">Criar</button></div>
-   <div class="mut">As categorias novas aparecem logo nos seletores de Movimentos, na divisão de transações e nas regras.</div></div>
+   <div class="mut">As categorias novas aparecem logo nos seletores de Movimentos, na divisão de transações e nas regras.</div>
+   <div class="row" style="margin:10px 0 0"><button class="b" id="creset">Repor categorias predefinidas</button></div>
+   <div class="mut">Volta à lista original e apaga as tuas. As que ainda estiverem em uso por regras ou movimentos ficam, para nenhum movimento perder a categoria.</div></div>
   ${grp('expense','Despesas')}${grp('income','Rendimento')}${grp('other','Sistema (não se apagam)')}`;
   const rulesH=`<h2 style="margin:18px 0 6px">Regras automáticas</h2>
   <div class="card"><div class="mut" style="margin-bottom:6px">Cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data…) e aplica-se quando <b>todas</b> ou <b>qualquer</b> delas se cumprem. O texto compara-se sem distinguir maiúsculas nem acentos. <b>A ordem conta:</b> vence a primeira regra da lista que corresponder. <b>As regras só correm quando importas movimentos novos</b> (classificam esses) <b>ou quando carregas num botão ↻</b>. Abrir a app ou editar uma regra não muda a categoria de nenhum movimento já existente.</div>
-  <div class="row"><button class="b pri" id="radd">+ Nova regra</button><button class="b" id="rall">↻ Reaplicar todas as regras</button><button class="b" id="rdef">Repor regras predefinidas (no fim)</button></div><div class="mut" id="rmsg"></div></div>
+  <div class="row"><button class="b pri" id="radd">+ Nova regra</button><button class="b" id="rall">↻ Reaplicar todas as regras</button><button class="b" id="rdef">Juntar regras predefinidas (no fim)</button><button class="b" id="rreset">Repor regras predefinidas</button></div><div class="mut" id="rmsg"></div></div>
   ${(()=>{ const cnt=ruleCounts(); return u.map((r,i)=>{ const ok=ruleValid(r); return `<div class="card" data-i="${i}" style="padding:10px;${r.on===false?'opacity:.55':''}"><div class="row" style="margin-bottom:6px;flex-wrap:nowrap;align-items:flex-start"><span class="pill">#${i+1}</span>
    <div style="flex:1"><b>${esc(r.name||('Regra '+(i+1)))}</b>${r.ai?' <span class="pill">✨ IA</span>':''}<div style="font-size:13px;margin-top:2px">Se ${esc(ruleText(r))}</div><div style="font-size:13px">→ ${esc(label(r.category,r.sub))} · ${esc(RK[r.kind]||r.kind)}</div>
    <div class="mut" style="font-size:12px">${r.on===false?'Desativada':ok?(cnt[i]||0)+' movimentos correspondem (seria a regra vencedora)':'<span class="neg">Condição incompleta ou expressão inválida: a regra não se aplica</span>'}</div></div>
@@ -1309,7 +1339,7 @@ function bind(D){
     const byId=new Map(D.bank.map(t=>[t.id,t])); let n=0; for(const id of S.sel){ const t=byId.get(id); if(!t) continue; let c=t.category,s=t.sub; if(v) [c,s]=splitKey(v); S.settings.overrides[id]={category:c,sub:s,kind:k||t.kind}; n++; }
     S.sel.clear(); await saveSettings(); render(); toast(n+' movimentos atualizados'); });
   on('.spl','click',e=>openSplit(D,e.target.closest('tr').dataset.id));
-  on('#exp','click',()=>{ const csv='Data;Conta;Descrição;Valor;Categoria;Subcategoria;Tipo\n'+D.bank.flatMap(t=>partsOf(t).map(p=>[t.date,t.account,'"'+t.desc.replace(/"/g,'""')+'"',String(p.amount).replace('.',','),p.category,p.sub,t.kind].join(';'))).join('\n'); download('movimentos.csv','\ufeff'+csv,'text/csv;charset=utf-8'); });
+  on('#exp','click',()=>exportMov(D,'csv')); on('#expx','click',async()=>{ try{ await exportMov(D,'xlsx'); }catch(e){ toast('Erro: '+e.message); } });
   on('#qref','click',()=>refreshQuotes(D)); on('.tk','change',async e=>{ S.settings.tickers[e.target.dataset.isin]=e.target.value.trim().toUpperCase(); await saveSettings(); render(); });
   on('.rg','click',e=>{ S.range=e.target.dataset.r; render(); });
   on('.pr','change',async e=>{ const v=parseFloat(e.target.value); if(isNaN(v)) delete S.settings.prices[e.target.dataset.isin]; else S.settings.prices[e.target.dataset.isin]=v; await saveSettings(); render(); });
@@ -1339,6 +1369,9 @@ function bind(D){
   on('.rap','click',e=>doApply('one',rI(e),'Regra #'+(rI(e)+1)));
   on('.rfrom','click',e=>{ if(!needOk(e,'Confirmar? (mexe em vários)')) return; doApply('from',rI(e),'Regras #'+(rI(e)+1)+' em diante'); });
   on('#rall','click',e=>{ if(!needOk(e,'Confirmar? (apaga categorias manuais dos movimentos abrangidos por regras)')) return; doApply('all',0,'Todas as regras'); });
+  on('#rreset','click',async e=>{ if(!needOk(e,'Confirmar? (apaga as tuas regras e fica com as '+DEFAULT_RULES.length+' predefinidas)')) return;
+    S.settings.rules=DEFAULT_RULES.map(r=>{ const [c,sb]=resolveDef(r.category,r.sub); return fromPattern(r.pattern,c,sb,r.kind); }); await saveSettings(); render();
+    toast('Regras repostas. Os movimentos já classificados não mudam: usa ↻ Reaplicar para os reclassificar.'); });
   on('#rdef','click',async e=>{ if(!needOk(e,'Confirmar? (acrescenta '+DEFAULT_RULES.length+' regras)')) return; for(const r of DEFAULT_RULES){ const [c,sb]=resolveDef(r.category,r.sub); S.settings.rules.push(fromPattern(r.pattern,c,sb,r.kind)); } await saveSettings(); render(); });
   // exportar / importar categorias
   const catJson=()=>JSON.stringify({versao:1,categorias:S.settings.cats.map(c=>({nome:c.name,tipo:c.kind,sub:c.subs}))},null,1);
@@ -1359,6 +1392,13 @@ function bind(D){
   on('#ncadd','click',async()=>{ const n=$('#ncn').value.trim(); if(!nameOk(n)) return toast('Escolhe um nome novo para a categoria'); st.catDel=st.catDel.filter(x=>x!==n); st.cats.push({name:n,kind:$('#nck').value,subs:[]}); await saveSettings(); render(); });
   on('.cn','change',async e=>{ const c=st.cats[+e.target.closest('[data-ci]').dataset.ci], n=e.target.value.trim(); if(n===c.name) return; if(!nameOk(n)){ toast('Nome inválido ou já existe'); return render(); }
     const old=c.name, origs=origCats(old); eachRef(r=>{ if(r.category===old) r.category=n; }); for(const o of origs) st.catAlias[o]=n; c.name=n; await saveSettings(); render(); });
+  on('#creset','click',async e=>{ if(!needOk(e,'Confirmar? (apaga as categorias que criaste e que não estão em uso)')) return;
+    const used=new Map(); eachRef(r=>{ if(!used.has(r.category)) used.set(r.category,new Set()); if(r.sub) used.get(r.category).add(r.sub); });
+    const old=st.cats; st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS));
+    for(const c of old){ const u=used.get(c.name); if(!u) continue; let x=getCat(c.name);
+      if(!x){ x={name:c.name,kind:c.kind,subs:[]}; if(c.sys) x.sys=true; st.cats.push(x); }
+      for(const sb of c.subs) if(u.has(sb)&&!x.subs.includes(sb)) x.subs.push(sb); }
+    st.catAlias={}; st.subAlias={}; st.catDel=[]; st.catsV=CATS_V; await saveSettings(); render(); toast('Categorias repostas'); });
   on('.cdel','click',async e=>{ const c=st.cats[+e.target.closest('[data-ci]').dataset.ci]; if(e.target.dataset.sure!=='1'){ e.target.dataset.sure='1'; e.target.textContent='Confirmar? (move para Outros)'; return; }
     eachRef(r=>{ if(r.category===c.name){ r.category=OUT; r.sub=NOCAT; } }); for(const o of origCats(c.name)) if(!st.catDel.includes(o)) st.catDel.push(o); st.cats.splice(st.cats.indexOf(c),1); await saveSettings(); render(); });
   on('.sadd-b','click',async e=>{ const card=e.target.closest('[data-ci]'), c=st.cats[+card.dataset.ci], n=card.querySelector('.sadd').value.trim(); if(!n||c.subs.includes(n)) return toast('Subcategoria vazia ou já existe'); c.subs.push(n); await saveSettings(); render(); });
