@@ -11,7 +11,7 @@ const PTM = {janeiro:1,fevereiro:2,março:3,marco:3,abril:4,maio:5,junho:6,julho
 const KINDS = {income:'Rendimento',expense:'Despesa',transfer:'Transf. própria',pass:'Terceiros (neutro)'};
 
 // ---------- estado ----------
-const S = { qmsg:"", sel:new Set(), batches:{}, settings:{rules:[],overrides:{},prices:{},eurusd:null,cats:null,splits:{},catAlias:{},subAlias:{},catDel:[],tickers:{},quotes:{}}, db:null, base:null, dbOk:false, tab:'resumo', range:'YTD', ser:{inc:true,exp:true,inv:true,bal:true}, dr:{m:null,cat:null,sub:null,kind:null,from:null}, open:new Set(), sort:{k:'date',d:-1}, drLim:300, showCol:false, scrollDr:false, log:[], busy:'', split:null,
+const S = { qmsg:"", sel:new Set(), batches:{}, settings:{rules:[],overrides:{},prices:{},eurusd:null,cats:null,splits:{},catAlias:{},subAlias:{},catDel:[],tickers:{},quotes:{}}, db:null, base:null, dbOk:false, tab:'resumo', range:'YTD', ser:{inc:true,exp:true,inv:true,bal:true}, gran:'m', det:'sub', hid:new Set(), segOpen:true, segCats:{income:[],expense:[]}, dr:{m:null,cat:null,sub:null,kind:null,from:null}, open:new Set(), sort:{k:'date',d:-1}, drLim:300, showCol:false, scrollDr:false, log:[], busy:'', split:null,
   from:null, to:null, f:{acc:'',kind:'',cat:'',q:'',m:''}, limit:150 };
 
 // ---------- categorias ----------
@@ -195,7 +195,7 @@ async function api(path,opt={}){
 const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','quotes','rulesV','colors','formats','parsers','accNames','avKey','ui'];
 async function initDb(){
   try{
-    const st=await api('state'); S.me=st.user||null;
+    const st=await api('state'); S.me=st.user||null; S.version=st.version||'';
     if(st.settings) Object.assign(S.settings,st.settings);
     for(const b of (st.batches||[])) S.batches[b.id]=b;
     S.settings=JSON.parse(JSON.stringify(S.settings)); migrate(); S.dbOk=true;
@@ -419,29 +419,92 @@ function perfChart(D,unreal){
 function posSummary(D){ const I=D.inv, open=I.pos.filter(p=>p.qty>1e-6); let cost=0,val=0,priced=0;
   for(const p of open){ const c=p.lots.reduce((x,l)=>x+l.cost,0); cost+=c; const pr=S.settings.prices[p.isin]; const v=pr!=null?(p.ccy==='EUR'?pr:(p.ccy==='USD'&&I.eurusd?pr/I.eurusd:null)):null; if(v!=null){ val+=v*p.qty; priced++; } else val+=c; }
   return {cost,val,priced,n:open.length}; }
-function monthEndBalances(D,keys){
+// ---------- períodos do eixo X (ano / mês / semana / dia) ----------
+const GRAN=[['y','Ano'],['m','Mês'],['w','Semana'],['d','Dia']], GRANW={y:'anual',m:'mensal',w:'semanal',d:'diário'};
+const DOW=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+const pad2=n=>String(n).padStart(2,'0');
+const isoD=d=>d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());
+const pD=s=>new Date(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10)||1);
+function weekOf(s){ const d=pD(s); d.setDate(d.getDate()-((d.getDay()+6)%7)); return 'W'+isoD(d); }
+// chave do período: 'AAAA' (ano), 'AAAA-MM' (mês), 'WAAAA-MM-DD' (semana, começa à segunda), 'AAAA-MM-DD' (dia)
+const bucketOf=(s,g)=>g==='y'?s.slice(0,4):g==='m'?s.slice(0,7):g==='w'?weekOf(s):s.slice(0,10);
+const keyGran=k=>k[0]==='W'?'w':k.length===4?'y':k.length===7?'m':'d';
+const inBucket=(s,k)=>bucketOf(s,keyGran(k))===k;
+function bLabel(k,long){ const g=keyGran(k); if(g==='y') return k; if(g==='m') return mLabel(k);
+  const s=g==='w'?k.slice(1):k, d=pD(s), short=d.getDate()+' '+MN[d.getMonth()];
+  if(!long) return short;
+  if(g==='w'){ const e=new Date(d); e.setDate(e.getDate()+6); return 'Semana de '+fdate(s)+' a '+fdate(isoD(e)); }
+  return DOW[d.getDay()]+' '+fdate(s); }
+function bucketsBetween(from,to,g){
+  const d=pD(from+'-01'), end=new Date(+to.slice(0,4),+to.slice(5,7),0), keys=[], ends={};
+  while(d<=end){ const s=isoD(d), k=bucketOf(s,g); if(!(k in ends)) keys.push(k); ends[k]=s; d.setDate(d.getDate()+1); }
+  return {keys,ends};
+}
+// saldo total das contas no fim de cada período (ends crescentes)
+function bucketEndBalances(D,keys,ends){
   const per={}; for(const t of D.bank){ if(t.balance==null) continue; (per[t.account]||(per[t.account]=[])).push(t); }
-  const res={}; for(const k of keys){ const end=k+'-31'; let tot=0, any=false;
-    for(const a of Object.keys(per)){ let best=null; for(const t of per[a]){ if(t.date>end) continue; if(!best||t.date>best.date||(t.date===best.date&&(t.order||0)>(best.order||0))) best=t; } if(best){ tot+=best.balance; any=true; } }
+  for(const a in per) per[a].sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:(x.order||0)-(y.order||0));
+  const res={}, idx={}, cur={};
+  for(const k of keys){ const end=ends[k]; let tot=0, any=false;
+    for(const a in per){ const L=per[a]; let i=idx[a]||0; while(i<L.length&&L[i].date<=end){ cur[a]=L[i].balance; i++; } idx[a]=i; if(cur[a]!=null){ tot+=cur[a]; any=true; } }
     res[k]=any?tot:null; }
   return res;
 }
-const SER=[['inc','Rendimento','var(--ci)'],['exp','Gastos','var(--ce)'],['inv','Investido','var(--cv)'],['bal','Saldo no fim do mês','var(--cb)']];
-function flowChart(keys,M){
+// ---------- tons da cor de cada série para as categorias/subcategorias ----------
+// do mais escuro (maior fatia, em baixo) ao mais claro; usa color-mix para seguir a cor escolhida/tema
+function shade(v,i,n){ if(n<=1) return `var(${v})`; const t=i/(n-1);
+  return t<0.35?`color-mix(in srgb,var(${v}) ${Math.round(100-(0.35-t)/0.35*38)}%,#000)`:`color-mix(in srgb,var(${v}) ${Math.round(100-(t-0.35)/0.65*62)}%,#fff)`; }
+const SEGK={income:['inc','--ci','Rendimento'],expense:['exp','--ce','Gastos']};
+const segHidden=(kind,sk)=>S.hid.has(kind+SEP+sk);
+// agrupa os valores por categoria/subcategoria e define os segmentos das barras conforme o detalhe escolhido
+function buildSegs(segTot){
+  const out={};
+  for(const kind of ['income','expense']){
+    const cats={}; for(const [sk,v] of Object.entries(segTot[kind])){ const [c,s]=splitKey(sk); const o=cats[c]||(cats[c]={c,t:0,subs:[]}); o.t+=v; o.subs.push([s,v]); }
+    const list=Object.values(cats).sort((a,b)=>b.t-a.t); for(const o of list) o.subs.sort((a,b)=>b[1]-a[1]);
+    let segs;
+    if(S.det==='sub') segs=list.flatMap(o=>o.subs.map(([s])=>({key:o.c+SEP+s,name:label(o.c,s),c:o.c,s,sks:[o.c+SEP+s]})));
+    else if(S.det==='cat') segs=list.map(o=>({key:o.c,name:o.c,c:o.c,sks:o.subs.map(([s])=>o.c+SEP+s)}));
+    else segs=[{key:'*',name:SEGK[kind][2],sks:list.flatMap(o=>o.subs.map(([s])=>o.c+SEP+s))}];
+    segs.forEach((g,i)=>g.col=shade(SEGK[kind][1],i,segs.length));
+    out[kind]={list,segs};
+  }
+  return out;
+}
+const segVal=(m,kind,g)=>g.sks.reduce((x,sk)=>x+(segHidden(kind,sk)?0:(m.seg[kind][sk]||0)),0);
+function segPanel(SG){
+  const kinds=['income','expense'].filter(k=>S.ser[SEGK[k][0]]&&SG[k].list.length); if(!kinds.length) return '';
+  const nh=kinds.reduce((x,k)=>x+SG[k].list.reduce((y,o)=>y+o.subs.filter(([s])=>segHidden(k,o.c+SEP+s)).length,0),0);
+  const head=`<div class="row" style="gap:6px;margin-bottom:${S.segOpen?6:0}px"><button class="b pp ${S.segOpen?'on':''}" id="segtog" aria-expanded="${S.segOpen}">${S.det==='sub'?'Subcategorias':'Categorias'}${nh?` · ${nh} escondida${nh>1?'s':''}`:''} ${S.segOpen?'▴':'▾'}</button>${nh?'<button class="b pp segall" data-v="1">Mostrar todas</button>':''}</div>`;
+  if(!S.segOpen) return head;
+  const colOf=(k,c,s)=>{ const g=SG[k].segs.find(x=>s!=null?x.key===c+SEP+s:x.c===c)||SG[k].segs.find(x=>x.c===c)||SG[k].segs[0]; return g?g.col:'var(--t2)'; };
+  const chip=(k,c,s,name,cls,hid)=>`<button class="b segt ${cls}${hid?' off':''}" data-k="${k}" data-c="${esc(c)}"${s!=null?` data-s="${esc(s)}"`:''} aria-pressed="${!hid}" title="${hid?'Mostrar':'Esconder'} ${esc(name)}"><i style="background:${colOf(k,c,s)}"></i>${esc(name)}</button>`;
+  return head+`<div class="segp">${kinds.map(k=>`<div class="segg"><div class="segh"><b>${SEGK[k][2]}</b><button class="b pp segall" data-k="${k}" data-v="1">Todas</button><button class="b pp segall" data-k="${k}" data-v="0">Nenhuma</button></div><div class="segl">${SG[k].list.map(o=>{
+    const allH=o.subs.every(([s])=>segHidden(k,o.c+SEP+s)), someH=!allH&&o.subs.some(([s])=>segHidden(k,o.c+SEP+s)), showSubs=S.det==='sub'&&!(o.subs.length===1&&o.subs[0][0]==='');
+    const cc=chip(k,o.c,null,o.c+(someH?' (parte)':''),'cat',allH);
+    return showSubs?`<span class="segc">${cc}${o.subs.map(([s])=>chip(k,o.c,s,s||'(geral)','sub',segHidden(k,o.c+SEP+s))).join('')}</span>`:cc; }).join('')}</div></div>`).join('')}</div>`;
+}
+const SER=[['inc','Rendimento','var(--ci)'],['exp','Gastos','var(--ce)'],['inv','Investido','var(--cv)'],['bal','Saldo no fim do período','var(--cb)']];
+function flowChart(keys,M,SG){
   const on=S.ser, W=680,H=260,L=46,B=24,T=10,ih=H-B-T, bw=(W-L)/keys.length, act=['inc','exp','inv'].filter(k=>on[k]);
   const vals=[1]; for(const k of keys){ for(const s of act) vals.push(M[k][s]); if(on.bal&&M[k].bal!=null) vals.push(M[k].bal); }
   const mx=Math.max(...vals), mn=Math.min(0,...(on.bal?keys.map(k=>M[k].bal||0):[0])), raw=(mx-Math.min(0,mn))/4||1, p10=Math.pow(10,Math.floor(Math.log10(raw))), tk=[1,2,2.5,5,10].map(f=>f*p10).find(v=>v>=raw), lo=mn<0?Math.floor(mn/tk)*tk:0, nice=lo+Math.ceil((mx-lo)/tk)*tk, rng=(nice-lo)||1;
-  const Y=v=>T+ih-ih*(v-lo)/rng, y0=Y(0), col={inc:'var(--ci)',exp:'var(--ce)',inv:'var(--cv)'}, nm={inc:'Rendimento',exp:'Gastos',inv:'Investido',bal:'Saldo'};
-  let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Fluxo mensal">`;
+  const Y=v=>T+ih-ih*(v-lo)/rng, y0=Y(0), nm={inc:'Rendimento',exp:'Gastos',inv:'Investido',bal:'Saldo'}, kq={inc:'income',exp:'expense'};
+  let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Fluxo ${GRANW[S.gran]}">`;
   for(let i=0;i<=4;i++){ const v=lo+rng*i/4, y=Y(v); s+=`<line class="gl" x1="${L}" x2="${W}" y1="${y}" y2="${y}"/><text x="${L-6}" y="${y+3}" text-anchor="end">${Math.round(v)}</text>`; }
-  const gw=Math.max(2,Math.min(22,bw*0.8/Math.max(1,act.length)));
+  const gw=Math.max(1.5,Math.min(22,bw*0.8/Math.max(1,act.length))), lstep=Math.max(1,Math.ceil(keys.length/(S.gran==='y'?20:12))), gap=gw>4?1:0;
   keys.forEach((k,i)=>{ const x=L+i*bw, sel=S.dr.m===k, m=M[k];
-    const tp=[mLabel(k),...['inc','exp','inv'].map(q=>nm[q]+': '+eur(m[q])),'Saldo no fim: '+(m.bal==null?'–':eur(m.bal)),sel?'(toca para tirar o filtro do mês)':'(toca para ver os movimentos)'].join('\n');
+    const tp=[bLabel(k,true),...['inc','exp','inv'].map(q=>nm[q]+': '+eur(m[q])),'Saldo no fim: '+(m.bal==null?'–':eur(m.bal)),sel?'(toca para tirar o filtro)':'(toca para ver os movimentos)'].join('\n');
     s+=`<g class="mcol" data-m="${k}" data-tip="${esc(tp)}" style="cursor:pointer"><rect x="${x}" y="${T}" width="${bw}" height="${ih+B}" fill="${sel?'var(--chip)':'transparent'}"/>`;
-    act.forEach((q,j)=>{ const h=ih*m[q]/rng, bx=x+bw/2-gw*act.length/2+j*gw; s+=`<rect x="${bx.toFixed(1)}" y="${(y0-h).toFixed(1)}" width="${(gw-1).toFixed(1)}" height="${Math.max(0,h).toFixed(1)}" rx="2" fill="${col[q]}"/>`; });
-    if(keys.length<=14||i%2===0) s+=`<text x="${x+bw/2}" y="${H-8}" text-anchor="middle" ${sel?'font-weight="700"':''}>${mLabel(k)}</text></g>`; else s+='</g>'; });
-  if(on.bal){ const pts=keys.map((k,i)=>M[k].bal==null?null:[L+i*bw+bw/2,Y(M[k].bal)]).filter(Boolean);
-    if(pts.length) s+=`<polyline fill="none" stroke="var(--cb)" stroke-width="2" stroke-dasharray="5 3" points="${pts.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ')}" pointer-events="none"/>`+pts.map(p=>`<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3" fill="var(--surface)" stroke="var(--cb)" stroke-width="2" pointer-events="none"/>`).join(''); }
+    act.forEach((q,j)=>{ const bx=(x+bw/2-gw*act.length/2+j*gw).toFixed(1), w=Math.max(.8,gw-gap).toFixed(1);
+      if(q==='inv'){ const h=Math.max(0,ih*m.inv/rng); s+=`<rect x="${bx}" y="${(y0-h).toFixed(1)}" width="${w}" height="${h.toFixed(1)}" rx="${gw>4?2:0}" fill="var(--cv)"/>`; return; }
+      const kind=kq[q], tot=m[q]; let acc=0;
+      for(const g of SG[kind].segs){ const v=segVal(m,kind,g); if(v<=0) continue; const h=ih*v/rng, y=y0-ih*(acc+v)/rng; acc+=v; if(h<0.05) continue;
+        const t=`${bLabel(k,true)} · ${nm[q]}\n${g.name}: ${eur(v)}${tot>0?' ('+Math.round(v/tot*100)+'%)':''}\nTotal: ${eur(tot)}`;
+        s+=`<rect x="${bx}" y="${y.toFixed(2)}" width="${w}" height="${h.toFixed(2)}" style="fill:${g.col}"${h>2&&gw>4?' stroke="var(--surface)" stroke-width=".6"':''} data-tip="${esc(t)}"/>`; } });
+    if(i%lstep===0) s+=`<text x="${x+bw/2}" y="${H-8}" text-anchor="middle" ${sel?'font-weight="700"':''}>${bLabel(k)}</text>`; s+='</g>'; });
+  if(on.bal){ const pts=keys.map((k,i)=>M[k].bal==null?null:[L+i*bw+bw/2,Y(M[k].bal)]).filter(Boolean), dot=keys.length<=60;
+    if(pts.length) s+=`<polyline fill="none" stroke="var(--cb)" stroke-width="2" stroke-dasharray="5 3" points="${pts.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ')}" pointer-events="none"/>`+(dot?pts.map(p=>`<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3" fill="var(--surface)" stroke="var(--cb)" stroke-width="2" pointer-events="none"/>`).join(''):''); }
   return s+'</svg>';
 }
 const COLV={inc:'--ci',exp:'--ce',inv:'--cv',bal:'--cb'}, COLB={inc:'--s1',exp:'--s2',inv:'--s3',bal:'--t1'};
@@ -451,7 +514,7 @@ function colHex(k){ const c=S.settings.colors||{}; if(c[k]) return c[k]; const v
 function colorPanel(){
   if(!S.showCol) return '';
   const cur=JSON.stringify(S.settings.colors||{});
-  return `<div class="colp">${SER.map(([k,l])=>`<label>${l.replace(' no fim do mês','')}<input type="color" class="colin" data-s="${k}" value="${colHex(k)}"></label>`).join('')}
+  return `<div class="colp">${SER.map(([k,l])=>`<label>${l.replace(' no fim do período','')}<input type="color" class="colin" data-s="${k}" value="${colHex(k)}"></label>`).join('')}
    <span class="mut" style="font-size:12px">Predefinições:</span>${PRESETS.map(([n,p],i)=>`<button class="b pp colpre ${JSON.stringify(p||{})===cur?'on':''}" data-i="${i}">${p?`<span class="sw">${['inc','exp','inv','bal'].map(k=>`<i style="background:${p[k]}"></i>`).join('')}</span>`:''}${n}</button>`).join('')}
    <span class="mut" style="font-size:12px;flex-basis:100%">As cores valem para o gráfico, as barras das categorias e as legendas, e ficam guardadas.</span></div>`;
 }
@@ -466,11 +529,12 @@ const fdate=d=>d.slice(8)+'/'+d.slice(5,7)+'/'+d.slice(2,4);
 function drillRows(D,tx){
   const d=S.dr, on=S.ser, flows=['inc','exp','inv'].filter(q=>on[q]), out=[];
   for(const t of tx){
-    if(d.m&&!t.date.startsWith(d.m)) continue;
+    if(d.m&&!inBucket(t.date,d.m)) continue;
     let amt=t.amount, part=null;
     if(d.cat){ if(t.kind!==d.kind) continue; const ps=partsOf(t).filter(p=>p.category===d.cat&&(d.sub==null||p.sub===d.sub)); if(!ps.length) continue; amt=sum(ps,p=>p.amount); if(t.nparts) part=label(d.cat,d.sub!=null?d.sub:ps[0].sub); }
     else if(d.kind){ if(d.kind==='inv'?!D.invIds.has(t.id):t.kind!==d.kind) continue; }
     else if(flows.length&&!((on.inc&&t.kind==='income')||(on.exp&&t.kind==='expense')||(on.inv&&D.invIds.has(t.id)))) continue;
+    else if(S.hid.size&&(t.kind==='income'||t.kind==='expense')){ const ps=partsOf(t).filter(p=>!segHidden(t.kind,p.category+SEP+(p.sub||''))); if(!ps.length) continue; if(ps.length<partsOf(t).length){ amt=sum(ps,p=>p.amount); part=ps.map(p=>label(p.category,p.sub)).join(' + '); } }
     out.push({t,amt,part,cat:part?part:(t.nparts?'✂ dividida':label(t.category,t.sub))});
   }
   const {k,d:dir}=S.sort, f={date:r=>r.t.date+String(1e6+(r.t.order||0)),desc:r=>(r.t.desc||'').toLowerCase(),acc:r=>r.t.account,amt:r=>r.amt,abs:r=>Math.abs(r.amt),cat:r=>r.cat.toLowerCase()}[k]||(r=>r.t.date);
@@ -480,14 +544,14 @@ function drillRows(D,tx){
 function drillPanel(D,tx){
   if(!drActive()) return '';
   const d=S.dr, rows=drillRows(D,tx), shown=rows.slice(0,S.drLim), KL={expense:'Despesas',income:'Rendimento',inv:'Investido'};
-  const parts=[d.kind?KL[d.kind]:'Movimentos', d.cat?label(d.cat,d.sub==null?'':(d.sub||'(geral)')):'', d.m?mLabel(d.m):''].filter(Boolean);
-  const chips=[d.m?`<button class="b pp drx" data-x="m" title="Tirar o filtro do mês">${mLabel(d.m)} ✕</button>`:'', d.cat?`<button class="b pp drx" data-x="cat" title="Tirar o filtro da categoria">${esc(label(d.cat,d.sub==null?'':(d.sub||'(geral)')))} ✕</button>`:(d.kind?`<button class="b pp drx" data-x="kind">${KL[d.kind]} ✕</button>`:'')].join('');
+  const parts=[d.kind?KL[d.kind]:'Movimentos', d.cat?label(d.cat,d.sub==null?'':(d.sub||'(geral)')):'', d.m?bLabel(d.m,true):''].filter(Boolean);
+  const chips=[d.m?`<button class="b pp drx" data-x="m" title="Tirar o filtro do período">${bLabel(d.m,true)} ✕</button>`:'', d.cat?`<button class="b pp drx" data-x="cat" title="Tirar o filtro da categoria">${esc(label(d.cat,d.sub==null?'':(d.sub||'(geral)')))} ✕</button>`:(d.kind?`<button class="b pp drx" data-x="kind">${KL[d.kind]} ✕</button>`:'')].join('');
   const th=(k,l,n)=>`<th class="srt${n?' n':''}" data-k="${k}" aria-sort="${S.sort.k===k?(S.sort.d>0?'ascending':'descending'):'none'}">${S.sort.k===k?`<b>${l} ${S.sort.d>0?'▲':'▼'}</b>`:l+' <span class="mut">↕</span>'}</th>`;
   const inS=sum(rows.filter(r=>r.amt>0),r=>r.amt), outS=sum(rows.filter(r=>r.amt<0),r=>r.amt);
   return `<div class="card" id="drill"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">${esc(parts.join(' · '))}</h2><button class="b" id="mclose">Fechar</button></div>
    <div class="row">${chips}<input type="search" id="dq" placeholder="Filtrar nesta lista…" style="flex:1;min-width:140px"></div>
    <div class="row" style="margin-bottom:6px"><span class="mut" style="font-size:12px">Ordenar:</span>${[['date','Data'],['amt','Valor'],['abs','Maiores'],['desc','Descrição'],['cat','Categoria']].map(([k,l])=>`<button class="b pp srtb ${S.sort.k===k?'on':''}" data-k="${k}">${l}${S.sort.k===k?(S.sort.d>0?' ▲':' ▼'):''}</button>`).join('')}</div>
-   <div class="mut" id="dsum" style="margin-bottom:6px">${rows.length} movimentos · entradas ${eur(inS)} · saídas ${eur(outS)}${rows.length?' · média '+eur((inS+outS)/rows.length):''}${!d.cat&&!d.kind&&['inc','exp','inv'].some(q=>S.ser[q])?' (filtrados pelas séries ativas do gráfico)':''}</div>
+   <div class="mut" id="dsum" style="margin-bottom:6px">${rows.length} movimentos · entradas ${eur(inS)} · saídas ${eur(outS)}${rows.length?' · média '+eur((inS+outS)/rows.length):''}${!d.cat&&!d.kind&&['inc','exp','inv'].some(q=>S.ser[q])?' (filtrados pelas séries e categorias ativas do gráfico)':''}</div>
    <div class="tw"><table><thead><tr>${th('date','Data')}${th('acc','Conta')}${th('desc','Descrição')}${th('amt','Valor',1)}${th('cat','Categoria')}</tr></thead><tbody>${shown.map(r=>{ const t=r.t;
      return `<tr data-id="${esc(t.id)}" data-q="${esc([t.desc,t.counterparty,t.memo,t.account,r.cat,String(r.amt.toFixed(2)).replace('.',',')].filter(Boolean).join(' ').toLowerCase())}" data-a="${r.amt}"><td>${fdate(t.date)}</td><td>${esc(t.account.slice(0,14))}</td><td title="${esc([t.counterparty,t.memo].filter(Boolean).join(' '))}">${esc(t.desc.slice(0,52))}${D.invIds.has(t.id)?' <span class="pill">→ corretora</span>':''}</td><td class="n ${cls(r.amt)}">${eur(r.amt)}</td><td>${t.nparts?esc(r.cat):catSelect(t.category+SEP+t.sub,'dcat')}</td></tr>`; }).join('')||'<tr><td colspan="5" class="mut">Sem movimentos.</td></tr>'}</tbody></table></div>
    ${rows.length>shown.length?`<button class="b" id="drmore">Mostrar mais (${rows.length-shown.length})</button>`:''}
@@ -507,8 +571,12 @@ function vResumo(D){
   const tx=D.bank.filter(inR);
   const inc=sum(tx.filter(t=>t.kind==='income'),t=>t.amount), exp=-sum(tx.filter(t=>t.kind==='expense'),t=>t.amount);
   const passIn=sum(tx.filter(t=>t.kind==='pass'&&t.amount>0),t=>t.amount), passOut=-sum(tx.filter(t=>t.kind==='pass'&&t.amount<0),t=>t.amount);
-  const keys=monthsBetween(S.from,S.to), im={}, em={}; if(S.dr.m&&!keys.includes(S.dr.m)) S.dr.m=null; const txC=S.dr.m?tx.filter(t=>t.date.startsWith(S.dr.m)):tx;
-  for(const t of tx){ const k=t.date.slice(0,7); if(t.kind==='income') im[k]=(im[k]||0)+t.amount; if(t.kind==='expense') em[k]=(em[k]||0)-t.amount; }
+  const g=S.gran, {keys,ends}=bucketsBetween(S.from,S.to,g); if(S.dr.m&&!keys.includes(S.dr.m)) S.dr.m=null; const txC=S.dr.m?tx.filter(t=>inBucket(t.date,S.dr.m)):tx;
+  const M={}, segTot={income:{},expense:{}}; for(const k of keys) M[k]={inc:0,exp:0,inv:0,bal:null,seg:{income:{},expense:{}}};
+  for(const t of tx){ if(t.kind!=='income'&&t.kind!=='expense') continue; const m=M[bucketOf(t.date,g)]; if(!m) continue;
+    for(const p of partsOf(t)){ const sk=p.category+SEP+(p.sub||''), v=t.kind==='expense'?-p.amount:p.amount; m.seg[t.kind][sk]=(m.seg[t.kind][sk]||0)+v; segTot[t.kind][sk]=(segTot[t.kind][sk]||0)+v; } }
+  const SG=buildSegs(segTot); S.segCats={income:SG.income.list,expense:SG.expense.list};
+  for(const k of keys){ const m=M[k]; for(const [kind,q] of [['income','inc'],['expense','exp']]) m[q]=Object.entries(m.seg[kind]).reduce((x,[sk,v])=>x+(segHidden(kind,sk)?0:v),0); }
   const cats={}, srcs={}; const add=(m,c,s,v)=>{ const o=m[c]||(m[c]={t:0,s:{}}); o.t+=v; o.s[s]=(o.s[s]||0)+v; };
   for(const t of txC){ if(t.kind!=='expense'&&t.kind!=='income') continue; for(const p of partsOf(t)){ if(t.kind==='expense') add(cats,p.category,p.sub,-p.amount); else add(srcs,p.category,p.sub,p.amount); } }
   const catList=Object.entries(cats).sort((a,b)=>b[1].t-a[1].t), srcList=Object.entries(srcs).sort((a,b)=>b[1].t-a[1].t);
@@ -519,10 +587,9 @@ function vResumo(D){
     if(!hasSubs||!open) return head;
     return head+subs.map(([s2,v])=>bar('sub '+c,s2||'(geral)',v,o.t||1,o.t,`${ca} data-s="${esc(s2)}"`,selC&&S.dr.sub===s2,`${label(k,s2||'(geral)')}: ${eur(v)}`)).join(''); }).join(''); };
   const bal=Object.values(D.accs), totBal=sum(bal,a=>a.bal||0);
-  const inv=D.inv, months=keys.length||1;
-  const M={}; for(const k of keys) M[k]={inc:im[k]||0,exp:em[k]||0,inv:0,bal:null};
-  for(const t of D.bank) if(D.invIds.has(t.id)){ const k=t.date.slice(0,7); if(M[k]) M[k].inv+=-t.amount; }
-  const be=monthEndBalances(D,keys); for(const k of keys) M[k].bal=be[k];
+  const inv=D.inv, months=monthsBetween(S.from,S.to).length||1;
+  for(const t of D.bank) if(D.invIds.has(t.id)){ const m=M[bucketOf(t.date,g)]; if(m) m.inv+=-t.amount; }
+  const be=bucketEndBalances(D,keys,ends); for(const k of keys) M[k].bal=be[k];
   const saved=sum(D.bank.filter(t=>D.invIds.has(t.id)),t=>-t.amount), ps=posSummary(D), netFlow=inv.series.length?inv.series.at(-1).v:0, profit=ps.val-netFlow, totInv=saved+profit;
   const alerts=[]; const unp=D.bank.filter(t=>t.kind==='transfer'&&!D.paired.has(t.id));
   const unc=D.bank.filter(t=>t.category===OUT&&t.sub===NOCAT&&!t.manual).length;
@@ -541,11 +608,13 @@ function vResumo(D){
   </div>
   ${S.dr.from==='kpi'?drillPanel(D,tx):''}
   ${(passIn||passOut)?`<div class="card"><h2>Fluxo de terceiros (fora de rendimento/despesas)</h2><div class="mut">Recebido ${eur(passIn,0)} · reencaminhado ${eur(passOut,0)} · diferença <b class="${cls(passIn-passOut)}">${eur(passIn-passOut,0)}</b>. Podes reclassificar em Definições.</div></div>`:''}
-  <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Fluxo mensal</h2><button class="b pp ${S.showCol?'on':''}" id="coltog" aria-expanded="${S.showCol}">Cores</button></div>${colorPanel()}<div class="leg" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">${SER.map(([k,l,c])=>`<button class="b sertog" data-s="${k}" aria-pressed="${S.ser[k]}" style="display:inline-flex;align-items:center;gap:6px;${S.ser[k]?'':'opacity:.45;'}"><i style="width:10px;height:10px;border-radius:2px;background:${c}"></i>${l}</button>`).join('')}</div>${flowChart(keys,M)}<div class="mut">Toca nos botões para mostrar/esconder séries. Toca num mês para ver os movimentos e filtrar as categorias abaixo por esse mês. "Investido" = transferências para a corretora (próprias sem par entre contas).</div></div>
+  <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Fluxo ${GRANW[g]}</h2><button class="b pp ${S.showCol?'on':''}" id="coltog" aria-expanded="${S.showCol}">Cores</button></div>${colorPanel()}<div class="leg" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">${SER.map(([k,l,c])=>`<button class="b sertog" data-s="${k}" aria-pressed="${S.ser[k]}" style="display:inline-flex;align-items:center;gap:6px;${S.ser[k]?'':'opacity:.45;'}"><i style="width:10px;height:10px;border-radius:2px;background:${c}"></i>${l}</button>`).join('')}</div>
+   <div class="row" style="gap:6px;margin-bottom:6px"><span class="mut" style="font-size:12px">Eixo:</span>${GRAN.map(([k,l])=>`<button class="b pp gran ${g===k?'on':''}" data-g="${k}">${l}</button>`).join('')}<span class="mut" style="font-size:12px;margin-left:8px">Barras por:</span>${[['sub','Subcategoria'],['cat','Categoria'],['tot','Total']].map(([k,l])=>`<button class="b pp det ${S.det===k?'on':''}" data-d="${k}">${l}</button>`).join('')}</div>
+   ${segPanel(SG)}${flowChart(keys,M,SG)}<div class="mut">Toca nos botões para mostrar/esconder séries, categorias ou subcategorias (cada tom da cor é uma delas). Passa por cima de uma fatia para ver o valor. Toca num período para ver os movimentos e filtrar as categorias abaixo. "Investido" = transferências para a corretora (próprias sem par entre contas).</div></div>
   ${S.dr.from==='chart'?drillPanel(D,tx):''}
-  <div class="card"><h2>Despesas por categoria${S.dr.m?' · '+mLabel(S.dr.m):''}</h2>${S.dr.m?`<div class="row"><button class="b pp drx" data-x="m">Só ${mLabel(S.dr.m)} ✕ (ver o período todo)</button></div>`:''}${catList.length?bars(catList,'','expense'):'<span class="mut">Sem despesas no período.</span>'}<div class="mut">Toca numa categoria para ver os movimentos e as subcategorias; toca numa subcategoria para ver só essa.</div></div>
+  <div class="card"><h2>Despesas por categoria${S.dr.m?' · '+bLabel(S.dr.m,true):''}</h2>${S.dr.m?`<div class="row"><button class="b pp drx" data-x="m">Só ${bLabel(S.dr.m,true)} ✕ (ver o período todo)</button></div>`:''}${catList.length?bars(catList,'','expense'):'<span class="mut">Sem despesas no período.</span>'}<div class="mut">Toca numa categoria para ver os movimentos e as subcategorias; toca numa subcategoria para ver só essa.</div></div>
   ${S.dr.from==='expense'?drillPanel(D,tx):''}
-  <div class="card"><h2>Origem do rendimento${S.dr.m?' · '+mLabel(S.dr.m):''}</h2>${srcList.length?bars(srcList,'inc','income'):'<span class="mut">Sem rendimento no período.</span>'}</div>
+  <div class="card"><h2>Origem do rendimento${S.dr.m?' · '+bLabel(S.dr.m,true):''}</h2>${srcList.length?bars(srcList,'inc','income'):'<span class="mut">Sem rendimento no período.</span>'}</div>
   ${S.dr.from==='income'?drillPanel(D,tx):''}`;
 }
 function emptyState(){
@@ -970,15 +1039,18 @@ function renderSplit(){
     S.settings.splits[sp.id]=sp.parts.map(p=>{ const [c,sub]=splitKey(p.k); return {category:c,sub,amount:s.c(p.a)/100}; }); S.split=null; renderSplit(); await saveSettings(); render(); };
 }
 // ---------- render / eventos ----------
-const TABS=[['resumo','Resumo'],['mov','Movimentos'],['inv','Investimentos'],['imp','Importar'],['def','Definições']];
+// as Definições abrem pelo ícone de roda dentada no canto (não estão na barra de separadores)
+const TABS=[['resumo','Resumo'],['mov','Movimentos'],['inv','Investimentos'],['imp','Importar']];
 function render(){
   CACHE=null; rebuildRules(); const D=derive();
   $('#nav').innerHTML=TABS.map(([k,l])=>`<button data-t="${k}" class="${S.tab===k?'on':''}">${l}</button>`).join('');
+  const gr=$('#gear'); if(gr){ gr.classList.toggle('on',S.tab==='def'); gr.setAttribute('aria-current',S.tab==='def'?'page':'false'); gr.onclick=()=>{ S.tab='def'; render(); }; }
+  const vr=$('#ver'); if(vr) vr.textContent=S.version?'v'+S.version:'';
   const who=$('#who'); if(who) who.innerHTML=S.me?`<span class="mut">${esc(S.me.username)}</span> <button class="b pp who-out">Sair</button>`:'';
   applyColors(); const v={resumo:vResumo,mov:vMov,inv:vInv,imp:vImp,def:vDef}[S.tab](D); $('#main').innerHTML=v; bind(D);
   if(S.scrollDr){ S.scrollDr=false; const el=$('#drill'); if(el){ const r=el.getBoundingClientRect(); if(r.top<0||r.top>innerHeight-120) el.scrollIntoView({block:'start'}); } }
   if(S.pendingCls){ const n=S.pendingCls; S.pendingCls=0; saveSettings().then(()=>{ if(n) logAdd(true,n+' movimentos novos classificados pelas regras'); }); }
-  try{ localStorage.setItem('fp_ui',JSON.stringify({ser:S.ser,sort:S.sort})); }catch(_){}
+  try{ localStorage.setItem('fp_ui',JSON.stringify({ser:S.ser,sort:S.sort,gran:S.gran,det:S.det,hid:[...S.hid],segOpen:S.segOpen})); }catch(_){}
 }
 function bind(D){
   const on=(s,ev,fn)=>document.querySelectorAll(s).forEach(e=>e.addEventListener(ev,fn));
@@ -986,6 +1058,18 @@ function bind(D){
   bindExtra(D,on);
   on('#goimp','click',()=>{ S.tab='imp'; render(); });
   on('.sertog','click',e=>{ const k=e.currentTarget.dataset.s; S.ser[k]=!S.ser[k]; render(); });
+  on('.gran','click',e=>{ const g=e.currentTarget.dataset.g; if(g===S.gran) return; S.gran=g; S.dr.m=null; if(S.dr.from==='chart'&&!S.dr.cat&&!S.dr.kind) S.dr.from=null; render(); });
+  on('.det','click',e=>{ S.det=e.currentTarget.dataset.d; render(); });
+  on('#segtog','click',()=>{ S.segOpen=!S.segOpen; render(); });
+  const subsOf=(k,c)=>((S.segCats[k]||[]).find(o=>o.c===c)||{subs:[]}).subs.map(([s])=>k+SEP+c+SEP+s);
+  on('.segt','click',e=>{ const b=e.currentTarget, k=b.dataset.k, c=b.dataset.c;
+    if(b.hasAttribute('data-s')){ const key=k+SEP+c+SEP+b.dataset.s; S.hid.has(key)?S.hid.delete(key):S.hid.add(key); }
+    else { const ks=subsOf(k,c), allH=ks.every(x=>S.hid.has(x)); ks.forEach(x=>allH?S.hid.delete(x):S.hid.add(x)); }
+    render(); });
+  on('.segall','click',e=>{ const b=e.currentTarget, k=b.dataset.k, show=b.dataset.v==='1';
+    if(!k){ S.hid.clear(); return render(); }
+    for(const o of S.segCats[k]||[]) for(const [s] of o.subs){ const key=k+SEP+o.c+SEP+s; show?S.hid.delete(key):S.hid.add(key); }
+    render(); });
   const drGo=()=>{ S.drLim=300; S.scrollDr=true; if(!drActive()) S.dr.from=null; render(); };
   on('.mcol','click',e=>{ const k=e.currentTarget.dataset.m; S.dr.m=S.dr.m===k?null:k; if(!S.dr.cat) S.dr.from='chart'; if(!S.dr.m&&S.dr.from==='chart'&&!S.dr.cat) S.dr.kind=null; drGo(); });
   on('#mclose','click',()=>{ S.dr={m:null,cat:null,sub:null,kind:null,from:null}; render(); });
@@ -1087,7 +1171,7 @@ function bind(D){
 let uiSaveT=null;
 window.addEventListener('mealheiro-ui',e=>{ S.settings.ui=e.detail; try{ render(); }catch(_){} clearTimeout(uiSaveT); uiSaveT=setTimeout(()=>{ saveSettings(); },400); });
 window.addEventListener('mealheiro-ui-sys',()=>{ try{ render(); }catch(_){} });
-try{ const u=JSON.parse(localStorage.getItem('fp_ui')||'null'); if(u){ if(u.ser) Object.assign(S.ser,u.ser); if(u.sort&&u.sort.k) S.sort=u.sort; } }catch(_){}
+try{ const u=JSON.parse(localStorage.getItem('fp_ui')||'null'); if(u){ if(u.ser) Object.assign(S.ser,u.ser); if(u.sort&&u.sort.k) S.sort=u.sort; if(GRANW[u.gran]) S.gran=u.gran; if(['sub','cat','tot'].includes(u.det)) S.det=u.det; if(Array.isArray(u.hid)) S.hid=new Set(u.hid); if(typeof u.segOpen==='boolean') S.segOpen=u.segOpen; } }catch(_){}
 (async()=>{
   const safe=()=>{ try{ render(); }catch(e){ $('#main').innerHTML='<div class="warn">Erro ao desenhar a página: '+esc(e&&e.stack||e)+'</div>'; } };
   let done=false; const timer=setTimeout(()=>{ if(!done){ S.log.unshift({ok:false,msg:'O servidor está lento a responder; a mostrar já a app e a continuar a tentar…',at:new Date().toLocaleTimeString('pt-PT')}); safe(); } },5000);

@@ -103,7 +103,7 @@ npm start
 
 ## Aparência
 
-O botão no cabeçalho muda entre **claro**, **automático** (segue o sistema) e **escuro**. Em **Definições › Aparência** escolhes também o tema de cores (Oceano, Floresta, Ametista, Coral, Âmbar ou Grafite, cada um com tons próprios para o modo claro e o escuro) e o **preto OLED** para o modo escuro. A escolha fica guardada na tua conta.
+O botão no cabeçalho muda entre **claro**, **automático** (segue o sistema) e **escuro**. Em **Definições** (a roda dentada ⚙ no canto superior direito) › **Aparência** escolhes também o tema de cores (Oceano, Floresta, Ametista, Coral, Âmbar ou Grafite, cada um com tons próprios para o modo claro e o escuro) e o **preto OLED** para o modo escuro. A escolha fica guardada na tua conta.
 
 ## Configuração
 
@@ -157,6 +157,17 @@ DATA_DIR=./data npm start
 - `public/parsers.js`: leitores dos extratos, também usados pelos testes em Node.
 - `public/app.js`: a interface.
 - `unraid/mealheiro.xml`: template do Unraid.
+- `scripts/release.js`: lança uma versão (ver abaixo).
+
+### Versões
+
+Antes da 1.0 as versões são `0.MENOR.CORREÇÃO` (ver [CHANGELOG.md](CHANGELOG.md)). A versão vem do `package.json` e aparece pequena no canto inferior direito da app.
+
+```sh
+npm run release            # correções: 0.4.0 → 0.4.1
+npm run release -- minor   # novidades: 0.4.1 → 0.5.0
+git push --follow-tags     # a etiqueta vX.Y.Z publica a imagem Docker com essa versão
+```
 
 Nunca ponhas extratos reais no repositório. Usa dados inventados nos testes.
 

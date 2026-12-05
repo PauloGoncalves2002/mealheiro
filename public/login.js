@@ -12,6 +12,7 @@
     const st = await (await fetch('api/auth/status', { credentials: 'same-origin' })).json();
     if (st.loggedIn) { location.href = './'; return; }
     setup = !!st.needsSetup;
+    if (st.version) { const v = document.createElement('div'); v.id = 'ver'; v.textContent = 'v' + st.version; document.body.appendChild(v); }
   } catch (e) { $('#sub').textContent = 'Não consegui contactar o servidor.'; return; }
   if (setup) {
     $('#sub').textContent = 'Primeira utilização: cria a conta de administrador.';
