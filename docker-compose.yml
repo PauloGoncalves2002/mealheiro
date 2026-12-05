@@ -24,10 +24,18 @@ services:
       # ADMIN_PASSWORD: muda-esta-palavra-passe
       # Opcional: chave da Alpha Vantage para cotações (cada utilizador também pode pôr a sua).
       # ALPHA_VANTAGE_KEY: ""
+      # Opcional: IA para criar formatos de importação (cada utilizador também pode pôr a sua em Definições).
+      # AI_PROVIDER: openai            # openai (Ollama, LM Studio, OpenAI, OpenRouter…) ou anthropic
+      # AI_BASE_URL: http://host.docker.internal:11434/v1
+      # AI_MODEL: llama3.1
+      # AI_API_KEY: ""
       # Põe true se acederes por HTTPS (proxy reverso), para o cookie de sessão só ir por HTTPS.
       COOKIE_SECURE: "false"
       # Põe true atrás de um proxy reverso, para o limite de tentativas de login usar o IP real.
       TRUST_PROXY: "false"
+    # Para chegar a um Ollama/LM Studio que corre no próprio anfitrião (Linux) por host.docker.internal:
+    # extra_hosts:
+    #   - "host.docker.internal:host-gateway"
     logging:
       driver: json-file
       options:

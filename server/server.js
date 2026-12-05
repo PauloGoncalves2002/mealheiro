@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const AI = require('./ai.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const CFG = {
@@ -41,6 +42,7 @@ async function writeJson(file, data) {
 const usersFile = () => path.join(CFG.dataDir, 'users.json');
 const sessionsFile = () => path.join(CFG.dataDir, 'sessions.json');
 const userDir = (uid) => path.join(CFG.dataDir, 'users', uid);
+const aiFile = (uid) => path.join(userDir(uid), 'ai.json');
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 
 let USERS = [];          // [{id, username, salt, hash, admin, createdAt}]
@@ -135,7 +137,12 @@ async function loadState(u) {
   for (const n of names) if (n.endsWith('.json')) { const b = await readJson(path.join(dir, 'batches', n), null); if (b) batches.push(b); }
   return { settings, batches };
 }
-async function wipeUser(uid) { await fsp.rm(userDir(uid), { recursive: true, force: true }); await fsp.mkdir(path.join(userDir(uid), 'batches'), { recursive: true }); }
+async function wipeUser(uid) {
+  // a configuração da IA não é um dado financeiro: fica, como a ligação a um serviço
+  const ai = await readJson(aiFile(uid), null);
+  await fsp.rm(userDir(uid), { recursive: true, force: true }); await fsp.mkdir(path.join(userDir(uid), 'batches'), { recursive: true });
+  if (ai) await writeJson(aiFile(uid), ai);
+}
 function checkBatch(b, id) {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw httpErr(400, 'Importação inválida');
   if (!ID_RE.test(id) || !id.startsWith('b_')) throw httpErr(400, 'Identificador inválido');
@@ -236,6 +243,29 @@ async function handleApi(req, res, url) {
   }
   if (p === 'data' && m === 'DELETE') { await wipeUser(u.id); return send(res, 200, { ok: true }); }
   if (p === 'quotes' && m === 'POST') return send(res, 200, await quotes(u, await readBody(req)));
+  // inteligência artificial (a chave nunca volta para o browser)
+  if (p === 'ai' && m === 'GET') {
+    const c = await readJson(aiFile(u.id), {}) || {}, env = AI.envConfig();
+    return send(res, 200, { provider: c.provider || '', baseUrl: c.baseUrl || '', model: c.model || '', hasKey: !!c.apiKey,
+      auto: c.auto !== false, anonymize: c.anonymize !== false,
+      server: env ? { provider: env.provider, model: env.model } : null, defaults: AI.DEFAULTS });
+  }
+  if (p === 'ai' && m === 'PUT') {
+    const b = await readBody(req, 64 * 1024), c = await readJson(aiFile(u.id), {}) || {};
+    const provider = ['', 'off', ...AI.PROVIDERS].includes(b.provider) ? b.provider : '';
+    const out = { provider, baseUrl: b.baseUrl ? AI.cleanUrl(b.baseUrl) : '', model: String(b.model || '').trim().slice(0, 120),
+      apiKey: b.apiKey === undefined ? (c.apiKey || '') : String(b.apiKey || '').trim().slice(0, 400), auto: b.auto !== false, anonymize: b.anonymize !== false };
+    await writeJson(aiFile(u.id), out); return send(res, 200, { ok: true, hasKey: !!out.apiKey });
+  }
+  if ((p === 'ai/test' || p === 'ai/format' || p === 'ai/organize') && m === 'POST') {
+    const b = await readBody(req, 1024 * 1024), cfg = AI.effective(await readJson(aiFile(u.id), {}));
+    if (p === 'ai/test') {
+      const t0 = Date.now(), txt = await AI.chat(cfg, 'Responde só com a palavra OK.', 'Teste de ligação.', 20);
+      return send(res, 200, { ok: true, reply: String(txt).trim().slice(0, 80), ms: Date.now() - t0, provider: cfg.provider, model: cfg.model });
+    }
+    if (p === 'ai/organize') return send(res, 200, await AI.organize(cfg, b));
+    return send(res, 200, { format: await AI.suggestFormat(cfg, b) });
+  }
   // administração de utilizadores
   if (p === 'users' || p.startsWith('users/')) {
     if (!u.admin) throw httpErr(403, 'Só um administrador pode gerir utilizadores');
