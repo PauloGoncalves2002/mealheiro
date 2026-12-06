@@ -9,6 +9,25 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
+## 0.7.0 — 2026-12-06
+
+- **Contas e ativos refeitos, sem tipos repetidos.** Uma conta é só *onde* está o dinheiro (banco,
+  corretora, carteira, cofre…); dentro dela há **posições**, cada uma de uma classe:
+  - **Dinheiro**: o saldo dos movimentos (extratos ou movimentos à mão).
+  - **Títulos, cripto e metais**: quantidade × cotação, a partir das **operações de compra e venda**
+    (data, quantidade, preço e comissão). Não deixa vender mais do que tens.
+  - **Imóveis e outros bens**: valores que registas em datas, com histórico.
+  - **Dívidas** (crédito habitação, empréstimos): contam como património **negativo**.
+- **Escolhes o ícone e a cor** de cada conta: 38 ícones e 12 cores, que acompanham o tema claro e escuro.
+- **Várias moedas.** Cada conta e cada ativo têm moeda; o euro é a moeda base por omissão e pode mudar-se
+  em Movimentos › Contas. Os câmbios atualizam-se com «Atualizar cotações» ou escrevem-se à mão. Os
+  movimentos de contas noutra moeda mostram o valor original e entram nos totais já convertidos.
+- **Património líquido** no Resumo e em Contas, dividido em Liquidez, Investimentos, Bens e Dívidas, com o
+  gráfico mensal por grupo e a linha do líquido.
+- As contas da 0.6 passam sozinhas: os tipos antigos viram ícone e cor, as quantidades viram uma operação
+  «Saldo inicial», e os valores à mão viram posições de imóvel ou outro bem com o mesmo histórico.
+- Servidor: as cotações aceitam pares de moedas `DE/PARA` (por exemplo `BTC/EUR`, `USD/EUR`).
+
 ## 0.6.0 — 2026-12-05
 
 - **Contas**, em Movimentos › Contas: bancos, corretoras, carteira física, cripto (carteiras ou corretoras),

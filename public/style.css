@@ -158,3 +158,11 @@ h2 .aic{width:18px;height:18px}
 .sv{width:1.05em;height:1.05em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.17em;flex:none}
 .sv.aic2{color:var(--s1)}.sv.warnc{color:var(--s2)}
 .pos .sv,.neg .sv{color:inherit}
+/* contas: ícone escolhido, cor e seletores */
+.aic.big{width:19px;height:19px;margin:0;vertical-align:middle}
+.acchip{display:inline-flex;width:36px;height:36px;border-radius:10px;align-items:center;justify-content:center;color:var(--ac);background:color-mix(in srgb,var(--ac) 16%,transparent);flex:none}
+.icpick .icb{width:40px;height:40px;padding:0;display:inline-flex;align-items:center;justify-content:center;margin:0 4px 4px 0}
+.icpick .icb.on{color:var(--ac);border-color:var(--ac);background:color-mix(in srgb,var(--ac) 14%,var(--surface));box-shadow:0 0 0 1px var(--ac)}
+.colpick{display:flex;flex-wrap:wrap;gap:8px}.colb{width:30px;height:30px;border-radius:999px;border:2px solid var(--surface);background:var(--ac);cursor:pointer;padding:0;box-shadow:0 0 0 1px var(--line)}
+.colb.on{box-shadow:0 0 0 2px var(--ac)}
+
