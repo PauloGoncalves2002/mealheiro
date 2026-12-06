@@ -166,15 +166,18 @@ async function quotes(u, body) {
   const key = (st.avKey || '').trim() || CFG.avKey;
   if (!key) throw httpErr(400, 'Falta a chave da Alpha Vantage (Investimentos › Cotações)');
   const syms = [...new Set((body.symbols || []).map(s => String(s).trim().toUpperCase()).filter(s => /^[A-Z0-9.\-:^]{1,20}$/.test(s)))].slice(0, 50);
-  // pares: cripto (BTC, ETH…) e metais (XAU = onça de ouro, XAG = prata) convertidos diretamente para euros
-  const pairs = [...new Set((body.pairs || []).map(s => String(s).trim().toUpperCase()).filter(s => /^[A-Z0-9]{2,10}$/.test(s)))].slice(0, 20);
+  // pares ORIGEM/DESTINO: cripto (BTC/EUR), metais (XAU/EUR = onça de ouro) e câmbios (USD/EUR).
+  // Sem destino, como nas versões anteriores, o destino é o euro.
+  const pairs = [...new Set((body.pairs || []).map(s => String(s).trim().toUpperCase()).map(s => s.includes('/') ? s : s + '/EUR')
+    .filter(s => /^[A-Z0-9]{2,10}\/[A-Z]{3}$/.test(s)))].slice(0, 25);
   const out = { quotes: {}, rates: {}, errors: {}, eurusd: null };
   if (body.fx) {
     try { const j = await avCall(key, { function: 'CURRENCY_EXCHANGE_RATE', from_currency: 'EUR', to_currency: 'USD' }); const v = parseFloat(j && j['Realtime Currency Exchange Rate'] && j['Realtime Currency Exchange Rate']['5. Exchange Rate']); if (v > 0) out.eurusd = v; } catch (e) { out.errors.EURUSD = e.message; }
   }
   for (const s of pairs) {
     try {
-      const j = await avCall(key, { function: 'CURRENCY_EXCHANGE_RATE', from_currency: s, to_currency: 'EUR' });
+      const [from, to] = s.split('/');
+      const j = await avCall(key, { function: 'CURRENCY_EXCHANGE_RATE', from_currency: from, to_currency: to });
       const q = j && j['Realtime Currency Exchange Rate'], v = q && parseFloat(q['5. Exchange Rate']);
       if (v > 0) out.rates[s] = { price: v, date: String(q['6. Last Refreshed'] || '').slice(0, 10) };
       else { out.errors[s] = String((j && (j.Information || j.Note || j['Error Message'])) || 'sem dados').slice(0, 160); if (j && (j.Information || j.Note)) break; }
