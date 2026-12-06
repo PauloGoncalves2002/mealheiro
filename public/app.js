@@ -257,20 +257,31 @@ const UI_IC={
 const ico=(n,cls)=>`<svg class="sv${cls?' '+cls:''}" viewBox="0 0 24 24" aria-hidden="true">${UI_IC[n]}</svg>`;
 
 // ---------- contas e ativos ----------
-// Conta = onde está (banco, corretora, carteira, cofre…): nome, ícone, cor, moeda do dinheiro e nomes nos extratos.
-// Ativo = o que está lá dentro. A classe do ativo decide como se valoriza e em que grupo do património entra:
-//  cash                     dinheiro: saldo dos movimentos da conta, na moeda da conta
-//  security, crypto, metal  quantidade (das operações de compra e venda) × cotação
-//  property, other          valor estimado em datas
-//  debt                     valor em dívida em datas; conta como património negativo
+// Cada conta tem um tipo, e o tipo decide como se calcula o valor e em que grupo do património entra:
+//  cash    Dinheiro      saldo dos movimentos (extratos ou movimentos à mão), na moeda da conta
+//  invest  Investimento  posições (operações de compra e venda × cotação) + o dinheiro parado na conta
+//  asset   Bem           valor estimado que registas em datas (casa, carro, terreno…)
+//  debt    Dívida        cartão de crédito: saldo dos movimentos; empréstimos: capital em dívida registado em datas.
+//                        Conta como património negativo; um empréstimo pode ficar ligado a um bem (a.link).
+const KINDS_ACC={
+ cash:{l:'Dinheiro',g:'liq',d:'Conta à ordem, poupança, carteira física. O valor é o saldo dos movimentos.',icon:'banco',color:'azul'},
+ invest:{l:'Investimento',g:'inv',d:'Corretora, PPR, cripto, ouro. O valor são as posições (compras e vendas × cotação) mais o dinheiro parado na conta.',icon:'grafico',color:'roxo'},
+ asset:{l:'Bem',g:'bens',d:'Casa, carro, terreno. O valor é o que registas em datas.',icon:'casa',color:'verde'},
+ debt:{l:'Dívida',g:'div',d:'Conta como património negativo.',icon:'hipoteca',color:'vermelho'}};
+// tipos de dívida: o cartão de crédito vive de movimentos, os empréstimos do capital em dívida registado em datas
+const DEBTS={card:['Cartão de crédito','cartao'],mortgage:['Crédito habitação','hipoteca'],personal:['Crédito pessoal','emprestimo'],car:['Crédito automóvel','carro'],other:['Outra dívida','contrato']};
+const accKind=a=>KINDS_ACC[a&&a.kind]?a.kind:'cash';
+const isCard=a=>accKind(a)==='debt'&&a.debt==='card';
+// contas que vivem de movimentos (dinheiro, investimento, cartão) e contas que vivem de valores em datas (bens, empréstimos)
+const movBased=a=>{ const k=accKind(a); return k==='cash'||k==='invest'||isCard(a); };
+const kindLabel=a=>accKind(a)==='debt'?(DEBTS[a.debt]||DEBTS.other)[0]:KINDS_ACC[accKind(a)].l;
+const kindIcon=(k,debt)=>k==='debt'?(DEBTS[debt]||DEBTS.other)[1]:KINDS_ACC[k].icon;
+// classes das posições dentro de uma conta de investimento
 const CLASSES={
- cash:{l:'Dinheiro',g:'liq',val:'saldo',icon:'banco',color:'azul'},
- security:{l:'Títulos (ações, ETF, fundos, obrigações)',g:'inv',val:'cot',icon:'grafico',color:'roxo'},
- crypto:{l:'Cripto',g:'inv',val:'cot',icon:'cripto',color:'amarelo'},
- metal:{l:'Metais preciosos',g:'inv',val:'cot',icon:'ouro',color:'amarelo'},
- property:{l:'Imóvel',g:'bens',val:'est',icon:'casa',color:'verde'},
- other:{l:'Outro bem',g:'bens',val:'est',icon:'caixa',color:'cinzento'},
- debt:{l:'Dívida',g:'div',val:'est',icon:'hipoteca',color:'vermelho'}};
+ cash:{l:'Dinheiro'},
+ security:{l:'Títulos (ações, ETF, fundos, obrigações)'},
+ crypto:{l:'Cripto'},
+ metal:{l:'Metais preciosos'}};
 const ACC_GROUPS=[['liq','Liquidez'],['inv','Investimentos'],['bens','Bens'],['div','Dívidas']];
 // biblioteca de ícones que se podem escolher para cada conta (SVG de traço 24×24)
 const ICON_GROUPS=[
@@ -329,7 +340,7 @@ const BASE=()=>/^[A-Z]{3}$/.test(S.settings.baseCcy||'')?S.settings.baseCcy:'EUR
 // valor em `ccy` para a moeda base (câmbio guardado em S.settings.fx[ccy].rate = quanto vale 1 ccy na moeda base)
 function toBase(v,ccy){ if(v==null) return null; if(!ccy||ccy===BASE()) return v; const r=(S.settings.fx||{})[ccy]; return r&&r.rate>0?v*r.rate:null; }
 const money=(n,ccy,d=2)=>{ if(n==null||isNaN(n)) return '–'; try{ return new Intl.NumberFormat('pt-PT',{style:'currency',currency:ccy||BASE(),minimumFractionDigits:d,maximumFractionDigits:d}).format(n); }catch(_){ return (+n).toFixed(d).replace('.',',')+' '+ccy; } };
-const newAcc=(name,icon,color)=>({id:rid('a_'),name:name||'Nova conta',aliases:[],icon:icon||'banco',color:color||'azul',ccy:BASE(),open:0,hidden:false});
+const newAcc=(name,icon,color,kind)=>({id:rid('a_'),name:name||'Nova conta',kind:kind||'cash',aliases:[],icon:icon||'banco',color:color||'azul',ccy:BASE(),open:0,hidden:false});
 const accById=id=>(S.settings.accounts||[]).find(a=>a.id===id);
 const assetById=id=>(S.settings.assets||[]).find(a=>a.id===id);
 // o nome que vem no extrato manda pela lista de aliases; o nome da conta só serve para mostrar
@@ -340,7 +351,7 @@ const isDegiroAcc=a=>(a.aliases||[]).includes(accName('degiro'));
 function ensureAccounts(rows){
   const st=S.settings; st.accounts=st.accounts||[]; let n=0;
   for(const r of rows){ if(r.accId&&accById(r.accId)) continue; const raw=r.src==='degiro'?accName('degiro'):r.account; if(!raw||accFind(raw)) continue;
-    const a=r.src==='degiro'?newAcc(raw,'grafico','roxo'):newAcc(raw,'banco','azul'); a.aliases=[raw]; st.accounts.push(a); n++; }
+    const a=r.src==='degiro'?newAcc(raw,'grafico','roxo','invest'):newAcc(raw,'banco','azul','cash'); a.aliases=[raw]; st.accounts.push(a); n++; }
   if(n) S.pendingAcc=(S.pendingAcc||0)+n;
   return n;
 }
@@ -360,6 +371,35 @@ function migrateAccounts(st){
     for(const k of ['type','mode','values','qty','unit','sym','qsrc','price','priceDate']) delete a[k];
     a.icon=a.icon||ic; a.color=a.color||co; a.ccy=base; a.open=+a.open||0; a.aliases=a.aliases||[];
   }
+  migrateKinds(st);
+}
+// contas da versão 0.7 (posições de várias classes na mesma conta) -> uma conta, um tipo.
+// Com operações (ou DEGIRO) a conta é de investimento; com movimentos, de dinheiro. Cada imóvel, bem ou
+// dívida registado com valores passa a ser uma conta própria, a não ser que a conta só tivesse essa posição.
+function migrateKinds(st){
+  const todo=st.accounts.filter(a=>!a.kind); if(!todo.length) return;
+  const nMov={}; for(const r of mergedRows()){ if(r.src==='degiro') continue; const a=accOfRow(r); if(a) nMov[a.id]=(nMov[a.id]||0)+1; }
+  const assets=Object.fromEntries((st.assets||[]).map(x=>[x.id,x])), EST={property:'asset',other:'asset',debt:'debt'};
+  const guessDebt=n=>/habita|hipotec|casa/i.test(n)?'mortgage':/autom|carro/i.test(n)?'car':/cart[aã]o|card/i.test(n)?'other':/pessoal/i.test(n)?'personal':'other';
+  for(const a of todo){
+    const hasCot=(st.trades||[]).some(t=>t.acc===a.id), vas=[...new Set(st.vals.filter(v=>v.acc===a.id&&v.asset).map(v=>v.asset))].map(id=>assets[id]).filter(Boolean);
+    // um banco com movimentos e títulos divide-se: o dinheiro fica, as operações vão para «… · investimentos»
+    const broker=isDegiroAcc(a)||['grafico','velas','pizza','percentagem','cripto','bloco','ouro'].includes(a.icon);
+    if(hasCot&&!broker&&(nMov[a.id]||+a.open)){ const t={id:rid('a_'),name:a.name+' · investimentos',kind:'invest',aliases:[],icon:'grafico',color:'roxo',ccy:a.ccy,open:0,hidden:!!a.hidden};
+      while(st.accounts.some(o=>o.name.toLowerCase()===t.name.toLowerCase())) t.name+=' (2)';
+      st.accounts.push(t); for(const x of st.trades) if(x.acc===a.id) x.acc=t.id; a.kind='cash'; }
+    else a.kind=hasCot||broker?'invest':nMov[a.id]||+a.open||!vas.length?'cash':null;
+    for(const x of vas){ const k=EST[x.cls]||'asset'; let t=a;
+      if(a.kind){ t={id:rid('a_'),name:x.name&&x.name!==a.name?x.name:a.name+' · '+(k==='debt'?'dívida':'bem'),kind:k,aliases:[],icon:'',color:'',ccy:x.ccy||a.ccy,open:0,hidden:!!a.hidden};
+        while(st.accounts.some(o=>o.name.toLowerCase()===t.name.toLowerCase())) t.name+=' (2)';
+        st.accounts.push(t); }
+      else { a.kind=k; a.ccy=x.ccy||a.ccy; }
+      if(k==='debt') t.debt=guessDebt(x.name+' '+t.name);
+      if(!t.icon){ t.icon=k==='debt'?DEBTS[t.debt][1]:x.cls==='property'?'casa':'caixa'; t.color=k==='debt'?'vermelho':x.cls==='property'?'verde':'cinzento'; }
+      for(const v of st.vals) if(v.acc===a.id&&v.asset===x.id){ v.acc=t.id; delete v.asset; } }
+  }
+  st.assets=(st.assets||[]).filter(x=>!EST[x.cls]);
+  S.migrated=true;
 }
 const qtyFactor=as=>as.qsrc==='fx'&&METALS.includes(String(as.sym||'').toUpperCase())&&as.unit==='g'?1/OZ_G:1;
 // preço de um ativo numa data: último preço conhecido até lá (histórico de cotações e preços das operações)
@@ -368,37 +408,43 @@ function priceAt(as,d,trs){ let p=null, pd='';
   for(const t of trs) if(t.price!=null&&t.date<=d&&t.date>pd){ p=t.price; pd=t.date; }
   if(d>=(as.priceDate||'9999')&&as.price!=null) p=as.price;
   return p; }
-// posições de cada conta e o seu valor ao longo do tempo (em moeda base)
+// posições de cada conta e o seu valor ao longo do tempo (em moeda base). Tudo o que está numa conta entra no
+// grupo do tipo da conta (o dinheiro parado numa corretora conta como investimento; o saldo do cartão como dívida).
 function buildWallet(D){
   const td=today(), per={}, st=S.settings;
   for(const t of D.bank){ if(t.acc) (per[t.acc]||(per[t.acc]=[])).push(t); }
   const ps=D.inv&&D.inv.n?posSummary(D):null;
   return (st.accounts||[]).map(a=>{
-    const rows=(per[a.id]||[]).slice().sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:(x.order||0)-(y.order||0)), H=[];
-    // dinheiro: saldo do extrato ou saldo inicial + movimentos (na moeda da conta)
-    const cpts=[]; let cur=null;
-    for(const t of rows){ const amt=t.amountOrig??t.amount, bal=t.ccy?t.balanceOrig:t.balance; cur=bal!=null?bal:(cur==null?(+a.open||0):cur)+amt; cur=Math.round(cur*100)/100; if(cpts.length&&cpts.at(-1).d===t.date) cpts.at(-1).v=cur; else cpts.push({d:t.date,v:cur}); }
-    if(!cpts.length&&+a.open) cpts.push({d:'0000-01-01',v:+a.open});
-    if(cpts.length||rows.length||!isDegiroAcc(a)){ const ccy=a.ccy||BASE(), at=d=>{ let v=null; for(const p of cpts){ if(p.d<=d) v=p.v; else break; } return v; };
-      const lv=cpts.length?cpts.at(-1).v:0; H.push({k:'cash',cls:'cash',g:'liq',name:'Dinheiro',ccy,qty:null,valCcy:lv,val:toBase(lv,ccy),at:d=>toBase(at(d),ccy),upd:cpts.length?cpts.at(-1).d:null,n:rows.length}); }
-    // DEGIRO: posições do separador Investimentos (no passado, o capital investido)
-    if(isDegiroAcc(a)&&ps){ const s=D.inv.series.map(x=>({d:x.k+'-01',v:x.v})); const at=d=>{ if(d>=td) return toBase(ps.val,'EUR'); let v=null; for(const p of s){ if(p.d<=d) v=p.v; else break; } return toBase(v,'EUR'); };
-      H.push({k:'degiro',cls:'security',g:'inv',name:'Posições da DEGIRO',ccy:'EUR',qty:null,valCcy:ps.val,val:toBase(ps.val,'EUR'),at,upd:td,n:ps.n}); }
-    // títulos, cripto e metais: quantidade das operações × cotação
-    const tByA={}; for(const t of (st.trades||[])) if(t.acc===a.id) (tByA[t.asset]||(tByA[t.asset]=[])).push(t);
-    for(const [aid,trs] of Object.entries(tByA)){ const as=assetById(aid); if(!as) continue; trs.sort((x,y)=>x.date.localeCompare(y.date));
-      let qty=0,cost=0,known=true; for(const t of trs){ if(t.qty>0){ qty+=t.qty; if(t.price==null) known=false; else cost+=t.qty*t.price+(+t.fee||0); } else if(t.qty<0&&qty>0){ cost*= (qty+t.qty)/qty; qty+=t.qty; } }
-      const qAt=d=>trs.reduce((s,t)=>t.date<=d?s+t.qty:s,0), pr=priceAt(as,td,trs), vc=pr!=null?qty*pr:null;
-      H.push({k:aid,cls:as.cls,g:(CLASSES[as.cls]||CLASSES.other).g,name:as.name,asset:as,ccy:as.ccy,qty,cost:known?cost:null,price:pr,valCcy:vc,val:toBase(vc,as.ccy),
-        at:d=>{ const q=qAt(d), p=priceAt(as,d,trs); return q&&p!=null?toBase(q*p,as.ccy):(q?null:0); },upd:as.priceDate||(trs.at(-1)||{}).date,n:trs.length}); }
-    // imóveis, outros bens e dívidas: valor estimado em datas (dívida conta negativa)
-    const vByA={}; for(const v of (st.vals||[])) if(v.acc===a.id) (vByA[v.asset]||(vByA[v.asset]=[])).push(v);
-    for(const [aid,vs] of Object.entries(vByA)){ const as=assetById(aid); if(!as) continue; vs.sort((x,y)=>x.date.localeCompare(y.date)); const sg=as.cls==='debt'?-1:1;
-      const at=d=>{ let v=null; for(const x of vs){ if(x.date<=d) v=+x.value; else break; } return v==null?null:toBase(sg*v,as.ccy); }, lv=sg*+vs.at(-1).value;
-      H.push({k:aid,cls:as.cls,g:(CLASSES[as.cls]||CLASSES.other).g,name:as.name,asset:as,ccy:as.ccy,qty:null,valCcy:lv,val:toBase(lv,as.ccy),at,upd:vs.at(-1).date,n:vs.length}); }
+    const kind=accKind(a), g=KINDS_ACC[kind].g, rows=(per[a.id]||[]).slice().sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:(x.order||0)-(y.order||0)), H=[];
+    if(movBased(a)){
+      // dinheiro: saldo do extrato ou saldo inicial + movimentos (na moeda da conta)
+      const cpts=[]; let cur=null;
+      for(const t of rows){ const amt=t.amountOrig??t.amount, bal=t.ccy?t.balanceOrig:t.balance; cur=bal!=null?bal:(cur==null?(+a.open||0):cur)+amt; cur=Math.round(cur*100)/100; if(cpts.length&&cpts.at(-1).d===t.date) cpts.at(-1).v=cur; else cpts.push({d:t.date,v:cur}); }
+      if(!cpts.length&&+a.open) cpts.push({d:'0000-01-01',v:+a.open});
+      if(cpts.length||kind!=='invest'){ const ccy=a.ccy||BASE(), at=d=>{ let v=null; for(const p of cpts){ if(p.d<=d) v=p.v; else break; } return v; };
+        const lv=cpts.length?cpts.at(-1).v:0; H.push({k:'cash',cls:'cash',g,name:isCard(a)?'Saldo do cartão':'Dinheiro',ccy,qty:null,valCcy:lv,val:toBase(lv,ccy),at:d=>toBase(at(d),ccy),upd:cpts.length?cpts.at(-1).d:null,n:rows.length}); }
+    }
+    if(kind==='invest'){
+      // DEGIRO: posições do separador Investimentos (no passado, o capital investido)
+      if(isDegiroAcc(a)&&ps){ const s=D.inv.series.map(x=>({d:x.k+'-01',v:x.v})); const at=d=>{ if(d>=td) return toBase(ps.val,'EUR'); let v=null; for(const p of s){ if(p.d<=d) v=p.v; else break; } return toBase(v,'EUR'); };
+        H.push({k:'degiro',cls:'security',g,name:'Posições da DEGIRO',ccy:'EUR',qty:null,valCcy:ps.val,val:toBase(ps.val,'EUR'),at,upd:td,n:ps.n}); }
+      // títulos, cripto e metais: quantidade das operações × cotação
+      const tByA={}; for(const t of (st.trades||[])) if(t.acc===a.id) (tByA[t.asset]||(tByA[t.asset]=[])).push(t);
+      for(const [aid,trs] of Object.entries(tByA)){ const as=assetById(aid); if(!as) continue; trs.sort((x,y)=>x.date.localeCompare(y.date));
+        let qty=0,cost=0,known=true; for(const t of trs){ if(t.qty>0){ qty+=t.qty; if(t.price==null) known=false; else cost+=t.qty*t.price+(+t.fee||0); } else if(t.qty<0&&qty>0){ cost*= (qty+t.qty)/qty; qty+=t.qty; } }
+        const qAt=d=>trs.reduce((s,t)=>t.date<=d?s+t.qty:s,0), pr=priceAt(as,td,trs), vc=pr!=null?qty*pr:null;
+        H.push({k:aid,cls:as.cls,g,name:as.name,asset:as,ccy:as.ccy,qty,cost:known?cost:null,price:pr,valCcy:vc,val:toBase(vc,as.ccy),
+          at:d=>{ const q=qAt(d), p=priceAt(as,d,trs); return q&&p!=null?toBase(q*p,as.ccy):(q?null:0); },upd:as.priceDate||(trs.at(-1)||{}).date,n:trs.length}); }
+    }
+    if(!movBased(a)){
+      // bens e empréstimos: valor registado em datas (a dívida conta negativa)
+      const vs=(st.vals||[]).filter(v=>v.acc===a.id).sort((x,y)=>x.date.localeCompare(y.date)), sg=kind==='debt'?-1:1, ccy=a.ccy||BASE();
+      if(vs.length){ const at=d=>{ let v=null; for(const x of vs){ if(x.date<=d) v=+x.value; else break; } return v==null?null:toBase(sg*v,ccy); }, lv=sg*+vs.at(-1).value;
+        H.push({k:'val',cls:kind,g,name:kind==='debt'?'Capital em dívida':'Valor',ccy,qty:null,valCcy:lv,val:toBase(lv,ccy),at,upd:vs.at(-1).date,n:vs.length}); }
+    }
     const val=H.reduce((s,h)=>s+(h.val||0),0), byG={}; for(const h of H) byG[h.g]=(byG[h.g]||0)+(h.val||0);
     const noRate=H.some(h=>h.valCcy!=null&&h.val==null);
-    return {a,H,rows,n:rows.length,val,byG,noRate,at:d=>{ const o={liq:0,inv:0,bens:0,div:0}; for(const h of H){ const v=h.at(d); if(v!=null) o[h.g]+=v; } return o; }};
+    return {a,kind,H,rows,n:rows.length,val,byG,noRate,at:d=>{ const o={liq:0,inv:0,bens:0,div:0}; for(const h of H){ const v=h.at(d); if(v!=null) o[h.g]+=v; } return o; }};
   });
 }
 const accLabel=a=>a.name;
@@ -485,6 +531,8 @@ async function initDb(){
     if(st.settings) Object.assign(S.settings,st.settings);
     for(const b of (st.batches||[])) S.batches[b.id]=b;
     S.settings=JSON.parse(JSON.stringify(S.settings)); migrate(); S.dbOk=true;
+    // contas passadas para o modelo novo: grava já, para os identificadores das contas novas ficarem fixos
+    if(S.migrated){ S.migrated=false; await saveSettings(); }
     // a aparência guardada na conta passa a valer também neste browser
     if(S.settings.ui&&window.MealheiroUI) MealheiroUI.set(S.settings.ui,true);
     try{ S.ai=await api('ai'); }catch(_){ S.ai=null; }
@@ -1000,16 +1048,16 @@ function vMov(D){
    <td style="white-space:nowrap">${can&&!t.nparts?`<button class="b spl" title="Dividir por várias categorias" aria-label="Dividir">${ico('scissors')}</button>`:''}${t.src==='manual'?`<button class="b mrow" title="Apagar movimento escrito à mão" aria-label="Apagar">${ico('trash')}</button>`:''}</td></tr>`; }).join('')}
   </tbody></table></div>${rows.length>shown.length?`<button class="b" id="more">Mostrar mais (${rows.length-shown.length})</button>`:''}`;
 }
-// investimentos, bens e dívidas de todas as contas, com o valor e o peso de cada posição
+// posições das contas de investimento, com o valor e o peso de cada uma
 function invAccCard(D){
-  const L=[]; for(const w of D.wallet){ if(w.a.hidden) continue; for(const h of w.H) if(h.k!=='cash') L.push([w,h]); } if(!L.length) return '';
-  const tot=sum(L.filter(([,h])=>h.g!=='div'),([,h])=>h.val||0);
-  return `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Investimentos, bens e dívidas por conta</h2><b>${eur(sum(L,([,h])=>h.val||0))}</b></div><div class="tw"><table><thead><tr><th>Posição</th><th>Conta</th><th class="n">Quantidade</th><th class="n">Valor</th><th class="n">Peso</th></tr></thead><tbody>
-   ${L.sort((a,b)=>(b[1].val||0)-(a[1].val||0)).map(([w,h])=>`<tr><td><span class="pill">${esc((CLASSES[h.cls]||CLASSES.other).l.split(' (')[0])}</span> ${esc(h.name)}</td><td>${accHtml(w.a)}</td><td class="n">${h.qty!=null?numFmt(h.qty,8):''}</td><td class="n ${cls(h.val||0)}"><b>${h.val==null?'–':eur(h.val)}</b></td><td class="n">${tot>0&&h.val!=null&&h.g!=='div'?pct(h.val/tot):''}</td></tr>`).join('')}</tbody></table></div>
+  const L=[]; for(const w of D.wallet){ if(w.a.hidden||w.kind!=='invest') continue; for(const h of w.H) if(h.k!=='cash') L.push([w,h]); } if(!L.length) return '';
+  const tot=sum(L,([,h])=>h.val||0);
+  return `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Investimentos por conta</h2><b>${eur(sum(L,([,h])=>h.val||0))}</b></div><div class="tw"><table><thead><tr><th>Posição</th><th>Conta</th><th class="n">Quantidade</th><th class="n">Valor</th><th class="n">Peso</th></tr></thead><tbody>
+   ${L.sort((a,b)=>(b[1].val||0)-(a[1].val||0)).map(([w,h])=>`<tr><td><span class="pill">${esc((CLASSES[h.cls]||CLASSES.security).l.split(' (')[0])}</span> ${esc(h.name)}</td><td>${accHtml(w.a)}</td><td class="n">${h.qty!=null?numFmt(h.qty,8):''}</td><td class="n ${cls(h.val||0)}"><b>${h.val==null?'–':eur(h.val)}</b></td><td class="n">${tot>0&&h.val!=null?pct(h.val/tot):''}</td></tr>`).join('')}</tbody></table></div>
    <div class="row" style="margin:8px 0 0"><button class="b gocontas">Gerir contas</button><button class="b" id="accq">${ico('redo')} Atualizar cotações</button><span class="mut">${esc(S.accMsg||'')}</span></div></div>`;
 }
 function vInv(D){
-  const I=D.inv; if(!I.n) return invAccCard(D)+'<div class="card">Importa o CSV de transações da DEGIRO para veres posições, custo médio e mais-valias. Para cripto, ouro, imobiliário ou outras corretoras, cria contas em <a href="#/movimentos/contas" class="gocontas">Movimentos › Contas</a>.</div>'+vQuotesCfg();
+  const I=D.inv; if(!I.n) return invAccCard(D)+'<div class="card">Importa o CSV de transações da DEGIRO para veres posições, custo médio e mais-valias. Para cripto, ouro ou outras corretoras, cria contas do tipo Investimento em <a href="#/movimentos/contas" class="gocontas">Movimentos › Contas</a>.</div>'+vQuotesCfg();
   const open=I.pos.filter(p=>p.qty>1e-6).sort((a,b)=>b.lots.reduce((x,l)=>x+l.cost,0)-a.lots.reduce((x,l)=>x+l.cost,0));
   const conv=(p,price)=> p.ccy==='EUR'?price : p.ccy==='USD'&&I.eurusd? price/I.eurusd : null;
   let totC=0,totV=0,allPriced=true;
@@ -1092,28 +1140,46 @@ function foreignCcys(){ const b=BASE(), s=new Set(); for(const a of (S.settings.
 function holdingRow(w,h){
   const qty=h.qty!=null?numFmt(h.qty,8)+(h.asset&&h.asset.unit?' '+esc(h.asset.unit):''):'', other=h.ccy&&h.ccy!==BASE();
   const name=h.k==='cash'?`Dinheiro${other?' ('+esc(h.ccy)+')':''}`:esc(h.name);
-  const sub=h.k==='cash'?`${h.n} movimentos`:h.k==='degiro'?`${h.n} posições · <a href="#/investimentos" class="goinv">ver em Investimentos</a>`:h.asset&&(CLASSES[h.asset.cls]||{}).val==='cot'?`${h.price!=null?money(h.price,h.ccy)+' por unidade':'sem preço'}${h.cost!=null&&h.qty>0?' · custo '+money(h.cost,h.ccy):''}`:`${h.n} valores registados`;
-  return `<tr data-acc="${esc(w.a.id)}" ${h.asset?`data-asset="${esc(h.asset.id)}"`:''}><td><span class="pill">${esc((CLASSES[h.cls]||CLASSES.other).l.split(' (')[0])}</span> ${name}<div class="mut" style="font-size:11px">${sub}</div></td><td class="n">${qty}</td>
+  const sub=h.k==='cash'?`${h.n} movimentos`:h.k==='degiro'?`${h.n} posições · <a href="#/investimentos" class="goinv">ver em Investimentos</a>`:`${h.price!=null?money(h.price,h.ccy)+' por unidade':'sem preço'}${h.cost!=null&&h.qty>0?' · custo '+money(h.cost,h.ccy):''}`;
+  return `<tr data-acc="${esc(w.a.id)}" ${h.asset?`data-asset="${esc(h.asset.id)}"`:''}><td><span class="pill">${esc((CLASSES[h.cls]||CLASSES.security).l.split(' (')[0])}</span> ${name}<div class="mut" style="font-size:11px">${sub}</div></td><td class="n">${qty}</td>
    <td class="n">${other?money(h.valCcy,h.ccy):''}</td><td class="n ${cls(h.val||0)}"><b>${h.val==null?(h.valCcy!=null?'<span class="neg" title="Falta o câmbio">sem câmbio</span>':'–'):eur(h.val)}</b></td>
    <td style="white-space:nowrap;text-align:right">${h.asset?`<button class="b hedit" title="Editar ou ver o histórico">Editar</button>`:''}</td></tr>`;
 }
-function accCard(w){ const a=w.a, cl=[...new Set(w.H.map(h=>(CLASSES[h.cls]||CLASSES.other).l.split(' (')[0]))].join(' · ');
-  return `<div class="card" data-acc="${esc(a.id)}"><div class="row" style="justify-content:space-between;margin-bottom:${w.H.length?6:0}px"><div class="row" style="margin:0;gap:10px">${accChip(a)}<div><b>${esc(a.name)}</b><div class="mut" style="font-size:12px">${esc(cl||'vazia')}${a.ccy&&a.ccy!==BASE()?' · '+esc(a.ccy):''}</div></div></div>
-   <div class="row" style="margin:0"><b class="${cls(w.val)}" style="font-size:17px">${eur(w.val)}</b></div></div>
-   ${w.H.length?`<div class="tw"><table><thead><tr><th>Posição</th><th class="n">Quantidade</th><th class="n">Valor na moeda</th><th class="n">Valor</th><th></th></tr></thead><tbody>${w.H.map(h=>holdingRow(w,h)).join('')}</tbody></table></div>`:''}
-   <div class="row" style="margin:8px 0 0;gap:6px"><button class="b accmov" title="Adicionar um movimento de dinheiro à mão">+ Movimento</button><button class="b acctrade" title="Registar uma compra ou venda de títulos, cripto ou metais">+ Operação</button><button class="b accval" title="Registar o valor de um imóvel, bem ou dívida">+ Valor</button>${w.n?'<button class="b accsee">Ver movimentos</button>':''}<button class="b accedit">Editar conta</button></div></div>`; }
+// empréstimos ligados a um bem, e o bem a que um empréstimo está ligado
+const loansOf=id=>(S.settings.accounts||[]).filter(x=>accKind(x)==='debt'&&!isCard(x)&&x.link===id);
+function accCard(w){ const a=w.a, k=w.kind, h=w.H[0], other=a.ccy&&a.ccy!==BASE(), D=CACHE;
+  const info=[kindLabel(a)];
+  if(movBased(a)&&k!=='invest') info.push(w.n+' movimentos');
+  if(!movBased(a)) info.push(h?`último valor ${fdate(h.upd)} · ${h.n} registados`:'sem valores registados');
+  if(other) info.push(esc(a.ccy)+(h&&h.valCcy!=null&&k!=='invest'?' '+money(h.valCcy,a.ccy):''));
+  let extra='';
+  if(k==='asset'){ const L=loansOf(a.id); if(L.length){ const ws=L.map(x=>D&&D.wallet.find(y=>y.a.id===x.id)).filter(Boolean), debt=sum(ws,y=>y.val||0);
+    extra=`<div class="mut" style="font-size:12px;margin-top:6px">Crédito ligado: ${ws.map(y=>esc(y.a.name)+' '+eur(y.val||0)).join(', ')} · <b>é teu: ${eur((w.val||0)+debt)}</b></div>`; } }
+  if(k==='debt'&&!isCard(a)&&a.link){ const b=accById(a.link); if(b) extra=`<div class="mut" style="font-size:12px;margin-top:6px">Ligado a ${accHtml(b)}</div>`; }
+  const btn=[];
+  if(movBased(a)) btn.push(`<button class="b accmov" title="Adicionar um movimento à mão">+ Movimento</button>`);
+  if(k==='invest') btn.push(`<button class="b acctrade" title="Registar uma compra ou venda de títulos, cripto ou metais">+ Operação</button>`);
+  if(!movBased(a)) btn.push(`<button class="b accval" title="Registar o ${k==='debt'?'capital em dívida':'valor'} numa data e ver o histórico">${k==='debt'?'+ Capital em dívida':'+ Valor'}</button>`);
+  if(w.n) btn.push('<button class="b accsee">Ver movimentos</button>');
+  btn.push('<button class="b accedit">Editar conta</button>');
+  return `<div class="card" data-acc="${esc(a.id)}"><div class="row" style="justify-content:space-between;margin:0"><div class="row" style="margin:0;gap:10px">${accChip(a)}<div><b>${esc(a.name)}</b><div class="mut" style="font-size:12px">${info.join(' · ')}</div></div></div>
+   <div class="row" style="margin:0"><b class="${cls(w.val)}" style="font-size:17px">${w.noRate?'<span class="neg" title="Falta o câmbio">sem câmbio</span>':eur(w.val)}</b></div></div>
+   ${k==='invest'&&w.H.length?`<div class="tw" style="margin-top:6px"><table><thead><tr><th>Posição</th><th class="n">Quantidade</th><th class="n">Valor na moeda</th><th class="n">Valor</th><th></th></tr></thead><tbody>${w.H.map(h=>holdingRow(w,h)).join('')}</tbody></table></div>`:''}
+   ${extra}<div class="row" style="margin:8px 0 0;gap:6px">${btn.join('')}</div></div>`; }
 function vContas(D){
   const W=D.wallet, vis=W.filter(w=>!w.a.hidden), hid=W.filter(w=>w.a.hidden), tot=sum(vis,w=>w.val||0), G=g=>sum(vis,w=>w.byG[g]||0);
-  const fc=foreignCcys(), fx=S.settings.fx||{}, quotable=(S.settings.assets||[]).some(x=>(CLASSES[x.cls]||{}).val==='cot'&&x.sym&&x.qsrc!=='none');
+  const fc=foreignCcys(), fx=S.settings.fx||{}, quotable=(S.settings.assets||[]).some(x=>x.sym&&x.qsrc!=='none');
+  const byKind=Object.entries(KINDS_ACC).map(([k,o])=>{ const L=vis.filter(w=>w.kind===k).sort((a,b)=>Math.abs(b.val||0)-Math.abs(a.val||0)); if(!L.length) return '';
+    return `<div class="row" style="justify-content:space-between;margin:16px 2px 6px"><h2 style="margin:0">${esc(ACC_GROUPS.find(x=>x[0]===o.g)[1])}</h2><b class="${cls(G(o.g))}">${eur(G(o.g))}</b></div>${L.map(accCard).join('')}`; }).join('');
   return `<div class="grid">
    <div class="kpi"><div class="l">Património líquido</div><div class="v ${cls(tot)}">${eur(tot,0)}</div><div class="s">${vis.length} contas</div></div>
    ${ACC_GROUPS.map(([g,l])=>`<div class="kpi"><div class="l">${l}</div><div class="v ${g==='div'&&G(g)?'neg':''}">${eur(G(g),0)}</div></div>`).join('')}</div>
   <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Contas</h2><div class="row" style="margin:0"><button class="b pri" id="accnew">+ Nova conta</button>${quotable||fc.length?`<button class="b" id="accq">${ico('redo')} Atualizar cotações</button>`:''}</div></div>
-   <div class="mut">Cada conta é um sítio (banco, corretora, carteira, cofre…) e guarda posições: dinheiro, títulos, cripto, metais, imóveis, outros bens ou dívidas. O dinheiro vem dos movimentos; títulos, cripto e metais das operações de compra e venda × cotação; imóveis, bens e dívidas dos valores que registas. As dívidas contam como património negativo.${S.accMsg?'<br><b>'+esc(S.accMsg)+'</b>':''}</div>
+   <div class="mut">Cada conta tem um tipo: <b>Dinheiro</b> (o saldo dos movimentos), <b>Investimento</b> (as posições compradas e vendidas × cotação, mais o dinheiro parado), <b>Bem</b> (o valor que registas em datas) ou <b>Dívida</b> (o cartão de crédito vive de movimentos; os empréstimos do capital em dívida que registas). As dívidas contam como património negativo.${S.accMsg?'<br><b>'+esc(S.accMsg)+'</b>':''}</div>
    <div class="row" style="margin:10px 0 0"><span class="mut">Moeda base</span><select id="baseccy">${ccyOpts(BASE())}</select>
     ${fc.map(c=>`<span class="mut" style="margin-left:8px">1 ${esc(c)} =</span><input class="fxin" data-c="${esc(c)}" inputmode="decimal" value="${esc(numFmt(fx[c]&&fx[c].rate))}" placeholder="câmbio" style="width:90px"><span class="mut">${esc(BASE())}${fx[c]&&fx[c].date?' · '+fdate(fx[c].date):''}</span>`).join('')}</div></div>
   <div class="card"><h2>Evolução do património</h2>${patrimonyChart(D)}<div class="mut">Valor de todas as contas no fim de cada mês, na moeda base com os câmbios atuais. Títulos, cripto e metais usam a quantidade nessa data e o último preço conhecido até lá.</div></div>
-  ${vis.slice().sort((a,b)=>(b.val||0)-(a.val||0)).map(accCard).join('')}
+  ${byKind}
   ${!W.length?'<div class="card mut">Ainda não há contas. Importa um extrato ou cria uma conta.</div>':''}
   ${hid.length?`<details class="card"><summary class="mut">Arquivadas (fora do património): ${hid.length}</summary>${hid.map(accCard).join('')}</details>`:''}`;
 }
@@ -1122,28 +1188,53 @@ function rawAccNames(){ const s=new Set(); for(const r of mergedRows()){ if(r.ac
 function closeModal(){ document.querySelectorAll('.modal').forEach(m=>m.remove()); S.aedit=S.medit=S.tedit=S.vedit=S.xedit=null; }
 function modal(html){ document.querySelectorAll('.modal').forEach(m=>m.remove()); const m=document.createElement('div'); m.className='modal'; m.innerHTML=`<div class="card">${html}</div>`; document.body.appendChild(m);
   m.addEventListener('mousedown',e=>{ if(e.target===m) closeModal(); }); const q=(s,ev,fn)=>m.querySelectorAll(s).forEach(e=>e.addEventListener(ev,fn)); return {m,q,v:s=>{ const e=m.querySelector(s); return e?e.value:null; }}; }
-function openAcc(id){ const a=id?accById(id):null; S.aedit={id:a?a.id:null,a:a?JSON.parse(JSON.stringify(a)):newAcc('','banco','azul')}; renderAcc(); }
+function openAcc(id){ const a=id?accById(id):null; S.aedit={id:a?a.id:null,a:a?JSON.parse(JSON.stringify(a)):newAcc('','banco','azul','cash')}; renderAcc(); }
+// tipos para onde a conta pode mudar sem perder dados: movimentos só em contas de movimentos, operações só em
+// investimento, valores registados só em bens e empréstimos
+function kindLocks(id){ if(!id) return {}; const D=derive(), w=D.wallet.find(x=>x.a.id===id); if(!w) return {};
+  const mov=w.n>0, trd=(S.settings.trades||[]).some(t=>t.acc===id)||isDegiroAcc(w.a), val=(S.settings.vals||[]).some(v=>v.acc===id), L={};
+  for(const k of ['cash','invest','asset','debt']) for(const card of k==='debt'?[true,false]:[k!=='asset']){
+    const why=mov&&!card&&k!=='invest'&&k!=='cash'?'tem movimentos':trd&&k!=='invest'?'tem operações de compra e venda':val&&card?'tem valores registados':'';
+    if(why) L[k+(k==='debt'?(card?':card':':loan'):'')]=why; }
+  return L; }
 function renderAcc(){
-  const ed=S.aedit; if(!ed) return; const a=ed.a, D=derive(), w=D.wallet.find(x=>x.a.id===ed.id), raws=rawAccNames(), others=(S.settings.accounts||[]).filter(x=>x.id!==ed.id);
-  const owner=n=>{ const o=accFind(n); return o&&o.id!==ed.id?o.name:''; }, used=w&&(w.n||w.H.some(h=>h.k!=='cash'));
-  const manualRows=(w?w.rows:[]).filter(t=>t.src==='manual').slice().reverse();
+  const ed=S.aedit; if(!ed) return; const a=ed.a, D=derive(), w=D.wallet.find(x=>x.a.id===ed.id), raws=rawAccNames(), k=accKind(a), lock=kindLocks(ed.id);
+  const others=(S.settings.accounts||[]).filter(x=>x.id!==ed.id&&accKind(x)===k&&movBased(x)===movBased(a));
+  const owner=n=>{ const o=accFind(n); return o&&o.id!==ed.id?o.name:''; }, used=w&&(w.n||w.H.length);
+  const manualRows=(w?w.rows:[]).filter(t=>t.src==='manual').slice().reverse(), mb=movBased(a), card=isCard(a);
+  const kLock=x=>x==='debt'?(lock['debt:card']&&lock['debt:loan']):lock[x], assets=(S.settings.accounts||[]).filter(x=>accKind(x)==='asset');
   const {m,q,v}=modal(`<h2>${ed.id?'Editar conta':'Nova conta'}</h2>
-   <div class="row"><input id="aname" placeholder="Nome, ex.: Carteira, Binance, Casa de Braga" value="${esc(a.name)}" style="flex:1"></div>
+   <div class="row"><input id="aname" placeholder="Nome, ex.: Conta à ordem, Binance, Casa de Braga, Crédito habitação" value="${esc(a.name)}" style="flex:1"></div>
+   <div style="margin-bottom:6px"><b style="font-size:13px">Tipo</b></div>
+   <div class="row" style="gap:6px;margin-bottom:4px">${Object.entries(KINDS_ACC).map(([x,o])=>`<button type="button" class="b kb ${k===x?'pri':''}" data-k="${x}" aria-pressed="${k===x}" ${kLock(x)&&k!==x?`disabled title="Não pode mudar: a conta ${esc(kLock(x))}"`:''}>${esc(o.l)}</button>`).join('')}</div>
+   <div class="mut" style="font-size:12px;margin-bottom:8px">${esc(KINDS_ACC[k].d)}</div>
+   ${k==='debt'?`<div class="row"><span class="mut">Tipo de dívida</span><select id="adebt">${Object.entries(DEBTS).map(([x,[l]])=>`<option value="${x}" ${(a.debt||'other')===x?'selected':''} ${lock[x==='card'?'debt:card':'debt:loan']&&(x==='card')!==card?'disabled':''}>${esc(l)}</option>`).join('')}</select>
+     ${card?'':`<span class="mut">Ligado ao bem</span><select id="alink"><option value="">— nenhum —</option>${assets.map(x=>`<option value="${esc(x.id)}" ${a.link===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select>`}</div>
+    <div class="mut" style="font-size:12px;margin-bottom:8px">${card?'Importa o extrato do cartão como o de um banco. As compras contam como despesa e aumentam a dívida. O pagamento do cartão a partir do banco deve ficar como «Transf. própria» nas duas contas, para não contar duas vezes.':'Regista o capital em dívida em datas (vem na app ou na caderneta do banco). Ligado a um bem, o bem mostra quanto é teu: o valor menos a dívida.'}</div>`:''}
    <div style="margin-bottom:6px"><b style="font-size:13px">Ícone</b></div>
-   <div class="icpick c-${esc(a.color)}">${ICON_GROUPS.map(([g,L])=>`<div class="mut" style="font-size:11px;margin:4px 0 2px">${esc(g)}</div><div>${L.map(([k,l])=>`<button type="button" class="b icb ${a.icon===k?'on':''}" data-k="${k}" title="${esc(l)}" aria-label="${esc(l)}" aria-pressed="${a.icon===k}">${iconSvg(k,'aic big')}</button>`).join('')}</div>`).join('')}</div>
+   <div class="icpick c-${esc(a.color)}">${ICON_GROUPS.map(([g,L])=>`<div class="mut" style="font-size:11px;margin:4px 0 2px">${esc(g)}</div><div>${L.map(([x,l])=>`<button type="button" class="b icb ${a.icon===x?'on':''}" data-k="${x}" title="${esc(l)}" aria-label="${esc(l)}" aria-pressed="${a.icon===x}">${iconSvg(x,'aic big')}</button>`).join('')}</div>`).join('')}</div>
    <div style="margin:8px 0 6px"><b style="font-size:13px">Cor</b></div>
-   <div class="colpick">${Object.entries(COLORS).map(([k,[l]])=>`<button type="button" class="colb c-${k} ${a.color===k?'on':''}" data-k="${k}" title="${esc(l)}" aria-label="${esc(l)}" aria-pressed="${a.color===k}"></button>`).join('')}</div>
-   <div class="row" style="margin-top:10px"><span class="mut">Moeda do dinheiro</span><select id="accy">${ccyOpts(a.ccy||BASE())}</select><span class="mut">Saldo inicial</span><input id="aopen" inputmode="decimal" value="${esc(numFmt(a.open||0,2))}" style="width:100px"></div>
-   <div class="mut" style="font-size:12px;margin-bottom:8px">O dinheiro da conta é o saldo que vem no extrato ou, sem ele, o saldo inicial mais os movimentos (importados ou escritos à mão).</div>
+   <div class="colpick">${Object.entries(COLORS).map(([x,[l]])=>`<button type="button" class="colb c-${x} ${a.color===x?'on':''}" data-k="${x}" title="${esc(l)}" aria-label="${esc(l)}" aria-pressed="${a.color===x}"></button>`).join('')}</div>
+   <div class="row" style="margin-top:10px"><span class="mut">Moeda</span><select id="accy">${ccyOpts(a.ccy||BASE())}</select>${mb?`<span class="mut">${card?'Em dívida no início':'Saldo inicial'}</span><input id="aopen" inputmode="decimal" value="${esc(numFmt(card?-(a.open||0):(a.open||0),2))}" style="width:100px">`:''}</div>
+   ${mb?`<div class="mut" style="font-size:12px;margin-bottom:8px">${card?'O saldo do cartão é o que vem no extrato ou, sem ele, a dívida inicial mais os movimentos.':'O dinheiro da conta é o saldo que vem no extrato ou, sem ele, o saldo inicial mais os movimentos (importados ou escritos à mão).'}</div>`:''}
    ${manualRows.length?`<details style="margin-bottom:8px"><summary class="mut">Movimentos escritos à mão (${manualRows.length})</summary><div class="tw"><table><tbody>${manualRows.slice(0,100).map(t=>`<tr><td>${fdate(t.date)}</td><td>${esc(t.desc)}</td><td class="n ${cls(t.amount)}">${money(t.amountOrig??t.amount,t.ccy||a.ccy)}</td><td><button class="b mdel" data-id="${esc(t.id)}" title="Apagar" aria-label="Apagar">${ico('trash')}</button></td></tr>`).join('')}</tbody></table></div></details>`:''}
-   <div style="margin-bottom:8px"><b style="font-size:13px">Nomes nos extratos ligados a esta conta</b><div class="mut" style="font-size:12px">Os movimentos importados com estes nomes ficam nesta conta. Junta vários para tratar dois extratos como a mesma conta.</div>
-    <div>${raws.map(n=>`<label class="chip" style="gap:6px;padding:2px 8px"><input type="checkbox" class="aal" value="${esc(n)}" ${(a.aliases||[]).includes(n)?'checked':''}>${esc(n)}${owner(n)?` <span class="mut" style="font-size:11px">(em ${esc(owner(n))})</span>`:''}</label>`).join(' ')||'<span class="mut">Nenhum extrato importado.</span>'}</div></div>
+   ${mb?`<div style="margin-bottom:8px"><b style="font-size:13px">Nomes nos extratos ligados a esta conta</b><div class="mut" style="font-size:12px">Os movimentos importados com estes nomes ficam nesta conta. Junta vários para tratar dois extratos como a mesma conta.</div>
+    <div>${raws.map(n=>`<label class="chip" style="gap:6px;padding:2px 8px"><input type="checkbox" class="aal" value="${esc(n)}" ${(a.aliases||[]).includes(n)?'checked':''}>${esc(n)}${owner(n)?` <span class="mut" style="font-size:11px">(em ${esc(owner(n))})</span>`:''}</label>`).join(' ')||'<span class="mut">Nenhum extrato importado.</span>'}</div></div>`:''}
    <label class="row" style="gap:6px"><input type="checkbox" id="ahid" ${a.hidden?'checked':''}>Arquivada (fica fora do património)</label>
    <div class="row" style="justify-content:space-between;margin:12px 0 0"><div class="row" style="margin:0">${ed.id?`<button class="b" id="adel">${ico('trash')} Apagar…</button>`:''}</div><div class="row" style="margin:0"><button class="b" id="acancel">Cancelar</button><button class="b pri" id="asave">Guardar</button></div></div>
-   ${ed.id?`<div id="adelbox" style="display:none;margin-top:10px" class="warn">${used?`Esta conta tem movimentos ou posições. Para a apagar, junta-a a outra conta (passa tudo para lá):<div class="row" style="margin:6px 0 0"><select id="amerge">${others.map(o=>`<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select><button class="b" id="amergego" ${others.length?'':'disabled'}>Juntar e apagar</button></div>`:`Apagar «${esc(a.name)}»? <button class="b" id="adelgo">Apagar</button>`}</div>`:''}`);
-  const keep=()=>{ a.name=v('#aname')??a.name; a.ccy=v('#accy')||a.ccy; const o=v('#aopen'); if(o!=null) a.open=num(o)||0;
+   ${ed.id?`<div id="adelbox" style="display:none;margin-top:10px" class="warn">${used?`Esta conta tem ${mb?'movimentos ou posições':'valores registados'}. Para a apagar, junta-a a outra conta do mesmo tipo (passa tudo para lá)${others.length?'':', ou apaga primeiro os dados'}:<div class="row" style="margin:6px 0 0"><select id="amerge">${others.map(o=>`<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select><button class="b" id="amergego" ${others.length?'':'disabled'}>Juntar e apagar</button></div>`:`Apagar «${esc(a.name)}»? <button class="b" id="adelgo">Apagar</button>`}</div>`:''}`);
+  const keep=()=>{ a.name=v('#aname')??a.name; a.ccy=v('#accy')||a.ccy; const o=v('#aopen'); if(o!=null) a.open=(num(o)||0)*(isCard(a)?-1:1);
+    const d=v('#adebt'); if(d) a.debt=d; const l=v('#alink'); if(l!=null) a.link=l||undefined;
     const al=m.querySelectorAll('.aal'); if(al.length) a.aliases=[...new Set([...(a.aliases||[]).filter(n=>!raws.includes(n)),...[...al].filter(e=>e.checked).map(e=>e.value)])];
     const h=m.querySelector('#ahid'); if(h) a.hidden=h.checked; };
+  // ao mudar de tipo, o ícone e a cor acompanham se ainda forem os do tipo anterior
+  const retype=(nk,nd)=>{ const ok=accKind(a), oi=kindIcon(ok,a.debt), oc=KINDS_ACC[ok].color, ni=kindIcon(nk,nd);
+    if(a.icon===oi||!ed.id&&!a.name) a.icon=ni; if(a.color===oc) a.color=KINDS_ACC[nk].color;
+    a.kind=nk; if(nk==='debt') a.debt=nd; else { delete a.debt; delete a.link; } if(nk==='debt'&&nd==='card') delete a.link; };
+  q('.kb','click',e=>{ keep(); const nk=e.currentTarget.dataset.k; if(nk===accKind(a)) return;
+    const nd=lock['debt:loan']?'card':lock['debt:card']?'mortgage':(a.aliases||[]).length?'card':'mortgage';
+    retype(nk,nk==='debt'?nd:undefined); renderAcc(); });
+  q('#adebt','change',()=>{ const d0=a.debt; keep(); const nd=a.debt; a.debt=d0; retype('debt',nd); renderAcc(); });
   q('.icb','click',e=>{ keep(); a.icon=e.currentTarget.dataset.k; renderAcc(); });
   q('.colb','click',e=>{ keep(); a.color=e.currentTarget.dataset.k; renderAcc(); });
   q('.mdel','click',async e=>{ keep(); if(!confirm('Apagar este movimento?')) return; await delManual(e.currentTarget.dataset.id); render(); renderAcc(); });
@@ -1153,6 +1244,7 @@ function renderAcc(){
   q('#amergego','click',async()=>{ const to=v('#amerge'); if(!to) return; await deleteAcc(ed.id,to); closeModal(); render(); toast('Contas juntas'); });
   q('#asave','click',async()=>{ keep(); a.name=(a.name||'').trim(); if(!a.name) return toast('Dá um nome à conta');
     if((S.settings.accounts||[]).some(x=>x.id!==ed.id&&x.name.toLowerCase()===a.name.toLowerCase())) return toast('Já existe uma conta com esse nome');
+    if(!movBased(a)){ a.aliases=[]; a.open=0; }
     await saveAcc(ed.id,a); closeModal(); render(); toast('Conta guardada'); });
 }
 // guarda uma conta: tira os nomes de extrato a outras contas, e atualiza as regras que usavam o nome antigo
@@ -1171,20 +1263,21 @@ async function deleteAcc(id,into){
     for(const x of (st.trades||[])) if(x.acc===id) x.acc=into; for(const x of (st.vals||[])) if(x.acc===id) x.acc=into;
     const b=S.batches[MANUAL_BATCH]; if(b&&b.rows.some(r=>r.accId===id)){ b.rows.forEach(r=>{ if(r.accId===id){ r.accId=into; r.account=t.name; } }); await saveBatch(b); } } }
   else { st.trades=(st.trades||[]).filter(x=>x.acc!==id); st.vals=(st.vals||[]).filter(x=>x.acc!==id); }
-  st.accounts=st.accounts.filter(x=>x.id!==id); if(S.f.acc===a.name) S.f.acc=''; pruneAssets();
+  st.accounts=st.accounts.filter(x=>x.id!==id); for(const x of st.accounts) if(x.link===id) x.link=into||undefined;
+  if(S.f.acc===a.name) S.f.acc=''; pruneAssets();
   await saveSettings();
 }
 // ativos que já não têm operações nem valores em nenhuma conta
 function pruneAssets(){ const st=S.settings, u=new Set([...(st.trades||[]).map(t=>t.asset),...(st.vals||[]).map(v=>v.asset)]); st.assets=(st.assets||[]).filter(x=>u.has(x.id)); }
 // ---------- formulários: operação (compra/venda) e valor ----------
-const COT_CLS=['security','crypto','metal'], EST_CLS=['property','other','debt'];
+const COT_CLS=['security','crypto','metal'];
 const clsOpts=(L,cur)=>L.map(k=>`<option value="${k}" ${cur===k?'selected':''}>${esc(CLASSES[k].l)}</option>`).join('');
 function newAssetFields(n){ const metal=n.cls==='metal';
-  return `<div class="row"><select id="ncls">${clsOpts(n.est?EST_CLS:COT_CLS,n.cls)}</select><input id="nname" placeholder="${n.est?'Nome, ex.: Casa de Braga, Crédito habitação':'Nome, ex.: Bitcoin, Vanguard All-World'}" value="${esc(n.name||'')}" style="flex:1;min-width:160px"><select id="nccy">${ccyOpts(n.ccy||BASE())}</select></div>
-   ${n.est?'':`<div class="row"><span class="mut">Cotação</span><select id="nqsrc">${[['fx','Cripto ou metal (Alpha Vantage)'],['stock','Ação ou ETF (Alpha Vantage)'],['none','Só à mão']].map(([k,l])=>`<option value="${k}" ${n.qsrc===k?'selected':''}>${l}</option>`).join('')}</select>
+  return `<div class="row"><select id="ncls">${clsOpts(COT_CLS,n.cls)}</select><input id="nname" placeholder="Nome, ex.: Bitcoin, Vanguard All-World" value="${esc(n.name||'')}" style="flex:1;min-width:160px"><select id="nccy">${ccyOpts(n.ccy||BASE())}</select></div>
+   <div class="row"><span class="mut">Cotação</span><select id="nqsrc">${[['fx','Cripto ou metal (Alpha Vantage)'],['stock','Ação ou ETF (Alpha Vantage)'],['none','Só à mão']].map(([k,l])=>`<option value="${k}" ${n.qsrc===k?'selected':''}>${l}</option>`).join('')}</select>
     ${n.qsrc!=='none'?`<input id="nsym" value="${esc(n.sym||'')}" placeholder="${n.qsrc==='fx'?'BTC, ETH, XAU…':'ex.: VWCE.DEX'}" style="width:110px">`:''}
     <span class="mut">Unidade</span>${metal?`<select id="nunit">${[['g','gramas'],['oz','onças troy']].map(([k,l])=>`<option value="${k}" ${n.unit===k?'selected':''}>${l}</option>`).join('')}</select>`:`<input id="nunit" value="${esc(n.unit||'')}" placeholder="ex.: BTC, un." style="width:80px">`}</div>
-    <div class="mut" style="font-size:12px;margin-bottom:8px">Ouro: símbolo XAU (prata XAG), cotado por onça e convertido para gramas se escolheres gramas. A chave da Alpha Vantage configura-se em Investimentos › Cotações.</div>`}`; }
+    <div class="mut" style="font-size:12px;margin-bottom:8px">Ouro: símbolo XAU (prata XAG), cotado por onça e convertido para gramas se escolheres gramas. A chave da Alpha Vantage configura-se em Investimentos › Cotações.</div>`; }
 function readNew(m,n){ const g=s=>{ const e=m.querySelector(s); return e?e.value:null; }; for(const [k,s] of [['cls','#ncls'],['name','#nname'],['ccy','#nccy'],['qsrc','#nqsrc'],['sym','#nsym'],['unit','#nunit']]){ const x=g(s); if(x!=null) n[k]=k==='sym'?x.trim().toUpperCase():x; } }
 // quantidade de um ativo numa conta (soma das operações)
 const heldQty=(accId,assetId)=>(S.settings.trades||[]).reduce((s,t)=>t.acc===accId&&t.asset===assetId?s+t.qty:s,0);
@@ -1212,41 +1305,36 @@ function renderTrade(){ const e=S.tedit; if(!e) return; const a=accById(e.accId)
     if(price!=null&&(!x.priceDate||e.date>=x.priceDate)){ x.price=price; x.priceDate=e.date; }
     await saveSettings(); closeModal(); render(); toast('Operação guardada'); });
 }
-function openVal(accId,assetId){ const own=(S.settings.vals||[]).filter(v=>v.acc===accId).map(v=>v.asset), L=(S.settings.assets||[]).filter(x=>EST_CLS.includes(x.cls)&&own.includes(x.id));
-  S.vedit={accId,asset:assetId||(L[0]?L[0].id:'new'),date:today(),value:'',n:{est:true,cls:'property',name:'',ccy:BASE()}}; renderVal(); }
-function renderVal(){ const e=S.vedit; if(!e) return; const a=accById(e.accId); if(!a) return; const own=(S.settings.vals||[]).filter(v=>v.acc===e.accId).map(v=>v.asset), L=(S.settings.assets||[]).filter(x=>EST_CLS.includes(x.cls)&&own.includes(x.id)), as=e.asset==='new'?null:assetById(e.asset), debt=(as?as.cls:e.n.cls)==='debt';
-  const {m,q,v}=modal(`<h2>Valor em ${accHtml(a)}</h2>
-   <div class="row"><span class="mut">Posição</span><select id="vas">${L.map(x=>`<option value="${esc(x.id)}" ${e.asset===x.id?'selected':''}>${esc(x.name)} (${esc(CLASSES[x.cls].l)})</option>`).join('')}<option value="new" ${e.asset==='new'?'selected':''}>Nova…</option></select></div>
-   ${e.asset==='new'?newAssetFields(e.n):''}
-   <div class="row"><input type="date" id="vdate" value="${esc(e.date)}"><span class="mut">${debt?'Capital em dívida':'Valor'} (${esc(as?as.ccy:e.n.ccy)})</span><input id="vval" inputmode="decimal" value="${esc(e.value)}" style="width:130px"></div>
-   ${debt?'<div class="mut" style="font-size:12px">Escreve o valor em dívida (positivo): conta como património negativo.</div>':''}
-   <div class="row" style="justify-content:flex-end;margin:12px 0 0"><button class="b" id="vcancel">Cancelar</button><button class="b pri" id="vsave">Guardar</button></div>`);
-  const keep=()=>{ e.asset=v('#vas')||e.asset; e.date=v('#vdate')||e.date; e.value=v('#vval')??e.value; readNew(m,e.n); };
-  q('#vas','change',()=>{ keep(); renderVal(); }); q('#ncls','change',()=>{ keep(); renderVal(); }); q('#nccy','change',()=>{ keep(); renderVal(); });
+// valor de um bem ou capital em dívida de um empréstimo, em datas (com o histórico para apagar)
+function openVal(accId){ S.vedit={accId,date:today(),value:''}; renderVal(); }
+function renderVal(){ const e=S.vedit; if(!e) return; const a=accById(e.accId); if(!a) return; const debt=accKind(a)==='debt', st=S.settings;
+  const vs=(st.vals||[]).filter(y=>y.acc===a.id).sort((p,q)=>q.date.localeCompare(p.date));
+  const {m,q,v}=modal(`<h2>${debt?'Capital em dívida':'Valor'} · ${accHtml(a)}</h2>
+   <div class="row"><input type="date" id="vdate" value="${esc(e.date)}"><span class="mut">${debt?'Capital em dívida':'Valor'} (${esc(a.ccy||BASE())})</span><input id="vval" inputmode="decimal" value="${esc(e.value)}" style="width:130px"><button class="b pri" id="vsave">Registar</button></div>
+   <div class="mut" style="font-size:12px;margin-bottom:8px">${debt?'Escreve quanto ainda deves nessa data (positivo): conta como património negativo.':'Quanto vale nessa data. O valor mantém-se até registares outro.'} Registar outra vez na mesma data substitui o valor.</div>
+   <b style="font-size:13px">Histórico</b><div class="tw"><table><tbody>${vs.map(y=>`<tr><td>${fdate(y.date)}</td><td class="n">${money(y.value,a.ccy||BASE())}</td><td><button class="b vdel" data-id="${esc(y.id)}" title="Apagar" aria-label="Apagar">${ico('trash')}</button></td></tr>`).join('')||'<tr><td class="mut">Nenhum valor registado.</td></tr>'}</tbody></table></div>
+   <div class="row" style="justify-content:flex-end;margin:12px 0 0"><button class="b" id="vcancel">Fechar</button></div>`);
   q('#vcancel','click',closeModal);
-  q('#vsave','click',async()=>{ keep(); const val=num(e.value); if(!e.date) return toast('Escolhe a data'); if(val==null) return toast('Escreve o valor'); if(e.asset==='new'&&!e.n.name.trim()) return toast('Dá um nome');
-    const st=S.settings; st.assets=st.assets||[]; st.vals=st.vals||[]; let x=as;
-    if(!x){ x={id:rid('s_'),cls:e.n.cls,name:e.n.name.trim(),ccy:e.n.ccy}; st.assets.push(x); }
-    st.vals=st.vals.filter(y=>!(y.acc===a.id&&y.asset===x.id&&y.date===e.date)); st.vals.push({id:rid('v_'),acc:a.id,asset:x.id,date:e.date,value:Math.abs(val)});
-    await saveSettings(); closeModal(); render(); toast('Valor guardado'); });
+  q('.vdel','click',async ev=>{ if(!confirm('Apagar este valor?')) return; st.vals=st.vals.filter(y=>y.id!==ev.currentTarget.dataset.id); await saveSettings(); render(); renderVal(); });
+  q('#vsave','click',async()=>{ e.date=v('#vdate'); e.value=v('#vval'); const val=num(e.value); if(!e.date) return toast('Escolhe a data'); if(val==null) return toast('Escreve o valor');
+    st.vals=(st.vals||[]).filter(y=>!(y.acc===a.id&&y.date===e.date)); st.vals.push({id:rid('v_'),acc:a.id,date:e.date,value:Math.abs(val)});
+    e.value=''; await saveSettings(); render(); renderVal(); toast('Valor registado'); });
 }
 // ---------- formulário: posição (ativo nesta conta) ----------
 function openAsset(accId,assetId){ const x=assetById(assetId); if(!x) return; S.xedit={accId,x:JSON.parse(JSON.stringify(x))}; renderAsset(); }
-function renderAsset(){ const e=S.xedit; if(!e) return; const a=accById(e.accId), x=e.x, cot=COT_CLS.includes(x.cls), st=S.settings;
-  const trs=(st.trades||[]).filter(t=>t.acc===e.accId&&t.asset===x.id).sort((p,q)=>q.date.localeCompare(p.date)), vs=(st.vals||[]).filter(v=>v.acc===e.accId&&v.asset===x.id).sort((p,q)=>q.date.localeCompare(p.date));
+function renderAsset(){ const e=S.xedit; if(!e) return; const a=accById(e.accId), x=e.x, st=S.settings;
+  const trs=(st.trades||[]).filter(t=>t.acc===e.accId&&t.asset===x.id).sort((p,q)=>q.date.localeCompare(p.date));
   const {m,q,v}=modal(`<h2>${esc(x.name)} <span class="mut" style="font-weight:400">em ${esc(a?a.name:'')}</span></h2>
-   <div class="row"><input id="xname" value="${esc(x.name)}" style="flex:1"><select id="xcls">${clsOpts(cot?COT_CLS:EST_CLS,x.cls)}</select><select id="xccy">${ccyOpts(x.ccy)}</select></div>
-   ${cot?`<div class="row"><span class="mut">Cotação</span><select id="xqsrc">${[['fx','Cripto ou metal (Alpha Vantage)'],['stock','Ação ou ETF (Alpha Vantage)'],['none','Só à mão']].map(([k,l])=>`<option value="${k}" ${x.qsrc===k?'selected':''}>${l}</option>`).join('')}</select><input id="xsym" value="${esc(x.sym||'')}" placeholder="símbolo" style="width:100px"><span class="mut">Unidade</span><input id="xunit" value="${esc(x.unit||'')}" style="width:70px"></div>
+   <div class="row"><input id="xname" value="${esc(x.name)}" style="flex:1"><select id="xcls">${clsOpts(COT_CLS,x.cls)}</select><select id="xccy">${ccyOpts(x.ccy)}</select></div>
+   <div class="row"><span class="mut">Cotação</span><select id="xqsrc">${[['fx','Cripto ou metal (Alpha Vantage)'],['stock','Ação ou ETF (Alpha Vantage)'],['none','Só à mão']].map(([k,l])=>`<option value="${k}" ${x.qsrc===k?'selected':''}>${l}</option>`).join('')}</select><input id="xsym" value="${esc(x.sym||'')}" placeholder="símbolo" style="width:100px"><span class="mut">Unidade</span><input id="xunit" value="${esc(x.unit||'')}" style="width:70px"></div>
     <div class="row"><span class="mut">Preço atual por unidade (${esc(x.ccy)})</span><input id="xprice" inputmode="decimal" value="${esc(numFmt(x.price))}" style="width:120px">${x.priceDate?`<span class="mut" style="font-size:12px">${fdate(x.priceDate)}</span>`:''}</div>
-    <b style="font-size:13px">Operações</b><div class="tw"><table><tbody>${trs.map(t=>`<tr><td>${fdate(t.date)}</td><td>${t.qty>0?'Compra':'Venda'}${t.note?' <span class="mut">('+esc(t.note)+')</span>':''}</td><td class="n">${numFmt(Math.abs(t.qty),8)}</td><td class="n">${t.price==null?'<span class="mut">custo desconhecido</span>':money(t.price,x.ccy)}</td><td><button class="b tdel" data-id="${esc(t.id)}" title="Apagar" aria-label="Apagar">${ico('trash')}</button></td></tr>`).join('')||'<tr><td class="mut">Nenhuma.</td></tr>'}</tbody></table></div>`
-   :`<b style="font-size:13px">Valores registados</b><div class="tw"><table><tbody>${vs.map(y=>`<tr><td>${fdate(y.date)}</td><td class="n">${money(y.value,x.ccy)}</td><td><button class="b vdel" data-id="${esc(y.id)}" title="Apagar" aria-label="Apagar">${ico('trash')}</button></td></tr>`).join('')||'<tr><td class="mut">Nenhum.</td></tr>'}</tbody></table></div>`}
-   <div class="row" style="justify-content:space-between;margin:12px 0 0"><button class="b" id="xdel">${ico('trash')} Apagar posição</button><div class="row" style="margin:0"><button class="b" id="xadd">${cot?'+ Operação':'+ Valor'}</button><button class="b" id="xcancel">Fechar</button><button class="b pri" id="xsave">Guardar</button></div></div>`);
-  const keep=()=>{ x.name=(v('#xname')||x.name).trim(); x.cls=v('#xcls')||x.cls; x.ccy=v('#xccy')||x.ccy; if(cot){ x.qsrc=v('#xqsrc')||x.qsrc; x.sym=(v('#xsym')||'').trim().toUpperCase(); x.unit=(v('#xunit')||'').trim(); const p=v('#xprice'); const pv=p.trim()===''?null:num(p); if(pv!==x.price){ x.price=pv; x.priceDate=pv==null?'':today(); if(pv!=null){ x.hist=(x.hist||[]).filter(h=>h.date!==today()); x.hist.push({date:today(),price:pv}); } } } };
+    <b style="font-size:13px">Operações</b><div class="tw"><table><tbody>${trs.map(t=>`<tr><td>${fdate(t.date)}</td><td>${t.qty>0?'Compra':'Venda'}${t.note?' <span class="mut">('+esc(t.note)+')</span>':''}</td><td class="n">${numFmt(Math.abs(t.qty),8)}</td><td class="n">${t.price==null?'<span class="mut">custo desconhecido</span>':money(t.price,x.ccy)}</td><td><button class="b tdel" data-id="${esc(t.id)}" title="Apagar" aria-label="Apagar">${ico('trash')}</button></td></tr>`).join('')||'<tr><td class="mut">Nenhuma.</td></tr>'}</tbody></table></div>
+   <div class="row" style="justify-content:space-between;margin:12px 0 0"><button class="b" id="xdel">${ico('trash')} Apagar posição</button><div class="row" style="margin:0"><button class="b" id="xadd">+ Operação</button><button class="b" id="xcancel">Fechar</button><button class="b pri" id="xsave">Guardar</button></div></div>`);
+  const keep=()=>{ x.name=(v('#xname')||x.name).trim(); x.cls=v('#xcls')||x.cls; x.ccy=v('#xccy')||x.ccy; { x.qsrc=v('#xqsrc')||x.qsrc; x.sym=(v('#xsym')||'').trim().toUpperCase(); x.unit=(v('#xunit')||'').trim(); const p=v('#xprice'); const pv=p.trim()===''?null:num(p); if(pv!==x.price){ x.price=pv; x.priceDate=pv==null?'':today(); if(pv!=null){ x.hist=(x.hist||[]).filter(h=>h.date!==today()); x.hist.push({date:today(),price:pv}); } } } };
   const saveX=async()=>{ const L=S.settings.assets, i=L.findIndex(y=>y.id===x.id); if(i>=0) L[i]=x; await saveSettings(); };
   q('.tdel','click',async ev=>{ keep(); if(!confirm('Apagar esta operação?')) return; st.trades=st.trades.filter(t=>t.id!==ev.currentTarget.dataset.id); await saveX(); pruneAssets(); await saveSettings(); render(); if(assetById(x.id)) renderAsset(); else closeModal(); });
-  q('.vdel','click',async ev=>{ keep(); if(!confirm('Apagar este valor?')) return; st.vals=st.vals.filter(y=>y.id!==ev.currentTarget.dataset.id); await saveX(); pruneAssets(); await saveSettings(); render(); if(assetById(x.id)) renderAsset(); else closeModal(); });
-  q('#xdel','click',async()=>{ if(!confirm('Apagar todas as operações e valores de «'+x.name+'» nesta conta?')) return; st.trades=(st.trades||[]).filter(t=>!(t.acc===e.accId&&t.asset===x.id)); st.vals=(st.vals||[]).filter(y=>!(y.acc===e.accId&&y.asset===x.id)); pruneAssets(); await saveSettings(); closeModal(); render(); });
-  q('#xadd','click',async()=>{ keep(); await saveX(); const id=x.id, ac=e.accId; closeModal(); render(); cot?openTrade(ac,id):openVal(ac,id); });
+  q('#xdel','click',async()=>{ if(!confirm('Apagar todas as operações de «'+x.name+'» nesta conta?')) return; st.trades=(st.trades||[]).filter(t=>!(t.acc===e.accId&&t.asset===x.id)); pruneAssets(); await saveSettings(); closeModal(); render(); });
+  q('#xadd','click',async()=>{ keep(); await saveX(); const id=x.id, ac=e.accId; closeModal(); render(); openTrade(ac,id); });
   q('#xcancel','click',closeModal);
   q('#xsave','click',async()=>{ keep(); if(!x.name) return toast('Dá um nome'); await saveX(); closeModal(); render(); toast('Guardado'); });
 }

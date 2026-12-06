@@ -13,7 +13,7 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 - **Categorias configuráveis:** as categorias e as regras de partida são genéricas. Podes mudá-las, apagá-las, repor as predefinidas e exportá-las ou importá-las em JSON.
 - **Importação de qualquer banco:** há formatos incluídos e podes criar o teu para qualquer CSV ou Excel, com pré-visualização.
 - **IA opcional, local ou na nuvem:** ao importar um extrato de um banco desconhecido, a IA descobre as colunas e cria o formato sozinha. Se o banco mudar o ficheiro, adapta o formato. Também organiza: descreves como queres as tuas categorias e a IA propõe categorias, subcategorias e regras a partir dos teus movimentos.
-- **Contas e património:** cada conta (banco, corretora, carteira física, cripto, cofre…) tem o ícone e a cor que escolheres e guarda posições: dinheiro (saldo dos movimentos), títulos, cripto e metais (operações de compra e venda × cotação), imóveis e outros bens (valores em datas) e dívidas, que contam como património negativo. Suporta várias moedas, com o euro como base por omissão. O Resumo mostra o património líquido e há um gráfico da sua evolução por liquidez, investimentos, bens e dívidas.
+- **Contas e património:** cada conta tem um tipo: **Dinheiro** (saldo dos movimentos), **Investimento** (títulos, cripto e metais pelas operações de compra e venda × cotação, mais o dinheiro parado), **Bem** (casa, carro… pelo valor que registas em datas) ou **Dívida**: o cartão de crédito vive dos movimentos do extrato e os empréstimos (habitação, pessoal, automóvel) do capital em dívida que registas, e podem ficar ligados a um bem para veres quanto é teu. Cada conta tem o ícone e a cor que escolheres, e há várias moedas, com o euro como base por omissão. O Resumo mostra o património líquido e há um gráfico da sua evolução por liquidez, investimentos, bens e dívidas.
 - **Investimentos:** posições, custo médio, mais-valias realizadas (FIFO), comissões e cotações opcionais via Alpha Vantage.
 - **Vários utilizadores:** cada um com os seus dados. O primeiro é o administrador.
 - **Cópias de segurança:** descarrega e restaura tudo num ficheiro JSON.
@@ -181,6 +181,7 @@ Ideias para próximas versões, sem ordem fixa.
 
 - [ ] Adicionar criptografia
 - [ ] Melhor gestão de multiutilizador
+- [ ] Contas partilhadas entre utilizadores, com quotas por titular
 - [ ] Backups automáticos cifrados
 
 ### Importação e movimentos
@@ -213,6 +214,8 @@ Ideias para próximas versões, sem ordem fixa.
 - [ ] Melhores fontes de API de investimentos
 - [x] Suporte para criptomoedas (operações × cotação)
 - [x] Várias moedas e dívidas no património
+- [x] Contas por tipo (dinheiro, investimento, bem, dívida), cartão de crédito e empréstimo ligado a um bem
+- [ ] Plano de amortização dos empréstimos e prestação dividida em capital, juros e seguros
 - [ ] Calendário de dividendos e rendimento passivo
 
 ### Ecossistema de apps

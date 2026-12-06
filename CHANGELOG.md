@@ -9,6 +9,25 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
+## 0.8.0 — 2026-12-06
+
+- **Contas mais simples: uma conta, um tipo.** Escolhes o tipo primeiro, e a conta só mostra o que faz
+  sentido para ele:
+  - **Dinheiro** (conta à ordem, poupança, carteira física): o saldo dos movimentos.
+  - **Investimento** (corretora, PPR, cripto, ouro): as posições, pelas operações de compra e venda ×
+    cotação, mais o dinheiro parado na conta. Conta tudo como investimento.
+  - **Bem** (casa, carro, terreno): o valor que registas em datas, com histórico.
+  - **Dívida**: o **cartão de crédito** vive dos movimentos (importa-se o extrato como o de um banco; as
+    compras são despesa e o pagamento a partir do banco é transferência própria); os **empréstimos**
+    (crédito habitação, pessoal, automóvel) vivem do capital em dívida que registas em datas.
+- **Empréstimo ligado a um bem:** liga o crédito habitação à casa e a casa mostra quanto é teu (o valor
+  menos a dívida).
+- Em Contas, as contas aparecem agrupadas por Liquidez, Investimentos, Bens e Dívidas, com o total de cada grupo.
+- O separador Investimentos mostra só as posições das contas de investimento.
+- As contas da 0.7 passam sozinhas: uma conta com movimentos e títulos divide-se em «Nome» (Dinheiro) e
+  «Nome · investimentos»; cada imóvel, bem ou dívida registado com valores passa a ser uma conta própria
+  (ou fica na mesma conta, se era a única coisa lá dentro).
+
 ## 0.7.0 — 2026-12-06
 
 - **Contas e ativos refeitos, sem tipos repetidos.** Uma conta é só *onde* está o dinheiro (banco,
