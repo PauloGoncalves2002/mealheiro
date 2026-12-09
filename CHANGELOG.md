@@ -9,6 +9,11 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
+## 0.11.1 — 2026-12-09
+
+- Cotações do Yahoo: a primeira maneira a tentar passa a ser a que funcionou no teste (user-agent curto,
+  sem sessão). Antes, depois de cada reinício do contentor, os primeiros pedidos davam 429 até a app mudar.
+
 ## 0.11.0 — 2026-12-09
 
 - **Definições › Cotações** (administrador): o registo dos últimos pedidos ao Yahoo Finance (hora, tipo,

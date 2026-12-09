@@ -48,8 +48,9 @@ function create(opts) {
   const hdrs = r => ['retry-after', 'content-type', 'server'].map(h => r.headers.get(h) ? h + ': ' + r.headers.get(h) : '').filter(Boolean).join(' · ');
   // Maneiras de falar com o Yahoo, por ordem. A que resultar fica a primeira a tentar.
   const PROFILES = [
-    { id: 'browser+sessao', ua: UA, session: true },
+    // o Yahoo recusa (429) o user-agent completo de browser vindo de um servidor, mas aceita o curto
     { id: 'ua-curto', ua: 'Mozilla/5.0', session: false },
+    { id: 'browser+sessao', ua: UA, session: true },
     { id: 'curl', ua: 'curl/8.5.0', session: false },
   ];
   let prof = 0;
@@ -126,7 +127,7 @@ function create(opts) {
   async function diagnose() {
     const out = [], params = { range: '5d', interval: '1d' };
     sess = null;
-    for (const [host, p] of [[hosts.q1, PROFILES[0]], [hosts.q2, PROFILES[0]], [hosts.q1, PROFILES[1]], [hosts.q2, PROFILES[2]], [hosts.q1, { id: 'sem-user-agent', ua: '', session: false }]]) {
+    for (const [host, p] of [[hosts.q1, PROFILES[1]], [hosts.q2, PROFILES[1]], [hosts.q1, PROFILES[0]], [hosts.q2, PROFILES[2]], [hosts.q1, { id: 'sem-user-agent', ua: '', session: false }]]) {
       const t0 = Date.now(), a = await attempt(host, '/v8/finance/chart/AAPL', params, p, 'teste');
       let ok = false; if (a.r) { try { const j = await a.r.json(); ok = !!(j && j.chart && j.chart.result); } catch (_) {} }
       out.push({ host: host.replace(/^https?:\/\//, ''), profile: p.id, status: a.r ? a.r.status : a.status, ok, ms: Date.now() - t0, note: a.why || '' });
