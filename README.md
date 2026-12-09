@@ -7,14 +7,14 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 ## O que faz
 
 - **Resumo interativo:** rendimento, gastos, poupança e saldo por período e um gráfico por ano, mês, semana ou dia com cores à escolha. Toca em qualquer mês para ver os movimentos.
-- **Rendimentos e Gastos:** cada um na sua página, com o detalhe por categoria e subcategoria, os maiores gastos e o rendimento de cada mês.
-- **Movimentos:** pesquisa, filtros, edição em massa, divisão de um movimento por várias categorias e exportação para CSV ou Excel (só o que está filtrado).
+- **Rendimentos e Despesas:** cada um na sua página, com o detalhe por categoria e subcategoria, as maiores despesas e o rendimento de cada mês.
+- **Movimentos:** pesquisa, filtros, edição em massa, divisão de um movimento por várias categorias (uma parte em «Transferências › De terceiros» fica fora das despesas), **abater** um reembolso de terceiros a uma despesa (a despesa fica dividida e o reembolso passa a fluxo de terceiros) e exportação para CSV ou Excel (só o que está filtrado).
 - **Regras automáticas:** cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data, dia do mês) e aplica-se quando todas ou qualquer uma se cumprem. As regras correm ao importar ou quando carregas num botão, por isso nunca mudam movimentos já classificados sem pedires.
 - **Categorias configuráveis:** as categorias e as regras de partida são genéricas. Podes mudá-las, apagá-las, repor as predefinidas e exportá-las ou importá-las em JSON.
 - **Importação de qualquer banco:** há formatos incluídos e podes criar o teu para qualquer CSV ou Excel, com pré-visualização.
 - **IA opcional, local ou na nuvem:** ao importar um extrato de um banco desconhecido, a IA descobre as colunas e cria o formato sozinha. Se o banco mudar o ficheiro, adapta o formato. Também organiza: descreves como queres as tuas categorias e a IA propõe categorias, subcategorias e regras a partir dos teus movimentos.
 - **Contas e património:** cada conta tem um tipo: **Dinheiro** (saldo dos movimentos), **Investimento** (títulos, cripto e metais pelas operações de compra e venda × cotação, mais o dinheiro parado), **Bem** (casa, carro… pelo valor que registas em datas) ou **Dívida**: o cartão de crédito vive dos movimentos do extrato e os empréstimos (habitação, pessoal, automóvel) do capital em dívida que registas, e podem ficar ligados a um bem para veres quanto é teu. Cada conta tem o ícone e a cor que escolheres, e há várias moedas, com o euro como base por omissão. O Resumo mostra o património líquido e há um gráfico da sua evolução por liquidez, investimentos, bens e dívidas.
-- **Investimentos:** posições, custo médio, mais-valias realizadas (FIFO) e comissões. As cotações das posições da DEGIRO vêm sozinhas do Yahoo Finance (sem chave): o símbolo é encontrado pelo ISIN e podes corrigi-lo. Com o histórico diário de preços, o gráfico mostra o lucro **realizado**, o **não realizado** e o total dia a dia. Para outros ativos há cotações opcionais via Alpha Vantage.
+- **Património:** a visão geral (património líquido, evolução, investimentos e bens) e uma sub-aba por conta de investimento e por bem, com as posições, os valores registados e a evolução do valor. Na conta da DEGIRO: posições, custo médio, mais-valias realizadas (FIFO) e comissões. As cotações das posições da DEGIRO vêm sozinhas do Yahoo Finance (sem chave): o símbolo é encontrado pelo ISIN e podes corrigi-lo. Com o histórico diário de preços, o gráfico mostra o lucro **realizado**, o **não realizado** e o total dia a dia. Para outros ativos há cotações opcionais via Alpha Vantage.
 - **Vários utilizadores:** cada um com os seus dados. O primeiro é o administrador.
 - **Cópias de segurança:** descarrega e restaura tudo num ficheiro JSON.
 
@@ -22,7 +22,7 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 
 | Formato | Ficheiro | Notas |
 |---|---|---|
-| DEGIRO | CSV de transações | Alimenta o separador Investimentos |
+| DEGIRO | CSV de transações | Alimenta a conta da DEGIRO em Património |
 | Crédito Agrícola | Excel de movimentos | |
 | Moey | PDF do extrato mensal | Verifica a cadeia de saldos |
 | Caixa Geral de Depósitos | PDF «Consulta de movimentos» | |

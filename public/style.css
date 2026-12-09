@@ -166,3 +166,4 @@ h2 .aic{width:18px;height:18px}
 .colpick{display:flex;flex-wrap:wrap;gap:8px}.colb{width:30px;height:30px;border-radius:999px;border:2px solid var(--surface);background:var(--ac);cursor:pointer;padding:0;box-shadow:0 0 0 1px var(--line)}
 .colb.on{box-shadow:0 0 0 2px var(--ac)}
 
+tr.patgo{cursor:pointer}tr.patgo:hover td{background:var(--chip)}
