@@ -746,16 +746,16 @@ async function loadMarket(D,force){
     const r=await api('market/history',{method:'POST',body:{items,fx,refresh:!!force}});
     S.mkt=r; CACHE=null; let n=0, changed=false; const fail=[], stale=new Set();
     for(const p of D.inv.pos){ const it=r.items&&r.items[p.isin]; if(!it||p.qty<=1e-6) continue;
-      if(!it.prices||!it.prices.length){ fail.push(p.name.slice(0,28)+(it.symbol?' ('+it.symbol+')':'')+': '+(it.error||'sem preços')); continue; }
+      if(!it.prices||!it.prices.length){ fail.push([it.error||'sem preços',p.name.slice(0,28)]); continue; }
       if(it.stale) stale.add(it.symbol);
-      const q=Invest.lastIn(it,r.fx,p.ccy); if(!q){ fail.push(p.name.slice(0,28)+': sem câmbio '+it.currency+'→'+p.ccy); continue; }
+      const q=Invest.lastIn(it,r.fx,p.ccy); if(!q){ fail.push(['sem câmbio '+it.currency+'→'+p.ccy,p.name.slice(0,28)]); continue; }
       const v=+q.price.toPrecision(8), o=S.settings.quotes[p.isin]||{};
       if(S.settings.prices[p.isin]!==v||o.date!==q.date||o.sym!==it.symbol){ S.settings.prices[p.isin]=v; S.settings.quotes[p.isin]={sym:it.symbol,date:q.date,src:'yahoo'}; changed=true; }
       n++; }
     const usd=r.fx&&r.fx.USD&&r.fx.USD.prices; if(usd&&usd.length){ const v=+(1/usd.at(-1)[1]).toFixed(4); if(v>0&&S.settings.eurusd!==v){ S.settings.eurusd=v; changed=true; } }
     if(changed) await saveSettings();
     const open=D.inv.pos.filter(p=>p.qty>1e-6).length;
-    S.qmsg=`Cotações do Yahoo Finance: ${n} de ${open} posições com preço.`+(stale.size?' O Yahoo não respondeu, a usar as últimas guardadas para '+[...stale].join(', ')+'.':'')+(fail.length?' Sem preço: '+fail.join('; ').slice(0,400)+'.':'');
+    S.qmsg=`Cotações do Yahoo Finance: ${n} de ${open} posições com preço.`+(stale.size?' O Yahoo não respondeu, a usar as últimas guardadas para '+[...stale].join(', ')+'.':'')+(fail.length?' Sem preço: '+Object.entries(fail.reduce((o,[e,n])=>((o[e]=o[e]||[]).push(n),o),{})).map(([e,ns])=>(ns.length>3?ns.length+' posições':ns.join(', '))+' ('+e+')').join('; ').slice(0,400)+'.':'');
   }catch(e){ S.qmsg='Não consegui obter cotações do Yahoo: '+e.message+'. Podes escrever os preços à mão.'; }
   S.mktBusy=false; render();
 }
