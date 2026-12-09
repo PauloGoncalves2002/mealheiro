@@ -9,10 +9,26 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
-## 0.11.1 — 2026-12-09
+## 0.12.1 — 2026-12-09
 
 - Cotações do Yahoo: a primeira maneira a tentar passa a ser a que funcionou no teste (user-agent curto,
   sem sessão). Antes, depois de cada reinício do contentor, os primeiros pedidos davam 429 até a app mudar.
+
+## 0.12.0 — 2026-12-09
+
+- **Abates com as categorias e a divisão de transações.** Abater um reembolso a uma despesa passa a fazer o
+  mesmo que farias à mão: a entrada fica em **Transferências › De terceiros** (fluxo de terceiros) e a despesa
+  fica **dividida**, com o que pagaste por ti na categoria dela e o reembolso numa parte De terceiros. Vês e
+  mudas a divisão no botão da tesoura, e **Desfazer** repõe as duas como estavam. Os abates feitos na 0.10 e
+  0.11 passam para este formato sozinhos.
+- Em qualquer divisão, uma parte em **Transferências › De terceiros** conta como fluxo de terceiros e uma em
+  **Transferências › Internas** como transferência própria: nenhuma conta como despesa ou rendimento.
+- O menu **Gastos** passa a **Despesas** (`#/despesas`).
+- O menu **Investimentos** passa a **Património** (`#/patrimonio`), com uma **Visão geral** (património
+  líquido, evolução, a lista dos investimentos e bens e as posições por conta) e uma **sub-aba por cada conta
+  de investimento e cada bem**, com o valor, as posições ou os valores registados e a evolução do valor. A
+  conta da DEGIRO mostra lá as posições, as cotações e o lucro realizado e não realizado. Os endereços antigos
+  continuam a funcionar.
 
 ## 0.11.0 — 2026-12-09
 
