@@ -10,10 +10,14 @@ const Market = require('../server/market.js');
 const Invest = require('../public/invest.js');
 
 const ts = d => Date.parse(d + 'T08:00:00Z') / 1000;
-let calls = [], down = false;
+let calls = [], down = false, crumbs = [], fail429 = 0;
 const yahoo = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'); calls.push(u.pathname);
+  if (u.pathname === '/fc') { res.writeHead(404, { 'set-cookie': 'A3=sessao; Path=/; Domain=.yahoo.com' }); return res.end(); }
+  if (u.pathname === '/v1/test/getcrumb') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end(req.headers.cookie === 'A3=sessao' ? 'migalha1' : ''); }
   if (down) { res.writeHead(500); return res.end(); }
+  crumbs.push(u.searchParams.get('crumb') + '|' + (req.headers.cookie || ''));
+  if (fail429 > 0) { fail429--; res.writeHead(429); return res.end(); }
   res.setHeader('content-type', 'application/json');
   if (u.pathname === '/v1/finance/search') {
     return res.end(JSON.stringify({ quotes: [
@@ -40,7 +44,7 @@ let M, dir;
 test.before(async () => {
   await new Promise(r => yahoo.listen(0, '127.0.0.1', r));
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mealheiro-mkt-'));
-  M = Market.create({ dataDir: dir, base: `http://127.0.0.1:${yahoo.address().port}` });
+  M = Market.create({ dataDir: dir, base: `http://127.0.0.1:${yahoo.address().port}`, gapMs: 0, retryMs: [0, 5, 5], blockMs: 50 });
 });
 test.after(() => { yahoo.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
@@ -100,4 +104,20 @@ test('lucro não realizado dia a dia (FIFO, câmbio e posições sem cotação)'
   assert.deepStrictEqual(Invest.lastIn(mkt.items.A, mkt.fx, 'USD'), { date: '2026-01-06', price: 20 });
   assert.deepStrictEqual(Invest.lastIn(mkt.items.A, mkt.fx, 'EUR'), { date: '2026-01-06', price: 10 });
   assert.strictEqual(Invest.timeline([], mkt).length, 0);
+});
+
+test('cookie e crumb como o yfinance; 429 tenta de novo e, se não passar, pára uns minutos', async () => {
+  assert.ok(crumbs.length && crumbs.every(c => c === 'migalha1|A3=sessao'));
+  // um 429 passageiro: a segunda tentativa resulta
+  fail429 = 1;
+  let r = await M.load({ items: [{ isin: 'US0000000003', symbol: 'NOVO', from: '2026-01-01' }] });
+  assert.strictEqual(r.items.US0000000003.prices.length, 2);
+  // 429 em todas as tentativas: erro, e os pedidos seguintes nem saem até passar o bloqueio
+  fail429 = 3;
+  r = await M.load({ items: [{ isin: 'US0000000004', symbol: 'OUTRO', from: '2026-01-01' }, { isin: 'US0000000005', symbol: 'MAIS', from: '2026-01-01' }] });
+  assert.match(r.items.US0000000004.error, /429/); assert.match(r.items.US0000000005.error, /429/);
+  assert.strictEqual(fail429, 0);
+  await new Promise(res => setTimeout(res, 60));
+  r = await M.load({ items: [{ isin: 'US0000000005', symbol: 'MAIS', from: '2026-01-01' }] });
+  assert.strictEqual(r.items.US0000000005.prices.length, 2);
 });

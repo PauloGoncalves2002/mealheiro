@@ -28,16 +28,61 @@ const EUR_SUFFIX = ['DE', 'AS', 'PA', 'MI', 'MC', 'BR', 'LS', 'F', 'VI', 'HE', '
 function create(opts) {
   const dir = path.join(opts.dataDir, 'cache', 'yahoo');
   const base = (opts.base || '').replace(/\/+$/, '');
-  const hosts = base ? { q1: base, q2: base } : { q1: 'https://query1.finance.yahoo.com', q2: 'https://query2.finance.yahoo.com' };
+  const hosts = base ? { q1: base, q2: base, fc: base + '/fc' } : { q1: 'https://query1.finance.yahoo.com', q2: 'https://query2.finance.yahoo.com', fc: 'https://fc.yahoo.com/' };
   const ttl = (opts.ttlHours > 0 ? opts.ttlHours : 6) * 3600e3;
   const searchTtl = 30 * DAY;
   const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
   const busy = new Map();
 
-  async function getJson(url) {
-    const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
-    if (!r.ok) throw new Error('Yahoo respondeu ' + r.status + (r.status === 429 ? ' (demasiados pedidos)' : ''));
-    return r.json();
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const wait = opts.wait || sleep;
+  // Sessão como a do yfinance: cookie de fc.yahoo.com e «crumb» de /v1/test/getcrumb. Sem ela o Yahoo
+  // responde muitas vezes 429 a pedidos que não vêm de um browser.
+  let sess = null;
+  async function session(renew) {
+    if (sess && !renew && Date.now() - sess.at < 6 * 3600e3) return sess;
+    const s = { cookie: '', crumb: '', at: Date.now() };
+    try {
+      const r = await fetch(hosts.fc, { headers: { 'User-Agent': UA }, redirect: 'manual', signal: AbortSignal.timeout(10000) });
+      const set = typeof r.headers.getSetCookie === 'function' ? r.headers.getSetCookie() : [r.headers.get('set-cookie') || ''];
+      s.cookie = set.map(c => c.split(';')[0]).filter(c => c.includes('=')).join('; ');
+      if (s.cookie) {
+        const c = await fetch(hosts.q1 + '/v1/test/getcrumb', { headers: { 'User-Agent': UA, Cookie: s.cookie }, signal: AbortSignal.timeout(10000) });
+        const t = c.ok ? (await c.text()).trim() : '';
+        if (t && t.length < 40 && !/[<{\s]/.test(t)) s.crumb = t;
+      }
+    } catch (_) { /* segue sem sessão */ }
+    return (sess = s);
+  }
+  // Um pedido de cada vez, com um pequeno intervalo (o Yahoo corta rajadas). Depois de um 429 que não passa
+  // com novas tentativas, pára durante uns minutos em vez de insistir (e piorar o bloqueio).
+  let chain = Promise.resolve(), lastAt = 0, blockedUntil = 0;
+  const gap = opts.gapMs != null ? opts.gapMs : 400;
+  function getJson(pathq, params) {
+    const job = chain.then(async () => {
+      if (Date.now() < blockedUntil) throw new Error('O Yahoo está a limitar os pedidos (429); tenta outra vez daqui a uns minutos');
+      const delays = opts.retryMs || [0, 2000, 6000];
+      let last = null;
+      for (let i = 0; i < delays.length; i++) {
+        if (delays[i]) await wait(delays[i]);
+        const since = Date.now() - lastAt; if (since < gap) await wait(gap - since);
+        const s = await session(i === 2), host = i % 2 ? hosts.q2 : hosts.q1;
+        const q = new URLSearchParams(params); if (s.crumb) q.set('crumb', s.crumb);
+        lastAt = Date.now();
+        let r;
+        try { r = await fetch(host + pathq + '?' + q, { headers: { 'User-Agent': UA, Accept: 'application/json', ...(s.cookie ? { Cookie: s.cookie } : {}) }, signal: AbortSignal.timeout(15000) }); }
+        catch (e) { last = new Error('Yahoo inacessível: ' + (e.cause && e.cause.code || e.message)); continue; }
+        if (r.ok) return r.json();
+        last = new Error('Yahoo respondeu ' + r.status + (r.status === 429 ? ' (demasiados pedidos)' : ''));
+        // 404 de um símbolo que não existe: não vale a pena tentar de novo
+        if (r.status === 404 || r.status === 400) { try { const j = await r.json(); if (j && j.chart) return j; } catch (_) {} throw last; }
+        if (r.status === 401 || r.status === 403) sess = null;
+      }
+      if (/ 429/.test(last.message)) blockedUntil = Date.now() + (opts.blockMs != null ? opts.blockMs : 10 * 60e3);
+      throw last;
+    });
+    chain = job.catch(() => {});
+    return job;
   }
   const file = (name) => path.join(dir, name);
   const symFile = (s) => file('chart-' + s.replace(/[^A-Za-z0-9.\-]/g, c => '_' + c.charCodeAt(0).toString(16)) + '.json');
@@ -57,7 +102,7 @@ function create(opts) {
       const c = cache[isin];
       if (c && Date.now() - c.at < searchTtl) return c.quotes;
       try {
-        const j = await getJson(`${hosts.q2}/v1/finance/search?` + new URLSearchParams({ q: isin, quotesCount: '10', newsCount: '0', listsCount: '0', enableFuzzyQuery: 'false' }));
+        const j = await getJson('/v1/finance/search', ({ q: isin, quotesCount: '10', newsCount: '0', listsCount: '0', enableFuzzyQuery: 'false' }));
         const quotes = ((j && j.quotes) || []).filter(q => q && q.symbol && SYM_RE.test(q.symbol)).slice(0, 10)
           .map(q => ({ symbol: q.symbol, name: String(q.longname || q.shortname || '').slice(0, 80), exchange: String(q.exchDisp || q.exchange || '').slice(0, 30), type: String(q.typeDisp || q.quoteType || '').slice(0, 20) }));
         const fresh = (await readJson(file('search.json'))) || {};
@@ -83,7 +128,7 @@ function create(opts) {
   // ---------- histórico diário ----------
   async function fetchChart(sym, fromMs) {
     const p1 = Math.floor(fromMs / 1000), p2 = Math.floor(Date.now() / 1000) + 86400;
-    const j = await getJson(`${hosts.q1}/v8/finance/chart/${encodeURIComponent(sym)}?` + new URLSearchParams({ period1: String(p1), period2: String(p2), interval: '1d', events: 'split', includeAdjustedClose: 'false' }));
+    const j = await getJson(`/v8/finance/chart/${encodeURIComponent(sym)}`, { period1: String(p1), period2: String(p2), interval: '1d', events: 'split', includeAdjustedClose: 'false' });
     const res = j && j.chart && j.chart.result && j.chart.result[0];
     if (!res) { const err = j && j.chart && j.chart.error; throw new Error(err ? String(err.description || err.code).slice(0, 160) : 'sem dados'); }
     const meta = res.meta || {}, off = (+meta.gmtoffset || 0) * 1000;
@@ -168,7 +213,7 @@ function create(opts) {
     };
     // poucos pedidos em paralelo, para não irritar o Yahoo
     const queue = items.slice();
-    await Promise.all([0, 1, 2].map(async () => { while (queue.length) await one(queue.shift()); }));
+    await Promise.all([0, 1].map(async () => { while (queue.length) await one(queue.shift()); }));
     if (minFrom === '9999-12-31') minFrom = new Date(Date.now() - 365 * DAY).toISOString().slice(0, 10);
     ccys.delete('EUR');
     for (const c of ccys) {
