@@ -104,6 +104,10 @@ test('lucro não realizado dia a dia (FIFO, câmbio e posições sem cotação)'
   assert.deepStrictEqual(Invest.lastIn(mkt.items.A, mkt.fx, 'USD'), { date: '2026-01-06', price: 20 });
   assert.deepStrictEqual(Invest.lastIn(mkt.items.A, mkt.fx, 'EUR'), { date: '2026-01-06', price: 10 });
   assert.strictEqual(Invest.timeline([], mkt).length, 0);
+  // o que a carteira tinha em cada dia, posição a posição
+  const by = Invest.timeline(tx, mkt, '2026-01-06', { by: true }).map(x => Object.fromEntries(Object.entries(x.by).map(([k, v]) => [k, r(v)])));
+  assert.deepStrictEqual(by, [{ A: 110, B: 50 }, { A: 45, B: 50 }, { A: 60, B: 50 }]);
+  assert.strictEqual(tl[0].by, undefined);
 });
 
 test('cookie e crumb como o yfinance; 429 tenta de novo e, se não passar, pára uns minutos', async () => {
