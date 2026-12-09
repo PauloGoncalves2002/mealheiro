@@ -9,6 +9,17 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
+## 0.11.0 — 2026-12-09
+
+- **Definições › Cotações** (administrador): o registo dos últimos pedidos ao Yahoo Finance (hora, tipo,
+  resposta, tempo, e o detalhe do Yahoo quando falha) e o botão **Testar ligação ao Yahoo**, que experimenta
+  várias maneiras de pedir uma cotação conhecida e mostra qual funciona. Os pedidos que falham também
+  aparecem nos logs do contentor, com o prefixo `[yahoo]`.
+- Quando uma maneira de pedir falha com 429, a app experimenta outras (outro user-agent, sem sessão) e fica
+  com a que resultar.
+- A pausa depois de um 429 passa de 10 para 5 minutos, e «Atualizar cotações» passa por cima dela se já
+  passou um minuto.
+
 ## 0.10.1 — 2026-12-09
 
 - **Cotações do Yahoo: menos recusas «429 (demasiados pedidos)».** O servidor abre uma sessão como a do

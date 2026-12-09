@@ -274,6 +274,9 @@ async function handleApi(req, res, url) {
     if (!CFG.yahoo) throw httpErr(503, 'As cotações do Yahoo estão desligadas neste servidor (YAHOO=off)');
     return send(res, 200, await market().load(await readBody(req, 256 * 1024)));
   }
+  // diagnóstico das cotações (só administradores: o registo mostra os símbolos de todos os utilizadores)
+  if (p === 'market/log' && m === 'GET') { if (!u.admin) throw httpErr(403, 'Só um administrador vê o registo'); return send(res, 200, { enabled: CFG.yahoo, ...market().status() }); }
+  if (p === 'market/test' && m === 'POST') { if (!u.admin) throw httpErr(403, 'Só um administrador pode testar'); return send(res, 200, await market().diagnose()); }
   // inteligência artificial (a chave nunca volta para o browser)
   if (p === 'ai' && m === 'GET') {
     const c = await readJson(aiFile(u.id), {}) || {}, env = AI.envConfig();
