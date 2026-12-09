@@ -755,7 +755,7 @@ async function loadMarket(D,force){
     const usd=r.fx&&r.fx.USD&&r.fx.USD.prices; if(usd&&usd.length){ const v=+(1/usd.at(-1)[1]).toFixed(4); if(v>0&&S.settings.eurusd!==v){ S.settings.eurusd=v; changed=true; } }
     if(changed) await saveSettings();
     const open=D.inv.pos.filter(p=>p.qty>1e-6).length;
-    S.qmsg=`Cotações do Yahoo Finance: ${n} de ${open} posições com preço.`+(stale.size?' O Yahoo não respondeu, a usar as últimas guardadas para '+[...stale].join(', ')+'.':'')+(fail.length?' Sem preço: '+Object.entries(fail.reduce((o,[e,n])=>((o[e]=o[e]||[]).push(n),o),{})).map(([e,ns])=>(ns.length>3?ns.length+' posições':ns.join(', '))+' ('+e+')').join('; ').slice(0,400)+'.':'');
+    S.qmsg=`Cotações do Yahoo Finance: ${n} de ${open} posições com preço.`+(stale.size?' O Yahoo não respondeu, a usar as últimas guardadas para '+[...stale].join(', ')+'.':'')+(fail.length?' Sem preço: '+Object.entries(fail.reduce((o,[e,n])=>((o[e]=o[e]||[]).push(n),o),{})).map(([e,ns])=>(ns.length>3?ns.length+' posições':ns.join(', '))+' ('+e+')').join('; ').slice(0,400)+'.':'')+(fail.length&&S.me&&S.me.admin?' Detalhes em Definições › Cotações.':'');
   }catch(e){ S.qmsg='Não consegui obter cotações do Yahoo: '+e.message+'. Podes escrever os preços à mão.'; }
   S.mktBusy=false; render();
 }
@@ -1576,8 +1576,27 @@ async function aiSave(){ const e=S.aiEdit; if(!e) return;
   if(e.clearKey) body.apiKey=''; else if(e.apiKey) body.apiKey=e.apiKey;
   await api('ai',{method:'PUT',body}); S.ai=await api('ai'); S.aiEdit=null; }
 function vDef(D){
-  const sec=S.sec.def, f={ai:vAI,data:()=>vData(D),acct:vAccount,users:()=>S.me&&S.me.admin?vUsers():vLook(),about:vAbout}[sec]||vLook;
+  const sec=S.sec.def, f={ai:vAI,data:()=>vData(D),acct:vAccount,users:()=>S.me&&S.me.admin?vUsers():vLook(),mkt:vMkt,about:vAbout}[sec]||vLook;
   return subnav('def')+f();
+}
+// Definições › Cotações: registo dos pedidos ao Yahoo e teste de ligação (só administradores)
+async function loadMktLog(){ try{ S.mktLog=await api('market/log'); }catch(e){ S.mktLog={error:e.message}; } render(); }
+async function testMkt(){ S.mktTest={busy:true}; render(); try{ S.mktTest=await api('market/test',{method:'POST',body:{}}); }catch(e){ S.mktTest={error:e.message}; } await loadMktLog(); }
+const hhmm=iso=>{ try{ return new Date(iso).toLocaleTimeString('pt-PT'); }catch(_){ return iso; } };
+function vMkt(){
+  if(!(S.me&&S.me.admin)) return '<div class="card"><h2>Cotações</h2><div class="mut">O registo das cotações só está disponível para o administrador.</div></div>';
+  if(!S.mktLog){ setTimeout(loadMktLog,0); return '<div class="card">A carregar o registo…</div>'; }
+  const L=S.mktLog, T=S.mktTest;
+  if(L.error) return `<div class="card"><h2>Cotações</h2><div class="warn">${esc(L.error)}</div></div>`;
+  const st=c=>c===200?'pos':(c?'neg':'neg');
+  const test=!T?'':T.busy?'<div class="mut">A testar (demora uns segundos)…</div>':T.error?`<div class="warn">${esc(T.error)}</div>`:
+    `<div class="tw"><table><thead><tr><th>Servidor</th><th>Maneira</th><th class="n">Resposta</th><th class="n">Tempo</th></tr></thead><tbody>${T.results.map(x=>`<tr><td>${esc(x.host)}</td><td>${esc(x.profile)}</td><td class="n ${x.ok?'pos':'neg'}">${x.status||'falhou'}${x.ok?' · OK':''}${x.note?' · '+esc(x.note):''}</td><td class="n">${x.ms} ms</td></tr>`).join('')}</tbody></table></div>
+     <div class="mut" style="margin-top:6px">Sessão: cookie ${T.session.cookie?'recebido':'não recebido'}, crumb ${T.session.crumb?'recebido':'não recebido'}. ${T.results.some(x=>x.ok)?'Pelo menos uma maneira funciona: a app passa a usá-la.':'Nenhuma maneira funciona: o Yahoo está a recusar este servidor (pode ser o IP, e passa ao fim de algum tempo, ou o Node a ser reconhecido como robô).'}</div>`;
+  return `<div class="card"><h2>Cotações do Yahoo Finance</h2>
+   <div class="mut" style="margin-bottom:8px">${L.enabled?'Ligadas.':'Desligadas neste servidor (YAHOO=off).'} Maneira em uso: <b>${esc(L.profile)}</b>. Sessão: ${L.session?`cookie ${L.session.cookie?'sim':'não'}, crumb ${L.session.crumb?'sim':'não'} (desde ${esc(hhmm(L.session.at))})`:'ainda não aberta'}.${L.blockedUntil?` <span class="neg">Em pausa depois de um 429, até às ${esc(hhmm(L.blockedUntil))}.</span>`:''}</div>
+   <div class="row"><button class="b pri" id="mkttest" ${T&&T.busy?'disabled':''}>Testar ligação ao Yahoo</button><button class="b" id="mktlog">${ico('redo')} Atualizar registo</button></div>${test}</div>
+  <div class="card"><h2>Registo dos últimos pedidos</h2><div class="mut" style="margin-bottom:6px">Os mais recentes primeiro (até 150, perdem-se quando o contentor reinicia). Os pedidos que falham também aparecem nos logs do contentor, com o prefixo [yahoo].</div>
+   ${L.log.length?`<div class="tw"><table><thead><tr><th>Hora</th><th>Tipo</th><th class="n">Resposta</th><th class="n">Tempo</th><th>Pedido e detalhe</th></tr></thead><tbody>${L.log.map(e=>`<tr><td>${esc(hhmm(e.at))}</td><td>${esc(e.kind)}</td><td class="n ${st(e.status)}">${e.status||'erro'}</td><td class="n">${e.ms!=null?e.ms+' ms':''}</td><td style="word-break:break-all;font-size:12px">${esc((e.url||'').replace(/^https?:\/\//,''))}${e.note?`<div class="mut">${esc(e.note)}</div>`:''}</td></tr>`).join('')}</tbody></table></div>`:'<div class="mut">Ainda sem pedidos desde que o servidor arrancou.</div>'}</div>`;
 }
 function vQuotesCfg(){
   return `<div class="card"><h2>Cotações de outros ativos (Alpha Vantage)</h2><div class="mut" style="margin-bottom:8px">As posições da DEGIRO usam o Yahoo Finance e não precisam de chave. Para atualizar as cotações das contas de investimento com operações à mão (cripto, ouro, ações noutras corretoras) e os câmbios, cria uma chave grátis em alphavantage.co (o plano grátis permite 25 pedidos por dia) e cola-a aqui. A chave fica guardada no servidor, só para a tua conta. Se o administrador definiu <code>ALPHA_VANTAGE_KEY</code> no contentor, essa é usada quando aqui não houver nenhuma.</div>
@@ -1624,6 +1643,7 @@ function bindExtra(D,on){
   on('#aitest','click',async()=>{ const msg=$('#aimsg'); try{ await aiSave(); render(); const m=$('#aimsg'); m.textContent='A testar… (um modelo local pode demorar a arrancar)';
     const r=await api('ai/test',{method:'POST',body:{}}); $('#aimsg').textContent=`Ligação OK: ${r.model} respondeu «${r.reply}» em ${(r.ms/1000).toFixed(1)} s.`; }catch(err){ ($('#aimsg')||msg).textContent='Erro: '+err.message; } });
   // cotações
+  on('#mkttest','click',testMkt); on('#mktlog','click',loadMktLog);
   on('#avsave','click',async()=>{ S.settings.avKey=$('#avk').value.trim(); await saveSettings(); toast('Chave guardada'); });
   // dados
   on('#bkexp','click',async()=>{ try{ const j=await api('export'); download('mealheiro-copia-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(j),'application/json'); }catch(e){ toast('Erro: '+e.message); } });
@@ -1852,7 +1872,7 @@ const NAV_L=[['resumo','Resumo'],['rend','Rendimentos'],['gastos','Gastos'],['in
 const NAV_R=[['mov','Movimentos'],['imp','Importar'],['def','Definições']];
 const SUBS={mov:[['lista','Lista'],['contas','Contas'],['cat','Categorias'],['rules','Regras']],
   imp:[['imp','Importar ficheiros'],['fmt','Formatos de importação']],
-  def:[['look','Aparência'],['ai','Inteligência artificial'],['data','Dados e cópias'],['acct','Conta'],['users','Utilizadores'],['about','Sobre']]};
+  def:[['look','Aparência'],['ai','Inteligência artificial'],['data','Dados e cópias'],['acct','Conta'],['users','Utilizadores'],['mkt','Cotações'],['about','Sobre']]};
 const PATH={resumo:'resumo',rend:'rendimentos',gastos:'gastos',inv:'investimentos',mov:'movimentos',imp:'importar',def:'definicoes'};
 // projeto no GitHub: código, novidades, problemas e licença
 const REPO='https://github.com/PauloGoncalves2002/mealheiro';
@@ -1870,7 +1890,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={lista:'lista',contas:'contas',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',ai:'ia',data:'dados',acct:'conta',users:'utilizadores',about:'sobre'};
+const SUBPATH={lista:'lista',contas:'contas',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',ai:'ia',data:'dados',acct:'conta',users:'utilizadores',mkt:'cotacoes',about:'sobre'};
 const TITLE=Object.fromEntries([...NAV_L,...NAV_R]);
 function subnav(tab){
   const list=SUBS[tab].filter(([k])=>k!=='users'||(S.me&&S.me.admin));

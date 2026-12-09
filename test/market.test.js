@@ -44,7 +44,7 @@ let M, dir;
 test.before(async () => {
   await new Promise(r => yahoo.listen(0, '127.0.0.1', r));
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mealheiro-mkt-'));
-  M = Market.create({ dataDir: dir, base: `http://127.0.0.1:${yahoo.address().port}`, gapMs: 0, retryMs: [0, 5, 5], blockMs: 50 });
+  M = Market.create({ dataDir: dir, base: `http://127.0.0.1:${yahoo.address().port}`, gapMs: 0, retryMs: [0, 5, 5], blockMs: 50, wait: () => Promise.resolve(), quiet: true });
 });
 test.after(() => { yahoo.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
@@ -107,7 +107,7 @@ test('lucro não realizado dia a dia (FIFO, câmbio e posições sem cotação)'
 });
 
 test('cookie e crumb como o yfinance; 429 tenta de novo e, se não passar, pára uns minutos', async () => {
-  assert.ok(crumbs.length && crumbs.every(c => c === 'migalha1|A3=sessao'));
+  assert.strictEqual(crumbs[0], 'migalha1|A3=sessao');
   // um 429 passageiro: a segunda tentativa resulta
   fail429 = 1;
   let r = await M.load({ items: [{ isin: 'US0000000003', symbol: 'NOVO', from: '2026-01-01' }] });
@@ -120,4 +120,13 @@ test('cookie e crumb como o yfinance; 429 tenta de novo e, se não passar, pára
   await new Promise(res => setTimeout(res, 60));
   r = await M.load({ items: [{ isin: 'US0000000005', symbol: 'MAIS', from: '2026-01-01' }] });
   assert.strictEqual(r.items.US0000000005.prices.length, 2);
+});
+
+test('registo e teste de ligação', async () => {
+  const st = M.status();
+  assert.ok(st.log.length > 5); assert.ok(st.log.some(e => e.status === 429));
+  assert.ok(st.log.every(e => !e.url || !/crumb=migalha1/.test(e.url)));
+  const d = await M.diagnose();
+  assert.strictEqual(d.results.length, 5); assert.ok(d.results.every(x => x.ok && x.status === 200));
+  assert.deepStrictEqual(d.session, { cookie: true, crumb: true });
 });
