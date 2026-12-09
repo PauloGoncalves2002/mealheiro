@@ -11,8 +11,10 @@
   //   tx: [{date, time, isin, qty, totalEur}]
   //   mkt: { items: {ISIN: {currency, prices: [[d, p]]}}, fx: {USD: {prices: [[d, taxa para EUR]]}} }
   // Devolve [{d, real, cost, val, unreal, missing}], em euros. Sem preço (ou câmbio) para uma posição nesse dia,
-  // essa posição conta pelo custo (não realizado 0) e soma 1 a `missing`.
-  I.timeline = function (tx, mkt, to) {
+  // essa posição conta pelo custo (não realizado 0) e soma 1 a `missing`. Com `opt.by`, cada dia leva também
+  // `by: {ISIN: valor}` (o que a carteira tinha nesse dia, posição a posição).
+  I.timeline = function (tx, mkt, to, opt) {
+    const withBy = !!(opt && opt.by);
     tx = tx.filter(t => t && t.isin && t.date && isFinite(t.qty) && isFinite(t.totalEur))
       .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
     if (!tx.length) return [];
@@ -38,14 +40,15 @@
           real += t.totalEur * (q - rem) / q - cost; p.qty -= q;
         }
       }
-      let cost = 0, val = 0, missing = 0;
+      let cost = 0, val = 0, missing = 0; const by = withBy ? {} : null;
       for (const [isin, p] of Object.entries(pos)) {
         if (p.qty <= 1e-9) continue;
         const c = p.lots.reduce((s, l) => s + l.cost, 0); cost += c;
         const m = px[isin], pr = m ? m.at(d) : null, r = m ? (m.ccy === 'EUR' ? 1 : (rate[m.ccy] ? rate[m.ccy](d) : null)) : null;
-        if (pr != null && r != null) val += p.qty * pr * r; else { val += c; missing++; }
+        const v = pr != null && r != null ? p.qty * pr * r : c; val += v; if (pr == null || r == null) missing++;
+        if (by) by[isin] = v;
       }
-      out.push({ d, real, cost, val, unreal: val - cost, missing });
+      const o = { d, real, cost, val, unreal: val - cost, missing }; if (by) o.by = by; out.push(o);
     }
     return out;
   };

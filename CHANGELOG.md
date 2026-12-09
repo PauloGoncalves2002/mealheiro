@@ -9,10 +9,23 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
-## 0.12.1 — 2026-12-09
+## 0.13.1 — 2026-12-09
 
 - Cotações do Yahoo: a primeira maneira a tentar passa a ser a que funcionou no teste (user-agent curto,
   sem sessão). Antes, depois de cada reinício do contentor, os primeiros pedidos davam 429 até a app mudar.
+
+## 0.13.0 — 2026-12-09
+
+- **Movimentos › Contas junta-se ao Património.** A **Visão geral** passa a ter tudo o que estava em Contas:
+  as contas todas, por tipo, com os botões para criar e editar, a moeda base e os câmbios. Cada conta tem um
+  botão **Detalhe** que abre a sua página. O endereço antigo (`#/movimentos/contas`) abre o Património.
+- **Nova página das contas de investimento**:
+  - em cima, um gráfico que mostra o **valor total** das posições (e o que custaram) ou só o
+    **lucro/prejuízo** (realizado, não realizado e total), para o período escolhido;
+  - por baixo, um gráfico de barras com a **composição da carteira** em cada data, título a título;
+  - por fim, a lista de **todos os títulos**, com as caixas **Posições ativas** e **Posições fechadas**, e
+    ordenação por valor, custo, L/P realizado, L/P não realizado, L/P total, rentabilidade ou nome.
+  - Serve para a DEGIRO e para as contas com operações à mão (aqui o lucro realizado usa o custo médio).
 
 ## 0.12.0 — 2026-12-09
 
