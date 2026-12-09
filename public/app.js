@@ -214,7 +214,7 @@ function migrateTransfers(st){
 }
 function migrate(){
   const st=S.settings;
-  st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.yahoo=st.yahoo||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{}); migrateAccounts(st);
+  st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.offsets=st.offsets||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.yahoo=st.yahoo||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{}); migrateAccounts(st);
   if(!st.cats||!st.cats.length){ st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS)); st.catsV=CATS_V; }
   if(!st.catsV) migrateIncomeCats(st);
   if(st.catsV<3) migrateExpenseCats(st);
@@ -239,7 +239,8 @@ function classify(t){
 }
 function partsOf(t){
   const sp=S.settings.splits[t.id];
-  if(sp && (t.kind==='expense'||t.kind==='income')){ const sg=t.amount<0?-1:1; return sp.map(x=>({category:x.category,sub:x.sub||'',amount:sg*x.amount})); }
+  if(sp && (t.kind==='expense'||t.kind==='income')){ const sg=t.amount<0?-1:1, tot=sp.reduce((s,x)=>s+x.amount,0), k=t.offAmt&&tot?Math.abs(t.amount)/tot:1;
+    return sp.map(x=>({category:x.category,sub:x.sub||'',amount:Math.round(sg*x.amount*k*100)/100})); }
   return [{category:t.category,sub:t.sub,amount:t.amount}];
 }
 const label=(c,s)=>s?c+' › '+s:c;
@@ -469,6 +470,7 @@ function derive(){
   const bank = all.filter(r=>r.src!=='degiro').map(r0=>{ const a=accOfRow(r0), r=a?{...r0,rawAccount:r0.account,account:a.name,acc:a.id}:r0;
     if(a&&a.ccy&&a.ccy!==BASE()){ const k=toBase(1,a.ccy)??1; r.ccy=a.ccy; r.amountOrig=r.amount; r.balanceOrig=r.balance; r.amount=Math.round(r.amount*k*100)/100; if(r.balance!=null) r.balance=Math.round(r.balance*k*100)/100; } const c={...r,...classify(r)}; c.nparts=(S.settings.splits[r.id]&&(c.kind==='expense'||c.kind==='income'))?S.settings.splits[r.id].length:0; return c; });
   bank.sort((a,b)=> b.date.localeCompare(a.date) || (b.order||0)-(a.order||0));
+  const flow=applyOffsets(bank);
   const dg = all.filter(r=>r.src==='degiro');
   // pares de transferências próprias
   const tr = bank.filter(t=>t.kind==='transfer'), used=new Set(), paired=new Set();
@@ -486,11 +488,35 @@ function derive(){
     const k=t.date+String(1e6+(t.order||0)); if(t.balance!=null && k>a.balKey){a.balKey=k;a.bal=t.balance;} }
   for(const b of batchList()){ if(!b.month||!b.account) continue; const ac=accFind(b.account), k=ac?ac.name:b.account; if(accs[k]) accs[k].months.add(b.month); }
   for(const a of Object.values(accs)){ if(a.src==='moey'&&a.months.size){ const ms=[...a.months].sort(); a.first=ms[0]+'-01'; a.last=ms.at(-1)+'-28'; } }
-  CACHE={bank,dg,paired,invIds,accs,inv:investments(dg)};
+  CACHE={bank,flow,dg,paired,invIds,accs,inv:investments(dg)};
   // lucro realizado e não realizado dia a dia, com as cotações do Yahoo (quando já chegaram)
   CACHE.tl=S.mkt&&dg.length?Invest.timeline(dg,S.mkt,today()):null;
   CACHE.wallet=buildWallet(CACHE);
   return CACHE;
+}
+// ---------- abates (reembolsos de terceiros) ----------
+// S.settings.offsets = { idDaEntrada: idDaDespesa }. A entrada (B, por exemplo um amigo que te paga a parte dele)
+// passa a fluxo de terceiros e a despesa (A) fica dividida: A − B continua despesa e B é fluxo de terceiros.
+// D.bank guarda os valores reais (saldos, lista de movimentos); D.flow é o que os gráficos e totais usam.
+const AB_CAT=['Transferências','De terceiros'];
+const offCap=t=>Math.round(-t.amount*100)-Math.round((t.offAmt||0)*100); // cêntimos que ainda se podem abater
+function applyOffsets(bank){
+  const off=S.settings.offsets||{}, ids=Object.keys(off); if(!ids.length) return bank;
+  const by=new Map(bank.map(t=>[t.id,t]));
+  for(const bid of ids.sort((x,y)=>{ const a=by.get(x), b=by.get(y); return a&&b?a.date.localeCompare(b.date):0; })){
+    const b=by.get(bid), a=by.get(off[bid]);
+    if(!b||!a||b.amount<=0||a.amount>=0||a.kind!=='expense'||offCap(a)<Math.round(b.amount*100)) continue;
+    b.kind='pass'; b.category=AB_CAT[0]; b.sub=AB_CAT[1]; b.nparts=0; b.offA=a.id;
+    a.offAmt=Math.round(((a.offAmt||0)+b.amount)*100)/100; (a.offBy||(a.offBy=[])).push(b.id);
+  }
+  const out=[];
+  for(const t of bank){
+    if(!t.offAmt){ out.push(t); continue; }
+    const net=Math.round((t.amount+t.offAmt)*100)/100;
+    if(net<0) out.push({...t,amount:net});
+    out.push({...t,id:t.id+'~ab',amount:-t.offAmt,kind:'pass',category:AB_CAT[0],sub:AB_CAT[1],nparts:0,offAmt:0,virt:true});
+  }
+  return out;
 }
 function investments(dg){
   const tx = dg.slice().sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
@@ -527,7 +553,7 @@ async function api(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets'];
 async function initDb(){
   try{
     const st=await api('state'); S.me=st.user||null; S.version=st.version||''; S.build=st.build||'';
@@ -934,7 +960,7 @@ function drillPanel(D,tx){
    <div class="row" style="margin-bottom:6px"><span class="mut" style="font-size:12px">Ordenar:</span>${[['date','Data'],['amt','Valor'],['abs','Maiores'],['desc','Descrição'],['cat','Categoria']].map(([k,l])=>`<button class="b pp srtb ${S.sort.k===k?'on':''}" data-k="${k}">${l}${S.sort.k===k?' '+ico(S.sort.d>0?'up':'down'):''}</button>`).join('')}</div>
    <div class="mut" id="dsum" style="margin-bottom:6px">${rows.length} movimentos · entradas ${eur(inS)} · saídas ${eur(outS)}${rows.length?' · média '+eur((inS+outS)/rows.length):''}${!d.cat&&!d.kind&&['inc','exp','inv'].some(q=>S.ser[q])?' (filtrados pelas séries e categorias ativas do gráfico)':''}</div>
    <div class="tw"><table><thead><tr>${th('date','Data')}${th('acc','Conta')}${th('desc','Descrição')}${th('amt','Valor',1)}${th('cat','Categoria')}</tr></thead><tbody>${shown.map(r=>{ const t=r.t;
-     return `<tr data-id="${esc(t.id)}" data-q="${esc([t.desc,t.counterparty,t.memo,t.account,r.cat,String(r.amt.toFixed(2)).replace('.',',')].filter(Boolean).join(' ').toLowerCase())}" data-a="${r.amt}"><td>${fdate(t.date)}</td><td>${esc(t.account.slice(0,14))}</td><td title="${esc([t.counterparty,t.memo].filter(Boolean).join(' '))}">${esc(t.desc.slice(0,52))}${D.invIds.has(t.id)?' <span class="pill">→ corretora</span>':''}</td><td class="n ${cls(r.amt)}">${eur(r.amt)}</td><td>${t.nparts?esc(r.cat):catSelect(t.category+SEP+t.sub,'dcat')}</td></tr>`; }).join('')||'<tr><td colspan="5" class="mut">Sem movimentos.</td></tr>'}</tbody></table></div>
+     return `<tr data-id="${esc(t.id)}" data-q="${esc([t.desc,t.counterparty,t.memo,t.account,r.cat,String(r.amt.toFixed(2)).replace('.',',')].filter(Boolean).join(' ').toLowerCase())}" data-a="${r.amt}"><td>${fdate(t.date)}</td><td>${esc(t.account.slice(0,14))}</td><td title="${esc([t.counterparty,t.memo].filter(Boolean).join(' '))}">${esc(t.desc.slice(0,52))}${D.invIds.has(t.id)?' <span class="pill">→ corretora</span>':''}${t.offAmt?` <span class="pill" title="Total pago ${esc(eur(t.amount-t.offAmt))}; ${esc(eur(t.offAmt))} foram reembolsados por terceiros">abatida</span>`:''}</td><td class="n ${cls(r.amt)}">${eur(r.amt)}</td><td>${t.nparts?esc(r.cat):catSelect(t.category+SEP+t.sub,'dcat')}</td></tr>`; }).join('')||'<tr><td colspan="5" class="mut">Sem movimentos.</td></tr>'}</tbody></table></div>
    ${rows.length>shown.length?`<button class="b" id="drmore">Mostrar mais (${rows.length-shown.length})</button>`:''}
    <div class="mut" style="margin-top:6px;font-size:12px">Toca nos títulos das colunas para ordenar. Podes mudar a categoria aqui mesmo.</div></div>`;
 }
@@ -973,7 +999,7 @@ const kpiList=(kind,l,v,s)=>`<div class="kpi clk ${S.dr.kind===kind&&!S.dr.cat?'
 function vRend(D){
   if(!D.bank.length) return emptyState();
   ensureRange(D);
-  const tx=D.bank.filter(inRange), inc=tx.filter(t=>t.kind==='income'), tot=sum(inc,t=>t.amount), exp=-sum(tx.filter(t=>t.kind==='expense'),t=>t.amount);
+  const tx=D.flow.filter(inRange), inc=tx.filter(t=>t.kind==='income'), tot=sum(inc,t=>t.amount), exp=-sum(tx.filter(t=>t.kind==='expense'),t=>t.amount);
   const ms=monthsBetween(S.from,S.to), months=ms.length||1, list=catTotals(tx,'income'), top=list[0];
   const byM={}; for(const t of inc){ const k=t.date.slice(0,7); byM[k]=(byM[k]||0)+t.amount; }
   const mx=Math.max(1,...Object.values(byM)), avg=tot/months;
@@ -995,7 +1021,7 @@ function vRend(D){
 function vGastos(D){
   if(!D.bank.length) return emptyState();
   ensureRange(D);
-  const tx=D.bank.filter(inRange), ex=tx.filter(t=>t.kind==='expense'), tot=-sum(ex,t=>t.amount);
+  const tx=D.flow.filter(inRange), ex=tx.filter(t=>t.kind==='expense'), tot=-sum(ex,t=>t.amount);
   const months=monthsBetween(S.from,S.to).length||1, list=catTotals(tx,'expense'), top=list[0];
   const big=ex.slice().sort((a,b)=>a.amount-b.amount).slice(0,10);
   return `${periodBar(D)}
@@ -1014,7 +1040,7 @@ function vGastos(D){
 function vResumo(D){
   if(!D.bank.length && !D.dg.length) return emptyState();
   ensureRange(D);
-  const tx=D.bank.filter(inRange);
+  const tx=D.flow.filter(inRange);
   const inc=sum(tx.filter(t=>t.kind==='income'),t=>t.amount), exp=-sum(tx.filter(t=>t.kind==='expense'),t=>t.amount);
   const passIn=sum(tx.filter(t=>t.kind==='pass'&&t.amount>0),t=>t.amount), passOut=-sum(tx.filter(t=>t.kind==='pass'&&t.amount<0),t=>t.amount);
   const g=S.gran, {keys,ends}=bucketsBetween(S.from,S.to,g); if(S.dr.m&&!keys.includes(S.dr.m)) S.dr.m=null;
@@ -1063,7 +1089,8 @@ function exportRows(D){
   const out=[];
   for(const t of movFiltered(D).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0)){
     const ps=partsOf(t), notas=[t.counterparty,t.memo].filter(x=>x&&x!==t.desc).join(' · ');
-    ps.forEach((p,i)=>out.push([t.date,t.account||'',(t.desc||'').replace(/\s+/g,' ').trim(),(ps.length>1?`Parte ${i+1} de ${ps.length}`+(notas?' · ':''):'')+notas,
+    const nt=[t.offAmt?'Abatida em '+eur(t.offAmt)+' por reembolsos de terceiros':'',t.offA?'Abate de uma despesa':'',notas].filter(Boolean).join(' · ');
+    ps.forEach((p,i)=>out.push([t.date,t.account||'',(t.desc||'').replace(/\s+/g,' ').trim(),(ps.length>1?`Parte ${i+1} de ${ps.length}`+(nt?' · ':''):'')+nt,
       p.category||'',p.sub||'',KINDS[t.kind]||t.kind||'',Math.round(p.amount*100)/100]));
   }
   return out;
@@ -1095,8 +1122,8 @@ function vMov(D){
   <div class="card tw"><table><thead><tr><th><input type="checkbox" id="selall"></th><th>Data</th><th>Conta</th><th>Descrição</th><th class="n">Valor</th><th>Categoria</th><th>Tipo</th><th></th></tr></thead><tbody>
   ${shown.map(t=>{ const can=t.kind==='expense'||t.kind==='income';
    return `<tr data-id="${esc(t.id)}"><td><input type="checkbox" class="sel" ${S.sel.has(t.id)?'checked':''}></td><td>${t.date}</td><td>${t.acc&&accById(t.acc)?accHtml(accById(t.acc)):esc(t.account)}${t.src==='manual'?' <span class="pill" title="Escrito à mão">à mão</span>':''}</td><td title="${esc([t.counterparty,t.memo].filter(Boolean).join(' '))}">${esc(t.desc.slice(0,60))}</td><td class="n ${cls(t.amount)}" ${t.ccy?`title="${esc(eur(t.amount))} na moeda base"`:''}>${t.ccy?money(t.amountOrig,t.ccy):eur(t.amount)}</td>
-   <td>${t.nparts?`<button class="b spl" title="Editar divisão">${ico('scissors')} Dividida em ${t.nparts}</button>`:catSelect(t.category+SEP+t.sub,'ic')}</td><td><select class="ik">${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${t.kind===k?'selected':''}>${v}</option>`).join('')}</select></td>
-   <td style="white-space:nowrap">${can&&!t.nparts?`<button class="b spl" title="Dividir por várias categorias" aria-label="Dividir">${ico('scissors')}</button>`:''}${t.src==='manual'?`<button class="b mrow" title="Apagar movimento escrito à mão" aria-label="Apagar">${ico('trash')}</button>`:''}</td></tr>`; }).join('')}
+   ${t.offA?abCells(D,t):`<td>${t.nparts?`<button class="b spl" title="Editar divisão">${ico('scissors')} Dividida em ${t.nparts}</button>`:catSelect(t.category+SEP+t.sub,'ic')}${t.offAmt?abNote(D,t):''}</td><td><select class="ik">${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${t.kind===k?'selected':''}>${v}</option>`).join('')}</select></td>`}
+   <td style="white-space:nowrap">${can&&!t.nparts?`<button class="b spl" title="Dividir por várias categorias" aria-label="Dividir">${ico('scissors')}</button>`:''}${t.amount>0&&!t.offA&&(t.kind==='income'||t.kind==='pass')?`<button class="b abat" title="Este dinheiro é um reembolso de terceiros (por exemplo, a parte de um amigo num jantar que pagaste): desconta-o de uma despesa">Abater</button>`:''}${t.src==='manual'?`<button class="b mrow" title="Apagar movimento escrito à mão" aria-label="Apagar">${ico('trash')}</button>`:''}</td></tr>`; }).join('')}
   </tbody></table></div>${rows.length>shown.length?`<button class="b" id="more">Mostrar mais (${rows.length-shown.length})</button>`:''}`;
 }
 // posições das contas de investimento, com o valor e o peso de cada uma
@@ -1420,7 +1447,7 @@ async function addManual(a,row,cat,kind){
   await saveBatch(b); await saveSettings();
 }
 async function delManual(id){
-  const b=S.batches[MANUAL_BATCH]; if(!b) return; b.rows=b.rows.filter(r=>r.id!==id); delete S.settings.overrides[id]; delete S.settings.splits[id]; S.sel.delete(id);
+  const b=S.batches[MANUAL_BATCH]; if(!b) return; b.rows=b.rows.filter(r=>r.id!==id); delete S.settings.overrides[id]; delete S.settings.splits[id]; delete S.settings.offsets[id]; for(const [k,v] of Object.entries(S.settings.offsets)) if(v===id) delete S.settings.offsets[k]; S.sel.delete(id);
   if(b.rows.length){ const ds=b.rows.map(r=>r.date).sort(); b.from=ds[0]; b.to=ds.at(-1); b.count=b.rows.length; await saveBatch(b); } else await delBatch(MANUAL_BATCH);
   await saveSettings();
 }
@@ -1779,6 +1806,36 @@ function renderSplit(){
   m.querySelector('#ssave').onclick=async()=>{ const s=splitState(); if(!s.ok) return;
     S.settings.splits[sp.id]=sp.parts.map(p=>{ const [c,sub]=splitKey(p.k); return {category:c,sub,amount:s.c(p.a)/100}; }); S.split=null; renderSplit(); await saveSettings(); render(); };
 }
+// ---------- abater um reembolso a uma despesa ----------
+const abShort=t=>`${fdate(t.date)} · ${esc((t.desc||'').slice(0,40))}`;
+function abCells(D,t){ const a=D.bank.find(x=>x.id===t.offA);
+  return `<td colspan="2"><span class="pill">Abate</span> <span class="mut" style="font-size:13px">de ${a?abShort(a)+' ('+eur(a.amount)+')':'despesa'}</span> <button class="b abundo" title="Desfazer o abate: este movimento volta ao que era e a despesa fica outra vez inteira">Desfazer</button></td>`; }
+function abNote(D,t){ const bs=(t.offBy||[]).map(id=>D.bank.find(x=>x.id===id)).filter(Boolean);
+  return `<div class="mut" style="font-size:12px;margin-top:2px" title="${esc(bs.map(b=>fdate(b.date)+' '+(b.desc||'')+' '+eur(b.amount)).join('\n'))}">Abatida: ${eur(t.amount+t.offAmt)} despesa + ${eur(-t.offAmt)} de terceiros</div>`; }
+function openAbate(D,id){ const b=D.bank.find(x=>x.id===id); if(!b||b.amount<=0) return; S.abate={id,q:''}; renderAbate(); }
+function abCands(D){ const sp=S.abate, b=D.bank.find(x=>x.id===sp.id); if(!b) return [];
+  const need=Math.round(b.amount*100), q=sp.q.trim().toLowerCase(), dt=x=>Math.abs(Date.parse(x.date)-Date.parse(b.date));
+  return D.bank.filter(a=>a.kind==='expense'&&a.amount<0&&offCap(a)>=need&&(!q||[a.desc,a.counterparty,a.memo,a.account,a.category,a.sub,a.amount.toFixed(2).replace('.',',')].filter(Boolean).join(' ').toLowerCase().includes(q)))
+    .sort((x,y)=>dt(x)-dt(y)).slice(0,40); }
+function renderAbate(){
+  document.querySelectorAll('.modal').forEach(m=>m.remove()); const sp=S.abate; if(!sp) return;
+  const D=derive(), b=D.bank.find(x=>x.id===sp.id); if(!b){ S.abate=null; return; }
+  const L=abCands(D), m=document.createElement('div'); m.className='modal';
+  m.innerHTML=`<div class="card" style="max-width:720px"><h2>Abater a uma despesa</h2>
+   <div class="mut" style="margin-bottom:8px">${abShort(b)} · <b class="pos">${eur(b.amount)}</b><br>Escolhe a despesa que este dinheiro reembolsa. A despesa fica dividida: o que pagaste por ti continua despesa e ${eur(b.amount)} passam a fluxo de terceiros, tal como esta entrada. Podes desfazer depois.</div>
+   <input type="search" id="abq" placeholder="Pesquisar despesa (descrição, conta, valor)…" value="${esc(sp.q)}" style="width:100%;margin-bottom:8px">
+   <div class="tw"><table><tbody>${L.map(a=>{ const net=(a.amount+(a.offAmt||0))+b.amount;
+     return `<tr data-id="${esc(a.id)}"><td>${fdate(a.date)}</td><td title="${esc(a.account)}">${esc((a.desc||'').slice(0,38))}<div class="mut" style="font-size:12px">${esc(label(a.category,a.sub))}${a.offAmt?' · já abatida em '+eur(a.offAmt):''}</div></td><td class="n neg">${eur(a.amount)}</td><td class="n mut" title="Despesa que fica depois do abate">→ ${eur(net)}</td><td><button class="b pri abpick">Escolher</button></td></tr>`; }).join('')||`<tr><td class="mut">Nenhuma despesa de ${eur(b.amount)} ou mais${sp.q?' com esta pesquisa':''}.</td></tr>`}</tbody></table></div>
+   <div class="mut" style="font-size:12px;margin:6px 0">As despesas mais próximas da data da entrada aparecem primeiro.</div>
+   <div class="row" style="margin-top:8px"><button class="b" id="abcancel">Cancelar</button></div></div>`;
+  document.body.appendChild(m);
+  const qi=m.querySelector('#abq'); qi.focus(); qi.setSelectionRange(qi.value.length,qi.value.length);
+  qi.addEventListener('input',e=>{ sp.q=e.target.value; renderAbate(); });
+  m.querySelector('#abcancel').onclick=()=>{ S.abate=null; renderAbate(); };
+  m.querySelectorAll('.abpick').forEach(el=>el.addEventListener('click',async ev=>{ const aid=ev.target.closest('tr').dataset.id, a=D.bank.find(x=>x.id===aid);
+    S.settings.offsets[sp.id]=aid; S.abate=null; renderAbate(); await saveSettings(); render(); toast('Abatido: '+eur(b.amount)+' descontados de '+(a?(a.desc||'').slice(0,30):'despesa')); }));
+}
+async function undoAbate(id){ if(!S.settings.offsets[id]) return; delete S.settings.offsets[id]; await saveSettings(); render(); toast('Abate desfeito'); }
 // ---------- render / eventos ----------
 // ---------- navegação ----------
 // À esquerda o que se vê (Resumo, Rendimentos, Gastos, Investimentos); à direita o que se gere
@@ -1924,6 +1981,7 @@ function bind(D){
     const byId=new Map(D.bank.map(t=>[t.id,t])); let n=0; for(const id of S.sel){ const t=byId.get(id); if(!t) continue; let c=t.category,s=t.sub; if(v) [c,s]=splitKey(v); S.settings.overrides[id]={category:c,sub:s,kind:k||t.kind}; n++; }
     S.sel.clear(); await saveSettings(); render(); toast(n+' movimentos atualizados'); });
   on('.spl','click',e=>openSplit(D,e.target.closest('tr').dataset.id));
+  on('.abat','click',e=>openAbate(D,e.target.closest('tr').dataset.id)); on('.abundo','click',e=>undoAbate(e.target.closest('tr').dataset.id));
   on('#exp','click',()=>exportMov(D,'csv')); on('#expx','click',async()=>{ try{ await exportMov(D,'xlsx'); }catch(e){ toast('Erro: '+e.message); } });
   on('#qref','click',()=>loadMarket(D,true)); on('.tk','change',async e=>{ const v=e.target.value.trim().toUpperCase(), k=e.target.dataset.isin; if(v) S.settings.yahoo[k]=v; else delete S.settings.yahoo[k]; await saveSettings(); render(); });
   on('.rg','click',e=>{ S.range=e.target.dataset.r; render(); });
