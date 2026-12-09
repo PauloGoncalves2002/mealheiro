@@ -14,7 +14,7 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 - **Importação de qualquer banco:** há formatos incluídos e podes criar o teu para qualquer CSV ou Excel, com pré-visualização.
 - **IA opcional, local ou na nuvem:** ao importar um extrato de um banco desconhecido, a IA descobre as colunas e cria o formato sozinha. Se o banco mudar o ficheiro, adapta o formato. Também organiza: descreves como queres as tuas categorias e a IA propõe categorias, subcategorias e regras a partir dos teus movimentos.
 - **Contas e património:** cada conta tem um tipo: **Dinheiro** (saldo dos movimentos), **Investimento** (títulos, cripto e metais pelas operações de compra e venda × cotação, mais o dinheiro parado), **Bem** (casa, carro… pelo valor que registas em datas) ou **Dívida**: o cartão de crédito vive dos movimentos do extrato e os empréstimos (habitação, pessoal, automóvel) do capital em dívida que registas, e podem ficar ligados a um bem para veres quanto é teu. Cada conta tem o ícone e a cor que escolheres, e há várias moedas, com o euro como base por omissão. O Resumo mostra o património líquido e há um gráfico da sua evolução por liquidez, investimentos, bens e dívidas.
-- **Investimentos:** posições, custo médio, mais-valias realizadas (FIFO), comissões e cotações opcionais via Alpha Vantage.
+- **Investimentos:** posições, custo médio, mais-valias realizadas (FIFO) e comissões. As cotações das posições da DEGIRO vêm sozinhas do Yahoo Finance (sem chave): o símbolo é encontrado pelo ISIN e podes corrigi-lo. Com o histórico diário de preços, o gráfico mostra o lucro **realizado**, o **não realizado** e o total dia a dia. Para outros ativos há cotações opcionais via Alpha Vantage.
 - **Vários utilizadores:** cada um com os seus dados. O primeiro é o administrador.
 - **Cópias de segurança:** descarrega e restaura tudo num ficheiro JSON.
 
@@ -115,7 +115,9 @@ O botão no cabeçalho muda entre **claro**, **automático** (segue o sistema) e
 | `DATA_DIR` | `/data` no contentor | Pasta dos dados |
 | `PUID`, `PGID` | `1000` | Utilizador e grupo com que o servidor corre no contentor. Ao arrancar, a pasta de dados passa a ser deles (no Unraid: `99` e `100`). |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | vazias | Criam a conta de administrador no primeiro arranque. Se ficarem vazias, crias a conta na página. |
-| `ALPHA_VANTAGE_KEY` | vazia | Chave para cotações, usada quando o utilizador não tem a sua |
+| `ALPHA_VANTAGE_KEY` | vazia | Chave para cotações de outros ativos (cripto, metais, câmbios), usada quando o utilizador não tem a sua |
+| `YAHOO` | ligado | `off` desliga as cotações do Yahoo Finance (as posições da DEGIRO ficam com os preços escritos à mão) |
+| `YAHOO_TTL_HOURS` | `6` | De quantas em quantas horas o servidor volta a perguntar ao Yahoo. O histórico fica em cache em `DATA_DIR/cache/yahoo`, partilhado por todos os utilizadores (são só cotações públicas) |
 | `AI_PROVIDER` | vazia | IA para quem não configurar a sua: `openai` (qualquer serviço compatível, incluindo Ollama) ou `anthropic` |
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | vazias | Endereço, modelo e chave dessa IA |
 | `AI_TIMEOUT_S` | `180` | Tempo máximo de espera pela resposta da IA |

@@ -54,6 +54,8 @@ test('fluxo completo', async () => {
   assert.strictEqual((await a('PUT', 'api/settings', { a: 1 }, { 'x-requested-with': '' })).status, 403);
   // guardar definições e uma importação
   assert.strictEqual((await a('PUT', 'api/settings', { rules: [], cats: [{ name: 'X', kind: 'expense', subs: [] }] })).status, 200);
+  // cotações do Yahoo: pedido vazio responde sem ir à rede
+  assert.deepStrictEqual((await a('POST', 'api/market/history', { items: [] })).body, { items: {}, fx: {}, errors: {} });
   assert.strictEqual((await a('PUT', 'api/batches/b_gen_1', { rows: [{ id: 'gn-1', date: '2026-01-01', amount: -1, desc: 'a' }] })).status, 200);
   assert.strictEqual((await a('PUT', 'api/batches/..%2F..%2Fusers', { rows: [] })).status, 400);
   let st = await a('GET', 'api/state');

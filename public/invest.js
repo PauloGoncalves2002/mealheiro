@@ -1,0 +1,62 @@
+// Cálculos de investimentos partilhados (browser + Node). Sem dependências.
+(function (root) {
+  const I = {};
+  // último valor de uma série [[data, valor], ...] ordenada, até à data d (com um cursor, para datas crescentes)
+  function cursor(series) {
+    let i = -1;
+    return d => { while (i + 1 < series.length && series[i + 1][0] <= d) i++; return i >= 0 ? series[i][1] : null; };
+  }
+  // Lucro realizado e não realizado, dia a dia, a partir das transações da DEGIRO (FIFO, como no separador
+  // Investimentos) e dos preços diários de mercado.
+  //   tx: [{date, time, isin, qty, totalEur}]
+  //   mkt: { items: {ISIN: {currency, prices: [[d, p]]}}, fx: {USD: {prices: [[d, taxa para EUR]]}} }
+  // Devolve [{d, real, cost, val, unreal, missing}], em euros. Sem preço (ou câmbio) para uma posição nesse dia,
+  // essa posição conta pelo custo (não realizado 0) e soma 1 a `missing`.
+  I.timeline = function (tx, mkt, to) {
+    tx = tx.filter(t => t && t.isin && t.date && isFinite(t.qty) && isFinite(t.totalEur))
+      .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+    if (!tx.length) return [];
+    const items = (mkt && mkt.items) || {}, fx = (mkt && mkt.fx) || {};
+    const first = tx[0].date; to = to || new Date().toISOString().slice(0, 10);
+    const days = new Set(tx.map(t => t.date)); days.add(to);
+    const px = {}, rate = {};
+    for (const [isin, it] of Object.entries(items)) {
+      if (!it || !Array.isArray(it.prices) || !it.prices.length) continue;
+      for (const [d] of it.prices) if (d >= first && d <= to) days.add(d);
+      px[isin] = { at: cursor(it.prices), ccy: it.currency || 'EUR' };
+    }
+    for (const [c, f] of Object.entries(fx)) if (f && Array.isArray(f.prices)) rate[c] = cursor(f.prices);
+    const pos = {}; let real = 0, k = 0;
+    const out = [];
+    for (const d of [...days].filter(d => d >= first && d <= to).sort()) {
+      for (; k < tx.length && tx[k].date <= d; k++) {
+        const t = tx[k], p = pos[t.isin] || (pos[t.isin] = { qty: 0, lots: [] });
+        if (t.qty > 0) { p.lots.push({ qty: t.qty, cost: -t.totalEur }); p.qty += t.qty; }
+        else if (t.qty < 0) {
+          const q = -t.qty; let rem = q, cost = 0;
+          while (rem > 1e-9 && p.lots.length) { const l = p.lots[0], take = Math.min(l.qty, rem), c = l.cost * take / l.qty; cost += c; l.cost -= c; l.qty -= take; rem -= take; if (l.qty < 1e-9) p.lots.shift(); }
+          real += t.totalEur * (q - rem) / q - cost; p.qty -= q;
+        }
+      }
+      let cost = 0, val = 0, missing = 0;
+      for (const [isin, p] of Object.entries(pos)) {
+        if (p.qty <= 1e-9) continue;
+        const c = p.lots.reduce((s, l) => s + l.cost, 0); cost += c;
+        const m = px[isin], pr = m ? m.at(d) : null, r = m ? (m.ccy === 'EUR' ? 1 : (rate[m.ccy] ? rate[m.ccy](d) : null)) : null;
+        if (pr != null && r != null) val += p.qty * pr * r; else { val += c; missing++; }
+      }
+      out.push({ d, real, cost, val, unreal: val - cost, missing });
+    }
+    return out;
+  };
+  // preço de hoje de uma posição convertido para a moeda `ccy` (para preencher o preço da posição)
+  I.lastIn = function (it, fx, ccy) {
+    if (!it || !it.prices || !it.prices.length) return null;
+    const [d, p] = it.prices[it.prices.length - 1], toEur = c => c === 'EUR' ? 1 : (fx && fx[c] && fx[c].prices && fx[c].prices.length ? fx[c].prices[fx[c].prices.length - 1][1] : null);
+    if (it.currency === ccy) return { date: d, price: p };
+    const a = toEur(it.currency), b = toEur(ccy);
+    return a != null && b ? { date: d, price: p * a / b } : null;
+  };
+  root.Invest = I;
+  if (typeof module !== 'undefined') module.exports = I;
+})(typeof window !== 'undefined' ? window : globalThis);
