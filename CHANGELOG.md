@@ -9,6 +9,14 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
+## 0.10.1 — 2026-12-09
+
+- **Cotações do Yahoo: menos recusas «429 (demasiados pedidos)».** O servidor abre uma sessão como a do
+  yfinance (cookie de `fc.yahoo.com` e o «crumb»), faz um pedido de cada vez com um pequeno intervalo e, num
+  429, tenta de novo mais duas vezes noutro servidor do Yahoo. Se mesmo assim o Yahoo recusar, pára 10
+  minutos em vez de insistir (o que só prolongava o bloqueio).
+- A mensagem das posições sem preço junta os erros iguais, em vez de repetir o mesmo para cada posição.
+
 ## 0.10.0 — 2026-12-09
 
 - **Abater um reembolso a uma despesa.** Pagaste 100 € de jantar e um amigo devolveu-te 50 € por MB WAY?
