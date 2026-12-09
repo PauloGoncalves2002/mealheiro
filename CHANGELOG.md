@@ -9,6 +9,15 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
+## 0.9.0 — 2026-12-09
+
+- **Abater um reembolso a uma despesa.** Pagaste 100 € de jantar e um amigo devolveu-te 50 € por MB WAY?
+  Em Movimentos, carrega em **Abater** na entrada dos 50 € e escolhe a despesa (aparecem primeiro as de
+  datas mais próximas). A despesa fica dividida: 50 € continuam despesa (na categoria que tinha) e 50 €
+  passam a fluxo de terceiros, tal como a entrada, que deixa de contar como rendimento. Os saldos das
+  contas não mudam. Podes abater várias entradas na mesma despesa (até ao valor dela) e **Desfazer** a
+  qualquer momento.
+
 ## 0.8.0 — 2026-12-06
 
 - **Contas mais simples: uma conta, um tipo.** Escolhes o tipo primeiro, e a conta só mostra o que faz
