@@ -9,6 +9,25 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
+## 0.9.0 — 2026-12-09
+
+- **Cotações automáticas das posições da DEGIRO pelo Yahoo Finance**, sem chave. O servidor usa os mesmos
+  endpoints que a biblioteca Python yfinance e encontra o símbolo de cada posição pelo ISIN, preferindo a
+  bolsa onde compraste (ou uma na mesma moeda). Se escolher mal, escreve o símbolo certo na coluna Símbolo
+  (há uma lista com as alternativas). As cotações vêm sozinhas quando abres a app e com «Atualizar cotações».
+- **Lucro não realizado ao longo do tempo.** Com o histórico diário de preços, o gráfico de Investimentos
+  passa a «Lucro realizado e não realizado»: o realizado das vendas, o não realizado das posições abertas em
+  cada dia (valor de mercado menos o custo, por FIFO) e o total. Nos períodos (1 M, YTD, 1 A…) conta o que
+  se ganhou ou perdeu desde o início do período. Os desdobramentos de ações e os câmbios do dia (USD, GBP…)
+  entram nas contas.
+- O património no Resumo e em Contas usa o valor de mercado das posições da DEGIRO em cada mês, em vez do
+  capital investido.
+- **Cache no servidor** (`DATA_DIR/cache/yahoo`): o histórico pede-se uma vez e depois só os dias novos, no
+  máximo de 6 em 6 horas (`YAHOO_TTL_HOURS`). Se o Yahoo falhar (é uma API não oficial), usa-se o que está
+  em cache e a app avisa; sem nada em cache, podes escrever o preço à mão. `YAHOO=off` desliga tudo.
+- O CSV da DEGIRO passa a guardar também a bolsa de referência (para importações novas).
+- A Alpha Vantage fica para as cotações de outros ativos (cripto, metais, câmbios).
+
 ## 0.8.0 — 2026-12-06
 
 - **Contas mais simples: uma conta, um tipo.** Escolhes o tipo primeiro, e a conta só mostra o que faz

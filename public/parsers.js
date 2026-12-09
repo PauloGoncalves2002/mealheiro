@@ -52,7 +52,7 @@
       if (!/^\d{2}-\d{2}-\d{4}$/.test(r[0])) continue;
       const qty = num(r[6]);
       const rec = {
-        src: 'degiro', date: iso(r[0], '-'), time: r[1], product: r[2].trim(), isin: r[3], exchange: r[5],
+        src: 'degiro', date: iso(r[0], '-'), time: r[1], product: r[2].trim(), isin: r[3], refEx: r[4] || '', exchange: r[5],
         qty, price: num(r[7]), priceCcy: r[8], localValue: num(r[9]), valueEur: num(r[11]),
         fx: num(r[12]), autofx: num(r[13]) || 0, fee: num(r[14]) || 0, totalEur: num(r[15]), orderId: r[16] || ''
       };

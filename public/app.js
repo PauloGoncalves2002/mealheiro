@@ -214,7 +214,7 @@ function migrateTransfers(st){
 }
 function migrate(){
   const st=S.settings;
-  st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{}); migrateAccounts(st);
+  st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.yahoo=st.yahoo||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{}); migrateAccounts(st);
   if(!st.cats||!st.cats.length){ st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS)); st.catsV=CATS_V; }
   if(!st.catsV) migrateIncomeCats(st);
   if(st.catsV<3) migrateExpenseCats(st);
@@ -426,7 +426,8 @@ function buildWallet(D){
     }
     if(kind==='invest'){
       // DEGIRO: posições do separador Investimentos (no passado, o capital investido)
-      if(isDegiroAcc(a)&&ps){ const s=D.inv.series.map(x=>({d:x.k+'-01',v:x.v})); const at=d=>{ if(d>=td) return toBase(ps.val,'EUR'); let v=null; for(const p of s){ if(p.d<=d) v=p.v; else break; } return toBase(v,'EUR'); };
+      // (com as cotações do Yahoo, o valor de mercado em cada dia)
+      if(isDegiroAcc(a)&&ps){ const tl=D.tl&&D.tl.length?D.tl:null, s=tl?tl.map(x=>({d:x.d,v:x.val})):D.inv.series.map(x=>({d:x.k+'-01',v:x.v})); const at=d=>{ if(d>=td) return toBase(ps.val,'EUR'); let v=null; for(const p of s){ if(p.d<=d) v=p.v; else break; } return toBase(v,'EUR'); };
         H.push({k:'degiro',cls:'security',g,name:'Posições da DEGIRO',ccy:'EUR',qty:null,valCcy:ps.val,val:toBase(ps.val,'EUR'),at,upd:td,n:ps.n}); }
       // títulos, cripto e metais: quantidade das operações × cotação
       const tByA={}; for(const t of (st.trades||[])) if(t.acc===a.id) (tByA[t.asset]||(tByA[t.asset]=[])).push(t);
@@ -486,6 +487,8 @@ function derive(){
   for(const b of batchList()){ if(!b.month||!b.account) continue; const ac=accFind(b.account), k=ac?ac.name:b.account; if(accs[k]) accs[k].months.add(b.month); }
   for(const a of Object.values(accs)){ if(a.src==='moey'&&a.months.size){ const ms=[...a.months].sort(); a.first=ms[0]+'-01'; a.last=ms.at(-1)+'-28'; } }
   CACHE={bank,dg,paired,invIds,accs,inv:investments(dg)};
+  // lucro realizado e não realizado dia a dia, com as cotações do Yahoo (quando já chegaram)
+  CACHE.tl=S.mkt&&dg.length?Invest.timeline(dg,S.mkt,today()):null;
   CACHE.wallet=buildWallet(CACHE);
   return CACHE;
 }
@@ -524,7 +527,7 @@ async function api(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui'];
 async function initDb(){
   try{
     const st=await api('state'); S.me=st.user||null; S.version=st.version||''; S.build=st.build||'';
@@ -701,21 +704,34 @@ function lineChart(series){
 }
 
 
-// ---------- cotações (Alpha Vantage, via servidor) ----------
-const DEF_TICK={};
-const tickOf=isin=>(S.settings.tickers[isin]!==undefined?S.settings.tickers[isin]:DEF_TICK[isin])||'';
-async function refreshQuotes(D){
-  S.qmsg='A atualizar…'; render();
-  const open=D.inv.pos.filter(p=>p.qty>1e-6), syms={}; for(const p of open){ const sym=tickOf(p.isin); if(sym) syms[p.isin]=sym; }
+// ---------- cotações das posições da DEGIRO (Yahoo Finance, via servidor com cache) ----------
+const yOver=isin=>(S.settings.yahoo||{})[isin]||'';
+// preço na moeda da posição → euros (EUR/USD escrito ou do Yahoo; outras moedas pelo câmbio do Yahoo)
+function pxEur(p,price,I){ if(price==null) return null; if(!p.ccy||p.ccy==='EUR') return price; if(p.ccy==='USD'&&I&&I.eurusd) return price/I.eurusd;
+  const f=S.mkt&&S.mkt.fx&&S.mkt.fx[p.ccy]; return f&&f.prices&&f.prices.length?price*f.prices.at(-1)[1]:null; }
+function mktItems(D){ const first={}, last={};
+  for(const t of D.dg.slice().sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||'')))){ if(!t.isin) continue; if(!first[t.isin]) first[t.isin]=t.date; last[t.isin]=t; }
+  return D.inv.pos.filter(p=>first[p.isin]).map(p=>({isin:p.isin,symbol:yOver(p.isin),ex:last[p.isin].refEx||'',venue:last[p.isin].exchange||'',ccy:p.ccy||'',from:first[p.isin]})); }
+async function loadMarket(D,force){
+  if(!S.dbOk||!D.inv.n||S.mktBusy) return; const items=mktItems(D); if(!items.length) return;
+  S.mktBusy=true; S.mktKey=JSON.stringify(items); S.qmsg='A obter cotações do Yahoo Finance…'; if(S.tab==='inv') render();
   try{
-    const r=await api('quotes',{method:'POST',body:{symbols:[...new Set(Object.values(syms))],fx:open.some(p=>p.ccy==='USD')}});
-    if(r.eurusd>0) S.settings.eurusd=r.eurusd;
-    let n=0; const fail=[];
-    for(const [isin,sym] of Object.entries(syms)){ const q=r.quotes&&r.quotes[sym]; if(q&&q.price>0){ S.settings.prices[isin]=q.price; S.settings.quotes[isin]={sym,date:q.date,at:new Date().toISOString()}; n++; } else fail.push(sym+((r.errors&&r.errors[sym])?': '+r.errors[sym]:'')); }
-    await saveSettings();
-    S.qmsg=`${n} preços atualizados.`+(fail.length?' Falhou: '+fail.join('; ').slice(0,300)+'.':'');
-  }catch(e){ S.qmsg='Não consegui obter cotações: '+e.message; }
-  render();
+    const fx=[...new Set(D.inv.pos.filter(p=>p.qty>1e-6&&p.ccy&&p.ccy!=='EUR').map(p=>p.ccy))];
+    const r=await api('market/history',{method:'POST',body:{items,fx,refresh:!!force}});
+    S.mkt=r; CACHE=null; let n=0, changed=false; const fail=[], stale=new Set();
+    for(const p of D.inv.pos){ const it=r.items&&r.items[p.isin]; if(!it||p.qty<=1e-6) continue;
+      if(!it.prices||!it.prices.length){ fail.push(p.name.slice(0,28)+(it.symbol?' ('+it.symbol+')':'')+': '+(it.error||'sem preços')); continue; }
+      if(it.stale) stale.add(it.symbol);
+      const q=Invest.lastIn(it,r.fx,p.ccy); if(!q){ fail.push(p.name.slice(0,28)+': sem câmbio '+it.currency+'→'+p.ccy); continue; }
+      const v=+q.price.toPrecision(8), o=S.settings.quotes[p.isin]||{};
+      if(S.settings.prices[p.isin]!==v||o.date!==q.date||o.sym!==it.symbol){ S.settings.prices[p.isin]=v; S.settings.quotes[p.isin]={sym:it.symbol,date:q.date,src:'yahoo'}; changed=true; }
+      n++; }
+    const usd=r.fx&&r.fx.USD&&r.fx.USD.prices; if(usd&&usd.length){ const v=+(1/usd.at(-1)[1]).toFixed(4); if(v>0&&S.settings.eurusd!==v){ S.settings.eurusd=v; changed=true; } }
+    if(changed) await saveSettings();
+    const open=D.inv.pos.filter(p=>p.qty>1e-6).length;
+    S.qmsg=`Cotações do Yahoo Finance: ${n} de ${open} posições com preço.`+(stale.size?' O Yahoo não respondeu, a usar as últimas guardadas para '+[...stale].join(', ')+'.':'')+(fail.length?' Sem preço: '+fail.join('; ').slice(0,400)+'.':'');
+  }catch(e){ S.qmsg='Não consegui obter cotações do Yahoo: '+e.message+'. Podes escrever os preços à mão.'; }
+  S.mktBusy=false; render();
 }
 // ---------- desempenho (estilo corretora) ----------
 const RANGES=[['1M','1 M'],['3M','3 M'],['6M','6 M'],['YTD','YTD'],['1A','1 A'],['3A','3 A'],['ALL','Tudo']];
@@ -723,6 +739,7 @@ const dstr=d=>d.toISOString().slice(0,10);
 function rangeStart(r,first){ const n=new Date(); const m=k=>{ const d=new Date(n); d.setMonth(d.getMonth()-k); return dstr(d); };
   return r==='1M'?m(1):r==='3M'?m(3):r==='6M'?m(6):r==='1A'?m(12):r==='3A'?m(36):r==='YTD'?n.getFullYear()+'-01-01':first; }
 function perfChart(D,unreal){
+  if(D.tl&&D.tl.length) return pnlChart(D);
   const I=D.inv, ev=I.realized.slice().sort((a,b)=>a.date.localeCompare(b.date)); if(!ev.length) return '<div class="mut">Sem vendas para calcular desempenho.</div>';
   const today=dstr(new Date()), first=ev[0].date; let st=rangeStart(S.range,first); if(st<first&&S.range==='ALL') st=first;
   const cum=d=>ev.filter(e=>e.date<=d).reduce((s,e)=>s+e.pl,0), base=S.range==='ALL'?0:cum(new Date(Date.parse(st)-864e5).toISOString().slice(0,10));
@@ -749,9 +766,43 @@ function perfChart(D,unreal){
 }
 
 
+// lucro realizado, não realizado e total, dia a dia (precisa das cotações diárias)
+function pnlChart(D){
+  const I=D.inv, tl=D.tl, td=dstr(new Date()), first=tl[0].d; let st=rangeStart(S.range,first); if(st<first) st=first;
+  const prev=tl.filter(x=>x.d<st).at(-1)||{real:0,unreal:0,d:st}, b=S.range==='ALL'?{real:0,unreal:0}:prev;
+  let P=tl.filter(x=>x.d>=st).map(x=>({d:x.d,r:x.real-b.real,u:x.unreal-b.unreal,lu:x.unreal,m:x.missing}));
+  if(!P.length||P[0].d>st) P.unshift({d:st,r:prev.real-b.real,u:prev.unreal-b.unreal,lu:prev.unreal,m:0});
+  if(P.length>420){ const k=Math.ceil(P.length/420); P=P.filter((p,i)=>i%k===0||i===P.length-1||p.r!==P[i-1].r); }
+  for(const p of P) p.t=p.r+p.u;
+  const ev=I.realized.filter(e=>e.date>=st), dayPl={}; for(const e of ev) dayPl[e.date]=(dayPl[e.date]||0)+e.pl;
+  const days=Object.keys(dayPl).sort(), buys=sum(D.dg.filter(t=>t.qty>0&&t.date<=td),t=>-t.totalEur)||1;
+  const W=680,H=260,L=8,R=8,T=22,B=24, t0=Date.parse(st), t1=Math.max(Date.parse(P.at(-1).d),t0+864e5), X=d=>L+(W-L-R)*(Date.parse(d)-t0)/(t1-t0);
+  const vals=P.flatMap(p=>[p.r,p.u,p.t]), mx=Math.max(0,...vals), mn=Math.min(0,...vals), rng=(mx-mn)||1, ih=H-T-B, Y=v=>T+ih*(mx-v)/rng, y0=Y(0);
+  const bars=days.map(d=>dayPl[d]), bmax=Math.max(1,...bars.map(Math.abs)), bh=v=>Math.min(ih*0.28,ih*0.28*Math.abs(v)/bmax);
+  const line=f=>P.map((p,i)=>(i?'L':'M')+X(p.d).toFixed(1)+','+Y(f(p)).toFixed(1)).join('');
+  const step=f=>P.map((p,i)=>i?`L${X(p.d).toFixed(1)},${Y(f(P[i-1])).toFixed(1)}L${X(p.d).toFixed(1)},${Y(f(p)).toFixed(1)}`:`M${X(p.d).toFixed(1)},${Y(f(p)).toFixed(1)}`).join('');
+  const tot=line(p=>p.t), area=tot+`L${X(P.at(-1).d).toFixed(1)},${y0.toFixed(1)}L${X(P[0].d).toFixed(1)},${y0.toFixed(1)}Z`;
+  const id='c'+Math.random().toString(36).slice(2,6), pc=v=>(v>=0?'+':'−')+(Math.abs(v)/buys*100).toFixed(1).replace('.',',')+'%';
+  const all=S.range==='ALL';
+  let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Lucro realizado e não realizado"><defs><clipPath id="${id}u"><rect x="0" y="0" width="${W}" height="${y0}"/></clipPath><clipPath id="${id}d"><rect x="0" y="${y0}" width="${W}" height="${H}"/></clipPath></defs>
+   <line class="gl" x1="${L}" x2="${W-R}" y1="${Y(mx)}" y2="${Y(mx)}"/><line class="gl" x1="${L}" x2="${W-R}" y1="${Y(mn)}" y2="${Y(mn)}"/><line x1="${L}" x2="${W-R}" y1="${y0}" y2="${y0}" stroke="var(--line)"/>`;
+  s+=`<text x="${W-R}" y="${Math.max(11,Y(mx)-5)}" text-anchor="end">${eur(mx,0)} (${pc(mx)})</text>`; if(mn<0) s+=`<text x="${W-R}" y="${Math.min(Y(mn)+13,H-B-3).toFixed(1)}" text-anchor="end">${eur(mn,0)} (${pc(mn)})</text>`;
+  days.forEach(d=>{ const v=dayPl[d], h=bh(v), x=X(d); s+=`<rect x="${(x-1.5).toFixed(1)}" y="${v>=0?(y0-h).toFixed(1):y0.toFixed(1)}" width="3" height="${h.toFixed(1)}" fill="${v>=0?'var(--good)':'var(--bad)'}" opacity=".4" pointer-events="none"/>`; });
+  for(const [c,col] of [['u','var(--good)'],['d','var(--bad)']]) s+=`<g clip-path="url(#${id}${c})" pointer-events="none"><path d="${area}" fill="${col}" opacity=".10"/><path d="${tot}" fill="none" stroke="${col}" stroke-width="2.4" stroke-linejoin="round"/></g>`;
+  s+=`<path d="${step(p=>p.r)}" fill="none" stroke="var(--t2)" stroke-width="1.5" stroke-dasharray="4 3" pointer-events="none"/><path d="${line(p=>p.u)}" fill="none" stroke="var(--cv)" stroke-width="1.6" stroke-linejoin="round" pointer-events="none"/>`;
+  P.forEach((p,i)=>{ const x0=i?(X(P[i-1].d)+X(p.d))/2:L, x1=i<P.length-1?(X(p.d)+X(P[i+1].d))/2:W-R;
+    const tp=fdate(p.d)+'\n'+(all?'Total: ':'Total no período: ')+eur(p.t)+' ('+pc(p.t)+')\nRealizado'+(all?'':' no período')+': '+eur(p.r)+'\nNão realizado'+(all?': '+eur(p.lu):' (variação): '+eur(p.u)+'\nNão realizado nesse dia: '+eur(p.lu))+(dayPl[p.d]?'\nVendas nesse dia: '+eur(dayPl[p.d]):'')+(p.m?'\n'+p.m+' posição(ões) sem cotação: contam pelo custo':'');
+    s+=`<rect x="${x0.toFixed(1)}" y="${T}" width="${Math.max(0.5,x1-x0).toFixed(1)}" height="${ih}" fill="transparent" data-tip="${esc(tp)}"/>`; });
+  const lp=P.at(-1); s+=`<circle cx="${X(lp.d).toFixed(1)}" cy="${Y(lp.t).toFixed(1)}" r="3" fill="${lp.t>=0?'var(--good)':'var(--bad)'}" pointer-events="none"/>`;
+  s+=`<text x="${L}" y="${H-6}">${st}</text><text x="${W-R}" y="${H-6}" text-anchor="end">${lp.d}</text></svg>`;
+  const key=(st,l)=>`<span class="mut" style="display:inline-flex;align-items:center;gap:6px;font-size:12px"><svg width="18" height="8" aria-hidden="true"><line x1="0" x2="18" y1="4" y2="4" style="${st}"/></svg>${l}</span>`;
+  s+=`<div class="row" style="gap:12px;margin:6px 0 0">${key('stroke:var(--good);stroke-width:2.4','Total')}${key('stroke:var(--t2);stroke-width:1.5;stroke-dasharray:4 3','Realizado')}${key('stroke:var(--cv);stroke-width:1.6','Não realizado')}</div>`;
+  return s;
+}
+
 // ---------- fluxo mensal interativo ----------
 function posSummary(D){ const I=D.inv, open=I.pos.filter(p=>p.qty>1e-6); let cost=0,val=0,priced=0;
-  for(const p of open){ const c=p.lots.reduce((x,l)=>x+l.cost,0); cost+=c; const pr=S.settings.prices[p.isin]; const v=pr!=null?(p.ccy==='EUR'?pr:(p.ccy==='USD'&&I.eurusd?pr/I.eurusd:null)):null; if(v!=null){ val+=v*p.qty; priced++; } else val+=c; }
+  for(const p of open){ const c=p.lots.reduce((x,l)=>x+l.cost,0); cost+=c; const pr=S.settings.prices[p.isin]; const v=pr!=null?pxEur(p,pr,I):null; if(v!=null){ val+=v*p.qty; priced++; } else val+=c; }
   return {cost,val,priced,n:open.length}; }
 // ---------- períodos do eixo X (ano / mês / semana / dia) ----------
 const GRAN=[['y','Ano'],['m','Mês'],['w','Semana'],['d','Dia']], GRANW={y:'anual',m:'mensal',w:'semanal',d:'diário'};
@@ -1056,13 +1107,17 @@ function invAccCard(D){
    ${L.sort((a,b)=>(b[1].val||0)-(a[1].val||0)).map(([w,h])=>`<tr><td><span class="pill">${esc((CLASSES[h.cls]||CLASSES.security).l.split(' (')[0])}</span> ${esc(h.name)}</td><td>${accHtml(w.a)}</td><td class="n">${h.qty!=null?numFmt(h.qty,8):''}</td><td class="n ${cls(h.val||0)}"><b>${h.val==null?'–':eur(h.val)}</b></td><td class="n">${tot>0&&h.val!=null?pct(h.val/tot):''}</td></tr>`).join('')}</tbody></table></div>
    <div class="row" style="margin:8px 0 0"><button class="b gocontas">Gerir contas</button><button class="b" id="accq">${ico('redo')} Atualizar cotações</button><span class="mut">${esc(S.accMsg||'')}</span></div></div>`;
 }
+// símbolo do Yahoo: vazio = escolhido pelo ISIN (aparece em cinzento); escrito = fixo
+function symCell(p){ const it=S.mkt&&S.mkt.items&&S.mkt.items[p.isin], ov=yOver(p.isin), q=S.settings.quotes[p.isin], c=(it&&it.candidates)||[];
+  const tt=it?(it.name?it.name+(it.currency?' · '+it.currency:''):'')+(it.error?(it.name?'\n':'')+it.error:''):'';
+  return `<input class="tk" data-isin="${esc(p.isin)}" value="${esc(ov)}" placeholder="${esc(it&&it.auto&&it.symbol?it.symbol:'auto')}" title="${esc(tt||'Símbolo no Yahoo Finance. Vazio: encontrado pelo ISIN.')}" list="yl-${esc(p.isin)}" autocomplete="off" style="width:84px">${c.length?`<datalist id="yl-${esc(p.isin)}">${c.map(x=>`<option value="${esc(x.symbol)}">${esc([x.exchange,x.name].filter(Boolean).join(' · '))}</option>`).join('')}</datalist>`:''}${q&&q.date?`<div class="mut" style="font-size:11px">${esc(q.date)}</div>`:''}${it&&it.error&&!(it.prices&&it.prices.length)?`<div class="neg" style="font-size:11px">sem cotação</div>`:''}`; }
 function vInv(D){
   const I=D.inv; if(!I.n) return invAccCard(D)+'<div class="card">Importa o CSV de transações da DEGIRO para veres posições, custo médio e mais-valias. Para cripto, ouro ou outras corretoras, cria contas do tipo Investimento em <a href="#/movimentos/contas" class="gocontas">Movimentos › Contas</a>.</div>'+vQuotesCfg();
   const open=I.pos.filter(p=>p.qty>1e-6).sort((a,b)=>b.lots.reduce((x,l)=>x+l.cost,0)-a.lots.reduce((x,l)=>x+l.cost,0));
-  const conv=(p,price)=> p.ccy==='EUR'?price : p.ccy==='USD'&&I.eurusd? price/I.eurusd : null;
+  const conv=(p,price)=>pxEur(p,price,I);
   let totC=0,totV=0,allPriced=true;
   const rows=open.map(p=>{ const c=p.lots.reduce((x,l)=>x+l.cost,0); totC+=c; const pr=S.settings.prices[p.isin], v=pr!=null&&conv(p,pr)!=null?conv(p,pr)*p.qty:null; if(v==null) allPriced=false; else totV+=v;
-    return `<tr><td title="${esc(p.isin)}">${esc(p.name.slice(0,34))}${p.uncovered>0?' <span class="pill" title="Vendas sem compra no CSV">'+ico('alert','warnc')+' histórico incompleto</span>':''}</td><td><input class="tk" data-isin="${esc(p.isin)}" value="${esc(tickOf(p.isin))}" placeholder="ex.: AAPL" style="width:70px">${S.settings.quotes[p.isin]?`<div class="mut" style="font-size:11px">${esc(S.settings.quotes[p.isin].date)}</div>`:''}</td><td class="n">${+p.qty.toFixed(4)}</td><td class="n">${eur(c/p.qty)}</td><td class="n">${eur(c)}</td>
+    return `<tr><td title="${esc(p.isin)}">${esc(p.name.slice(0,34))}${p.uncovered>0?' <span class="pill" title="Vendas sem compra no CSV">'+ico('alert','warnc')+' histórico incompleto</span>':''}</td><td>${symCell(p)}</td><td class="n">${+p.qty.toFixed(4)}</td><td class="n">${eur(c/p.qty)}</td><td class="n">${eur(c)}</td>
     <td class="n"><input type="number" step="0.01" data-isin="${esc(p.isin)}" class="pr" value="${pr??''}" placeholder="${esc(p.ccy)}" style="width:90px;min-width:0"></td><td class="n">${v==null?'–':eur(v)}</td><td class="n ${v==null?'':cls(v-c)}">${v==null?'–':eur(v-c)+' ('+pct((v-c)/c)+')'}</td></tr>`; }).join('');
   const years=Object.keys({...I.feeYear}).sort(), rz={}; for(const r of I.realized) rz[r.year]=(rz[r.year]||0)+r.pl;
   const byAsset=I.pos.filter(p=>Math.abs(p.realized)>0.005).sort((a,b)=>b.realized-a.realized);
@@ -1074,11 +1129,11 @@ function vInv(D){
    <div class="kpi"><div class="l">Valor atual</div><div class="v">${allPriced&&open.length?eur(totV,0):'–'}</div><div class="s">${allPriced?'':'preenche os preços abaixo'}</div></div>
    <div class="kpi"><div class="l">Mais/menos-valias realizadas (FIFO)</div><div class="v ${cls(totRz)}">${eur(totRz,0)}</div><div class="s">líquido de comissões</div></div>
    <div class="kpi"><div class="l">Comissões + autofx pagos</div><div class="v">${eur(totFee,0)}</div></div></div>
-  <div class="card"><h2>Lucro realizado acumulado</h2><div class="row" style="gap:4px;margin-bottom:6px">${RANGES.map(([k,l])=>`<button class="b rg ${S.range===k?'pri':''}" data-r="${k}">${l}</button>`).join('')}</div>${perfChart(D,unreal)}<div class="mut">Linha: lucro/prejuízo realizado (FIFO, líquido de comissões) acumulado no período; barras: resultado de cada dia de vendas. Percentagens sobre o total comprado até hoje.${S.range==='ALL'?(unreal!=null?' Inclui o latente com os preços atuais.':' Preenche os preços das posições para incluir o latente.'):''}</div></div>
+  <div class="card"><h2>${D.tl&&D.tl.length?'Lucro realizado e não realizado':'Lucro realizado acumulado'}</h2><div class="row" style="gap:4px;margin-bottom:6px">${RANGES.map(([k,l])=>`<button class="b rg ${S.range===k?'pri':''}" data-r="${k}">${l}</button>`).join('')}</div>${perfChart(D,unreal)}<div class="mut">${D.tl&&D.tl.length?`Realizado: lucro/prejuízo das vendas (FIFO, líquido de comissões). Não realizado: valor das posições abertas em cada dia, com os fechos do Yahoo Finance, menos o que custaram. Total: a soma dos dois${S.range==='ALL'?'':', contada desde o início do período'}. Barras: resultado de cada dia de vendas. Percentagens sobre o total comprado até hoje.`:`Linha: lucro/prejuízo realizado (FIFO, líquido de comissões) acumulado no período; barras: resultado de cada dia de vendas. Percentagens sobre o total comprado até hoje.${S.range==='ALL'?(unreal!=null?' Inclui o latente com os preços atuais.':' Preenche os preços das posições para incluir o latente.'):''}${S.mktBusy?' A obter as cotações diárias…':''}`}</div></div>
   <div class="card"><h2>Capital líquido investido na DEGIRO</h2>${lineChart(I.series)}<div class="mut">Compras menos vendas, acumulado (inclui comissões).</div></div>
-  <div class="card"><h2>Posições abertas</h2><div class="row"><button class="b pri" id="qref">Atualizar cotações</button><span class="mut">${esc(S.qmsg||'Preços de fecho do último dia de mercado via Alpha Vantage (precisa de uma chave grátis: vê Cotações no fim desta página). Para ETFs europeus, escreve o símbolo (ex.: VWCE.DEX) ou o preço à mão.')}</span></div><div class="row"><span class="mut">EUR/USD para converter preços em USD</span><input type="number" step="0.0001" id="fx" value="${I.eurusd?+I.eurusd.toFixed(4):''}" style="width:90px"></div>
+  <div class="card"><h2>Posições abertas</h2><div class="row"><button class="b pri" id="qref" ${S.mktBusy?'disabled':''}>${ico('redo')} Atualizar cotações</button><span class="mut">${esc(S.qmsg||'Cotações diárias do Yahoo Finance, sem chave. O símbolo de cada posição é encontrado pelo ISIN; se estiver errado, escreve o certo na coluna Símbolo (como aparece no site do Yahoo, ex.: VWCE.DE).')}</span></div><div class="row"><span class="mut">EUR/USD para converter preços em USD</span><input type="number" step="0.0001" id="fx" value="${I.eurusd?+I.eurusd.toFixed(4):''}" style="width:90px"></div>
    <div class="tw"><table><thead><tr><th>Ativo</th><th>Símbolo</th><th class="n">Qtd</th><th class="n">Custo médio</th><th class="n">Custo</th><th class="n">Preço atual</th><th class="n">Valor</th><th class="n">P/L latente</th></tr></thead><tbody>${rows}</tbody></table></div>
-   <div class="mut" style="margin-top:6px">Os preços só mudam quando carregas em «Atualizar cotações» ou os escreves à mão, na moeda de cotação.</div></div>
+   <div class="mut" style="margin-top:6px">Os preços vêm do Yahoo Finance (uma API não oficial, que às vezes falha) e guardam-se no servidor. Se o Yahoo não tiver uma posição, escreve o preço à mão, na moeda de cotação.</div></div>
   <div class="card"><h2>Realizado por ano</h2><div class="tw"><table><thead><tr><th>Ano</th><th class="n">Vendido</th><th class="n">Custo</th><th class="n">Lucro</th><th class="n">Margem</th><th class="n">Comissões</th></tr></thead><tbody>${years.map(y=>{ const o=ry[y]||{pl:0,cost:0,pr:0}; return `<tr><td>${y}</td><td class="n">${eur(o.pr,0)}</td><td class="n">${eur(o.cost,0)}</td><td class="n ${cls(o.pl)}">${eur(o.pl)}</td><td class="n ${cls(o.pl)}">${mg(o.pl,o.cost)}</td><td class="n">${eur(I.feeYear[y])}</td></tr>`; }).join('')}
    <tr><td><b>Realizado total</b></td><td class="n">${eur(sum(I.realized,r=>r.proceeds),0)}</td><td class="n">${eur(totCost,0)}</td><td class="n ${cls(totRz)}"><b>${eur(totRz)}</b></td><td class="n ${cls(totRz)}"><b>${mg(totRz,totCost)}</b></td><td class="n">${eur(totFee)}</td></tr>
    <tr><td>Latente (preços atuais)</td><td class="n">${unreal!=null?eur(totV,0):'–'}</td><td class="n">${unreal!=null?eur(totC,0):'–'}</td><td class="n ${unreal!=null?cls(unreal):''}">${unreal!=null?eur(unreal):'–'}</td><td class="n ${unreal!=null?cls(unreal):''}">${unreal!=null?mg(unreal,totC):'preenche preços'}</td><td></td></tr>
@@ -1498,7 +1553,7 @@ function vDef(D){
   return subnav('def')+f();
 }
 function vQuotesCfg(){
-  return `<div class="card"><h2>Cotações (Alpha Vantage)</h2><div class="mut" style="margin-bottom:8px">Para atualizar os preços das posições abertas, cria uma chave grátis em alphavantage.co (o plano grátis permite 25 pedidos por dia) e cola-a aqui. A chave fica guardada no servidor, só para a tua conta. Se o administrador definiu <code>ALPHA_VANTAGE_KEY</code> no contentor, essa é usada quando aqui não houver nenhuma.</div>
+  return `<div class="card"><h2>Cotações de outros ativos (Alpha Vantage)</h2><div class="mut" style="margin-bottom:8px">As posições da DEGIRO usam o Yahoo Finance e não precisam de chave. Para atualizar as cotações das contas de investimento com operações à mão (cripto, ouro, ações noutras corretoras) e os câmbios, cria uma chave grátis em alphavantage.co (o plano grátis permite 25 pedidos por dia) e cola-a aqui. A chave fica guardada no servidor, só para a tua conta. Se o administrador definiu <code>ALPHA_VANTAGE_KEY</code> no contentor, essa é usada quando aqui não houver nenhuma.</div>
    <div class="row"><input type="password" id="avk" value="${esc(S.settings.avKey||'')}" placeholder="Chave da API" autocomplete="off" style="min-width:240px"><button class="b pri" id="avsave">Guardar</button></div></div>`;
 }
 function vData(D){
@@ -1794,6 +1849,8 @@ function render(){
   if(S.scrollDr){ S.scrollDr=false; const el=$('#drill'); if(el){ const r=el.getBoundingClientRect(); if(r.top<0||r.top>innerHeight-120) el.scrollIntoView({block:'start'}); } }
   if(S.pendingAcc&&!S.pendingCls){ const n=S.pendingAcc; S.pendingAcc=0; saveSettings().then(()=>logAdd(true,n+(n===1?' conta nova criada':' contas novas criadas')+' (vê Movimentos › Contas)')); }
   if(S.pendingCls){ const n=S.pendingCls; S.pendingCls=0; if(S.pendingAcc){ logAdd(true,S.pendingAcc+' contas novas criadas (vê Movimentos › Contas)'); S.pendingAcc=0; } saveSettings().then(()=>{ if(n) logAdd(true,n+' movimentos novos classificados pelas regras'); }); }
+  // cotações diárias: vão-se buscar sozinhas quando há posições da DEGIRO novas (ou um símbolo mudou)
+  if(S.dbOk&&D.inv.n&&!S.mktBusy){ const k=JSON.stringify(mktItems(D)); if(k!==S.mktKey){ S.mktKey=k; setTimeout(()=>loadMarket(derive(),false),0); } }
   try{ localStorage.setItem('fp_ui',JSON.stringify({ser:S.ser,sort:S.sort,gran:S.gran,det:S.det,hid:[...S.hid],segOpen:S.segOpen})); }catch(_){}
 }
 function bind(D){
@@ -1868,7 +1925,7 @@ function bind(D){
     S.sel.clear(); await saveSettings(); render(); toast(n+' movimentos atualizados'); });
   on('.spl','click',e=>openSplit(D,e.target.closest('tr').dataset.id));
   on('#exp','click',()=>exportMov(D,'csv')); on('#expx','click',async()=>{ try{ await exportMov(D,'xlsx'); }catch(e){ toast('Erro: '+e.message); } });
-  on('#qref','click',()=>refreshQuotes(D)); on('.tk','change',async e=>{ S.settings.tickers[e.target.dataset.isin]=e.target.value.trim().toUpperCase(); await saveSettings(); render(); });
+  on('#qref','click',()=>loadMarket(D,true)); on('.tk','change',async e=>{ const v=e.target.value.trim().toUpperCase(), k=e.target.dataset.isin; if(v) S.settings.yahoo[k]=v; else delete S.settings.yahoo[k]; await saveSettings(); render(); });
   on('.rg','click',e=>{ S.range=e.target.dataset.r; render(); });
   on('.pr','change',async e=>{ const v=parseFloat(e.target.value); if(isNaN(v)) delete S.settings.prices[e.target.dataset.isin]; else S.settings.prices[e.target.dataset.isin]=v; await saveSettings(); render(); });
   on('#fx','change',async e=>{ S.settings.eurusd=parseFloat(e.target.value)||null; await saveSettings(); render(); });

@@ -8,6 +8,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const AI = require('./ai.js');
+const Market = require('./market.js');
 
 const ROOT = path.resolve(__dirname, '..');
 // versão da app (fonte única: package.json; antes da 1.0 é 0.MENOR.CORREÇÃO)
@@ -28,6 +29,10 @@ const CFG = {
   trustProxy: /^(1|true|yes)$/i.test(process.env.TRUST_PROXY || ''),
   maxBody: +(process.env.MAX_UPLOAD_MB || 25) * 1024 * 1024,
   avKey: process.env.ALPHA_VANTAGE_KEY || '',
+  // cotações do Yahoo Finance: YAHOO=off desliga; YAHOO_TTL_HOURS é de quanto em quanto tempo se pergunta de novo
+  yahoo: !/^(0|off|false|no)$/i.test(process.env.YAHOO || ''),
+  yahooBase: process.env.YAHOO_BASE || '',
+  yahooTtl: +(process.env.YAHOO_TTL_HOURS || 6),
   adminUser: process.env.ADMIN_USERNAME || '',
   adminPass: process.env.ADMIN_PASSWORD || '',
 };
@@ -194,6 +199,9 @@ async function quotes(u, body) {
   return out;
 }
 
+let MARKET = null;
+const market = () => MARKET || (MARKET = Market.create({ dataDir: CFG.dataDir, base: CFG.yahooBase, ttlHours: CFG.yahooTtl }));
+
 // ---------- rotas ----------
 async function handleApi(req, res, url) {
   const p = url.pathname.replace(/^\/api\//, ''), m = req.method;
@@ -261,6 +269,11 @@ async function handleApi(req, res, url) {
   }
   if (p === 'data' && m === 'DELETE') { await wipeUser(u.id); return send(res, 200, { ok: true }); }
   if (p === 'quotes' && m === 'POST') return send(res, 200, await quotes(u, await readBody(req)));
+  // histórico diário de cotações (Yahoo Finance, com cache no servidor)
+  if (p === 'market/history' && m === 'POST') {
+    if (!CFG.yahoo) throw httpErr(503, 'As cotações do Yahoo estão desligadas neste servidor (YAHOO=off)');
+    return send(res, 200, await market().load(await readBody(req, 256 * 1024)));
+  }
   // inteligência artificial (a chave nunca volta para o browser)
   if (p === 'ai' && m === 'GET') {
     const c = await readJson(aiFile(u.id), {}) || {}, env = AI.envConfig();

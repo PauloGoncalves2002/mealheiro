@@ -1,0 +1,183 @@
+'use strict';
+// Cotações diárias do Yahoo Finance (os mesmos endpoints que a biblioteca Python yfinance usa), com cache
+// em DATA_DIR/cache/yahoo. É uma API não oficial: quando falha, devolve o que estiver em cache e diz o erro.
+// Os dados de mercado são públicos, por isso a cache é partilhada por todos os utilizadores.
+
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const DAY = 864e5;
+const ISIN_RE = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
+const SYM_RE = /^[A-Za-z0-9.\-=^&]{1,25}$/;
+const CCY_RE = /^[A-Z]{3}$/;
+// moedas que o Yahoo dá em centésimos
+const MINOR = { GBp: ['GBP', 100], GBX: ['GBP', 100], ZAc: ['ZAR', 100], ILA: ['ILS', 100] };
+// sufixos do Yahoo para os códigos de bolsa que aparecem no CSV da DEGIRO (bolsa de referência e local de execução)
+const EX_SUFFIX = {
+  XET: 'DE', XETA: 'DE', XETR: 'DE', GER: 'DE', TDG: 'DE', FRA: 'F', XFRA: 'F',
+  EAM: 'AS', XAMS: 'AS', AEB: 'AS', EPA: 'PA', XPAR: 'PA', MIL: 'MI', XMIL: 'MI', ETFP: 'MI',
+  LSE: 'L', XLON: 'L', BME: 'MC', MAD: 'MC', XMAD: 'MC', EBR: 'BR', XBRU: 'BR', ELI: 'LS', XLIS: 'LS',
+  SWX: 'SW', XSWX: 'SW', VIE: 'VI', XWBO: 'VI', HEL: 'HE', XHEL: 'HE', OMX: 'ST', XSTO: 'ST',
+  CSE: 'CO', XCSE: 'CO', OSL: 'OL', XOSL: 'OL', WSE: 'WA', XWAR: 'WA', ISE: 'IR', XDUB: 'IR',
+  TSE: 'TO', XTSE: 'TO', ASX: 'AX', XASX: 'AX', HKS: 'HK', XHKG: 'HK', TKS: 'T', XTKS: 'T',
+  NDQ: '', NSY: '', NYS: '', XNAS: '', XNYS: '', ARCX: '', BATS: '', NAS: '', NYSE: '',
+};
+const EUR_SUFFIX = ['DE', 'AS', 'PA', 'MI', 'MC', 'BR', 'LS', 'F', 'VI', 'HE', 'IR'];
+
+function create(opts) {
+  const dir = path.join(opts.dataDir, 'cache', 'yahoo');
+  const base = (opts.base || '').replace(/\/+$/, '');
+  const hosts = base ? { q1: base, q2: base } : { q1: 'https://query1.finance.yahoo.com', q2: 'https://query2.finance.yahoo.com' };
+  const ttl = (opts.ttlHours > 0 ? opts.ttlHours : 6) * 3600e3;
+  const searchTtl = 30 * DAY;
+  const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+  const busy = new Map();
+
+  async function getJson(url) {
+    const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error('Yahoo respondeu ' + r.status + (r.status === 429 ? ' (demasiados pedidos)' : ''));
+    return r.json();
+  }
+  const file = (name) => path.join(dir, name);
+  const symFile = (s) => file('chart-' + s.replace(/[^A-Za-z0-9.\-]/g, c => '_' + c.charCodeAt(0).toString(16)) + '.json');
+  async function readJson(f) { try { return JSON.parse(await fsp.readFile(f, 'utf8')); } catch (_) { return null; } }
+  async function writeJson(f, data) {
+    await fsp.mkdir(dir, { recursive: true });
+    const tmp = f + '.' + crypto.randomBytes(4).toString('hex') + '.tmp';
+    await fsp.writeFile(tmp, JSON.stringify(data)); await fsp.rename(tmp, f);
+  }
+  // um pedido de cada vez para o mesmo recurso (vários utilizadores ou separadores ao mesmo tempo)
+  function once(key, fn) { if (busy.has(key)) return busy.get(key); const p = fn().finally(() => busy.delete(key)); busy.set(key, p); return p; }
+
+  // ---------- ISIN → símbolo ----------
+  async function search(isin) {
+    return once('s:' + isin, async () => {
+      const cache = (await readJson(file('search.json'))) || {};
+      const c = cache[isin];
+      if (c && Date.now() - c.at < searchTtl) return c.quotes;
+      try {
+        const j = await getJson(`${hosts.q2}/v1/finance/search?` + new URLSearchParams({ q: isin, quotesCount: '10', newsCount: '0', listsCount: '0', enableFuzzyQuery: 'false' }));
+        const quotes = ((j && j.quotes) || []).filter(q => q && q.symbol && SYM_RE.test(q.symbol)).slice(0, 10)
+          .map(q => ({ symbol: q.symbol, name: String(q.longname || q.shortname || '').slice(0, 80), exchange: String(q.exchDisp || q.exchange || '').slice(0, 30), type: String(q.typeDisp || q.quoteType || '').slice(0, 20) }));
+        const fresh = (await readJson(file('search.json'))) || {};
+        fresh[isin] = { at: Date.now(), quotes }; await writeJson(file('search.json'), fresh);
+        return quotes;
+      } catch (e) { if (c) return c.quotes; throw e; }
+    });
+  }
+  // escolhe a cotação que mais se parece com a da DEGIRO: a bolsa indicada, depois uma bolsa na mesma moeda
+  function pick(quotes, hint = {}) {
+    if (!quotes.length) return null;
+    const suf = s => { const i = s.lastIndexOf('.'); return i < 0 ? '' : s.slice(i + 1).toUpperCase(); };
+    for (const ex of [hint.ex, hint.venue]) {
+      const want = EX_SUFFIX[String(ex || '').toUpperCase()];
+      if (want !== undefined) { const q = quotes.find(q => suf(q.symbol) === want); if (q) return q; }
+    }
+    if (hint.ccy === 'EUR') { for (const s of EUR_SUFFIX) { const q = quotes.find(q => suf(q.symbol) === s); if (q) return q; } }
+    if (hint.ccy === 'USD') { const q = quotes.find(q => suf(q.symbol) === ''); if (q) return q; }
+    if (hint.ccy === 'GBP' || hint.ccy === 'GBX') { const q = quotes.find(q => suf(q.symbol) === 'L'); if (q) return q; }
+    return quotes[0];
+  }
+
+  // ---------- histórico diário ----------
+  async function fetchChart(sym, fromMs) {
+    const p1 = Math.floor(fromMs / 1000), p2 = Math.floor(Date.now() / 1000) + 86400;
+    const j = await getJson(`${hosts.q1}/v8/finance/chart/${encodeURIComponent(sym)}?` + new URLSearchParams({ period1: String(p1), period2: String(p2), interval: '1d', events: 'split', includeAdjustedClose: 'false' }));
+    const res = j && j.chart && j.chart.result && j.chart.result[0];
+    if (!res) { const err = j && j.chart && j.chart.error; throw new Error(err ? String(err.description || err.code).slice(0, 160) : 'sem dados'); }
+    const meta = res.meta || {}, off = (+meta.gmtoffset || 0) * 1000;
+    const ts = res.timestamp || [], close = (((res.indicators || {}).quote || [])[0] || {}).close || [];
+    const prices = {};
+    for (let i = 0; i < ts.length; i++) { const v = close[i]; if (v != null && isFinite(v) && v > 0) prices[new Date(ts[i] * 1000 + off).toISOString().slice(0, 10)] = +v; }
+    const splits = Object.values((res.events || {}).splits || {}).map(s => ({ d: new Date(s.date * 1000 + off).toISOString().slice(0, 10), r: (+s.numerator || 1) / (+s.denominator || 1) }))
+      .filter(s => s.r > 0 && isFinite(s.r) && s.r !== 1);
+    // preço de agora (o fecho de hoje ainda não está na série durante a sessão)
+    if (meta.regularMarketPrice > 0 && meta.regularMarketTime) prices[new Date(meta.regularMarketTime * 1000 + off).toISOString().slice(0, 10)] = +meta.regularMarketPrice;
+    return { currency: String(meta.currency || ''), name: String(meta.longName || meta.shortName || '').slice(0, 80), prices, splits };
+  }
+  // devolve o histórico (com cache) a partir de `from` (AAAA-MM-DD)
+  // refresh: o utilizador pediu para atualizar (mesmo assim, no máximo uma vez a cada 10 minutos)
+  async function history(sym, from, refresh) {
+    return once('c:' + sym, async () => {
+      const f = symFile(sym), c = await readJson(f), now = Date.now();
+      const fromMs = Math.max(Date.parse(from) || now - 365 * DAY, Date.parse('1990-01-01'));
+      const covers = c && c.from <= from;
+      if (covers && now - c.fetched < (refresh ? Math.min(ttl, 10 * 60e3) : ttl)) return { ...c, cached: true };
+      try {
+        if (covers && c.last) {
+          // só os dias que faltam (com uma margem para correções do Yahoo)
+          const n = await fetchChart(sym, Date.parse(c.last) - 10 * DAY);
+          const known = new Set((c.splits || []).map(s => s.d + ':' + s.r));
+          // um desdobramento novo muda o histórico todo (o Yahoo ajusta os preços para trás): vai buscar tudo
+          if (!n.splits.some(s => !known.has(s.d + ':' + s.r))) {
+            const out = { ...c, currency: n.currency || c.currency, name: n.name || c.name, prices: { ...c.prices, ...n.prices }, fetched: now };
+            out.last = Object.keys(out.prices).sort().at(-1) || c.last;
+            await writeJson(f, out); return out;
+          }
+        }
+        const start = Math.min(fromMs, c && c.from ? Date.parse(c.from) : Infinity) - 7 * DAY;
+        const n = await fetchChart(sym, start);
+        const out = { symbol: sym, currency: n.currency, name: n.name, from: new Date(start).toISOString().slice(0, 10), fetched: now, splits: n.splits, prices: n.prices, last: Object.keys(n.prices).sort().at(-1) || null };
+        await writeJson(f, out); return out;
+      } catch (e) {
+        if (c) return { ...c, stale: true, error: e.message };
+        throw e;
+      }
+    });
+  }
+  // preços tal como eram no dia (o Yahoo ajusta os fechos aos desdobramentos posteriores) e na moeda principal
+  function series(h) {
+    const [ccy, div] = MINOR[h.currency] || [h.currency, 1];
+    const splits = (h.splits || []).slice().sort((a, b) => a.d.localeCompare(b.d));
+    const out = Object.entries(h.prices || {}).sort((a, b) => a[0].localeCompare(b[0])).map(([d, v]) => {
+      let k = 1; for (const s of splits) if (s.d > d) k *= s.r;
+      return [d, +(v * k / div).toPrecision(10)];
+    });
+    return { currency: ccy, prices: out };
+  }
+
+  // pedido da app: [{isin, symbol?, ex?, venue?, ccy?, from}] → histórico por ISIN e câmbios para EUR
+  async function load(body) {
+    const items = (Array.isArray(body && body.items) ? body.items : []).slice(0, 80);
+    const out = { items: {}, fx: {}, errors: {} }, refresh = !!(body && body.refresh);
+    const ccys = new Set((Array.isArray(body && body.fx) ? body.fx : []).map(String).filter(c => CCY_RE.test(c)));
+    let minFrom = '9999-12-31';
+    const one = async (it) => {
+      const isin = String(it && it.isin || '').toUpperCase();
+      if (!ISIN_RE.test(isin)) return;
+      const from = /^\d{4}-\d{2}-\d{2}$/.test(it.from) ? it.from : new Date(Date.now() - 365 * DAY).toISOString().slice(0, 10);
+      const r = out.items[isin] = { symbol: null, auto: true, candidates: [] };
+      try {
+        let sym = String(it.symbol || '').trim();
+        if (sym && !SYM_RE.test(sym)) throw new Error('Símbolo inválido');
+        if (sym) r.auto = false;
+        else {
+          r.candidates = await search(isin);
+          const q = pick(r.candidates, { ex: it.ex, venue: it.venue, ccy: it.ccy });
+          if (!q) throw new Error('O Yahoo não encontrou este ISIN: escreve o símbolo à mão');
+          sym = q.symbol;
+        }
+        r.symbol = sym;
+        const h = await history(sym, from, refresh), s = series(h);
+        Object.assign(r, { name: h.name || '', currency: s.currency, prices: s.prices, fetched: h.fetched, stale: !!h.stale });
+        if (h.error) r.error = h.error;
+        if (s.currency && s.currency !== 'EUR' && CCY_RE.test(s.currency)) ccys.add(s.currency);
+        if (from < minFrom) minFrom = from;
+      } catch (e) { r.error = e.message; }
+    };
+    // poucos pedidos em paralelo, para não irritar o Yahoo
+    const queue = items.slice();
+    await Promise.all([0, 1, 2].map(async () => { while (queue.length) await one(queue.shift()); }));
+    if (minFrom === '9999-12-31') minFrom = new Date(Date.now() - 365 * DAY).toISOString().slice(0, 10);
+    ccys.delete('EUR');
+    for (const c of ccys) {
+      try { const h = await history(c + 'EUR=X', minFrom, refresh), s = series(h); out.fx[c] = { prices: s.prices, stale: !!h.stale }; if (h.error) out.errors[c] = h.error; }
+      catch (e) { out.errors[c] = e.message; }
+    }
+    return out;
+  }
+  return { load, search, history, series, pick };
+}
+
+module.exports = { create, ISIN_RE, SYM_RE };
