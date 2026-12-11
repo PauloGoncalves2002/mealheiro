@@ -153,3 +153,16 @@ test('inteligência artificial: configuração, teste e proposta de formato', as
     assert.strictEqual((await c('POST', 'api/ai/test', {})).status, 400);
   } finally { fake.close(); }
 });
+
+test('IP do cliente atrás de proxy usa a última entrada de X-Forwarded-For', () => {
+  const req = (xff) => ({ headers: xff ? { 'x-forwarded-for': xff } : {}, socket: { remoteAddress: '172.17.0.1' } });
+  const old = srv.CFG.trustProxy;
+  try {
+    srv.CFG.trustProxy = false;
+    assert.strictEqual(srv.clientIp(req('1.2.3.4')), '172.17.0.1');
+    srv.CFG.trustProxy = true;
+    assert.strictEqual(srv.clientIp(req('6.6.6.6, 94.61.1.1')), '94.61.1.1');
+    assert.strictEqual(srv.clientIp(req('94.61.1.1')), '94.61.1.1');
+    assert.strictEqual(srv.clientIp(req('')), '172.17.0.1');
+  } finally { srv.CFG.trustProxy = old; }
+});
