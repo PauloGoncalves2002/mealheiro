@@ -111,7 +111,7 @@ test('lucro não realizado dia a dia (FIFO, câmbio e posições sem cotação)'
 });
 
 test('cookie e crumb como o yfinance; 429 tenta de novo e, se não passar, pára uns minutos', async () => {
-  assert.strictEqual(crumbs[0], 'migalha1|A3=sessao');
+  assert.ok(crumbs[0].startsWith('null|'));  // a primeira maneira (UA curto) vai sem sessão
   // um 429 passageiro: a segunda tentativa resulta
   fail429 = 1;
   let r = await M.load({ items: [{ isin: 'US0000000003', symbol: 'NOVO', from: '2026-01-01' }] });

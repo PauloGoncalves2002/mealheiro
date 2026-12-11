@@ -9,6 +9,11 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
+## 0.13.1 — 2026-12-09
+
+- Cotações do Yahoo: a primeira maneira a tentar passa a ser a que funcionou no teste (user-agent curto,
+  sem sessão). Antes, depois de cada reinício do contentor, os primeiros pedidos davam 429 até a app mudar.
+
 ## 0.13.0 — 2026-12-09
 
 - **Movimentos › Contas junta-se ao Património.** A **Visão geral** passa a ter tudo o que estava em Contas:
