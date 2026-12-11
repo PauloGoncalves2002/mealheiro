@@ -9,6 +9,13 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
+## 0.13.2 — 2026-12-11
+
+- Login atrás de proxy (`TRUST_PROXY=true`): o limite de tentativas passa a usar o IP que o proxy
+  acrescenta (última entrada de `X-Forwarded-For`). Antes usava a primeira, que o cliente pode inventar
+  para contornar o limite.
+- README: o Cloudflare Tunnel passa a constar das maneiras de aceder de fora.
+
 ## 0.13.1 — 2026-12-09
 
 - Cotações do Yahoo: a primeira maneira a tentar passa a ser a que funcionou no teste (user-agent curto,
