@@ -128,7 +128,7 @@ O botão no cabeçalho muda entre **claro**, **automático** (segue o sistema) e
 
 ### Acesso de fora de casa
 
-A app tem login, mas foi pensada para a rede de casa. Para lhe aceder de fora, usa uma VPN (WireGuard do Unraid, Tailscale) ou um proxy reverso com HTTPS (SWAG, Nginx Proxy Manager, Traefik) e põe `COOKIE_SECURE=true` e `TRUST_PROXY=true`. Não abras a porta 8080 diretamente à Internet.
+A app tem login, mas foi pensada para a rede de casa. Para lhe aceder de fora, usa uma VPN (WireGuard do Unraid, Tailscale) um Cloudflare Tunnel, ou um proxy reverso com HTTPS (SWAG, Nginx Proxy Manager, Traefik) e põe `COOKIE_SECURE=true` e `TRUST_PROXY=true`. Não abras a porta 8080 diretamente à Internet.
 
 ## Dados e cópias de segurança
 

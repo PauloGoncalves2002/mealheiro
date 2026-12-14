@@ -102,7 +102,9 @@ function endSession(req, res) {
 
 // limite simples de tentativas de login por IP
 const FAILS = new Map();
-const clientIp = (req) => (CFG.trustProxy && (req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '?';
+// Atrás de um proxy usa a última entrada de X-Forwarded-For: é a que o proxy acrescentou e o cliente não
+// controla. A primeira pode vir inventada pelo cliente (o Cloudflare e o Nginx juntam-lhe o IP real no fim).
+const clientIp = (req) => (CFG.trustProxy && (req.headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean).pop()) || req.socket.remoteAddress || '?';
 function tooMany(ip) { const f = FAILS.get(ip); return f && f.n >= 10 && Date.now() - f.t < 15 * 60e3; }
 function addFail(ip) { const f = FAILS.get(ip); if (!f || Date.now() - f.t > 15 * 60e3) FAILS.set(ip, { n: 1, t: Date.now() }); else f.n++; }
 
@@ -393,4 +395,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { handle, init, CFG };
+module.exports = { handle, init, CFG, clientIp };
