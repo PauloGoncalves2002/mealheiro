@@ -161,16 +161,16 @@ DATA_DIR=./data npm start
 - `public/parsers.js`: leitores dos extratos, também usados pelos testes em Node.
 - `public/app.js`: a interface.
 - `unraid/mealheiro.xml`: template do Unraid.
-- `scripts/release.js`: lança uma versão (ver abaixo).
+- `scripts/versao.js`: sobe a versão num branch (ver abaixo).
 
 ### Versões
 
 Antes da 1.0 as versões são `0.MENOR.CORREÇÃO` (ver [CHANGELOG.md](CHANGELOG.md)). A versão vem do `package.json` e aparece pequena no canto inferior direito da app.
 
 ```sh
-npm run release            # correções: 0.4.0 → 0.4.1
-npm run release -- minor   # novidades: 0.4.1 → 0.5.0
-git push --follow-tags     # a etiqueta vX.Y.Z publica a imagem Docker com essa versão
+npm run versao             # correções: 0.4.0 → 0.4.1
+npm run versao -- minor    # novidades: 0.4.1 → 0.5.0
+# commit no branch e PR; no merge para main saem a etiqueta vX.Y.Z, a release e a imagem Docker
 ```
 
 Nunca ponhas extratos reais no repositório. Usa dados inventados nos testes.

@@ -9,21 +9,42 @@ Regras para qualquer agente (Claude, Codex e outros). Não há `CLAUDE.md`: o Cl
 - Correr: `npm start` (servidor em `server/server.js`, porta 8080 por omissão, ou `PORT`).
 - Testes: `npm test`. A CI corre-os em cada PR, antes de construir a imagem Docker.
 
-## Versões: sobem sempre
+## Git: branches, commits e PRs
 
-Cada PR que vai para `main` sobe a versão. A versão aparece no canto da app, e é assim que o dono vê se
-o Unraid já atualizou.
+- `main` é o único branch permanente e tem de estar sempre pronto a lançar. Nunca fazer push direto
+  para `main`: tudo entra por PR.
+- Um branch por assunto, criado a partir do `main` mais recente, com o nome `tipo/descricao-curta`
+  (ex.: `feat/contas-cripto`, `fix/yahoo-429`). Se a ferramenta impuser um prefixo (o Claude Code cria
+  `claude/...`), fica `claude/tipo-descricao-curta`.
+- Commits e título do PR no formato [Conventional Commits](https://www.conventionalcommits.org/):
+  `tipo: descrição`, com o tipo em inglês e a descrição em português. Tipos: `feat` (novidade), `fix`
+  (correção), `docs`, `refactor`, `test`, `chore` (dependências, CI, arrumações). Ex.:
+  `feat: página das contas de investimento`.
+- Alteração que parte compatibilidade (dados ou configuração antigos que deixam de servir): `feat!:` ou
+  `fix!:`, e explicar no PR o que é preciso fazer.
+- Merge com **squash**: o título do PR passa a ser o commit em `main`, por isso tem de seguir o formato
+  acima. O branch apaga-se depois do merge.
+- Na descrição do PR: o que mudou, que ficheiros, o que foi e não foi testado.
 
-1. No branch, sobe a versão à mão em `package.json`: novidades sobem o número do meio (0.6.0 → 0.7.0),
-   só correções sobem o último (0.6.0 → 0.6.1).
-2. No `CHANGELOG.md`, passa as notas de `## Por lançar` para uma secção nova `## X.Y.Z — AAAA-MM-DD`,
-   logo abaixo. O título `## Por lançar` fica, vazio.
-3. A etiqueta `vX.Y.Z` cria-se só depois do merge, no commit de `main`:
-   `git tag -a vX.Y.Z -m "Versão X.Y.Z"` e depois `git push --follow-tags`. A etiqueta publica a imagem
-   Docker, por isso nunca a cries num branch.
+## Versões
 
-Não uses `npm run release` num branch: o script faz o commit e cria a etiqueta de uma só vez. Serve para
-lançar diretamente a partir de `main`, quando a versão ainda não subiu num PR.
+Cada PR que muda a app sobe a versão. A versão aparece no canto da app, e é assim que o dono vê se o
+Unraid já atualizou. PRs que só mexem em documentação, CI ou testes (`*.md`, `docs/`, `.github/`, `test/`)
+**não** sobem a versão nem criam release; as notas, se as houver, ficam em `## Por lançar` até à próxima
+versão.
+
+1. No branch, corre `npm run versao` (só correções: 0.6.0 → 0.6.1) ou `npm run versao -- minor` (novidades:
+   0.6.0 → 0.7.0). Sobe a versão no `package.json` e passa as notas de `## Por lançar` do `CHANGELOG.md`
+   para uma secção nova `## X.Y.Z — AAAA-MM-DD`. Confirma as notas e faz commit no branch.
+2. Se o `main` avançar entretanto (outro PR com a mesma versão), atualiza o branch e volta a subir a
+   versão, em vez de fazer um commit «Merge main; versão …».
+
+**Não se criam etiquetas à mão.** O lançamento é automático no merge (`.github/workflows/docker.yml`):
+
+- **PR**: corre os testes e falha se mudar a app sem subir a versão do `package.json`.
+- **Merge para `main`**: publica sempre a imagem `:edge`. Se a versão ainda não tem etiqueta, publica também
+  `:latest`, `:X.Y.Z` e `:X.Y`, e cria a etiqueta `vX.Y.Z` e a release no GitHub com as notas do
+  `CHANGELOG.md`. O Unraid segue `:latest`.
 
 ## Ícones: sempre SVG, nunca emojis
 

@@ -4,10 +4,22 @@ O Mealheiro segue [versões semânticas](https://semver.org/lang/pt-BR/). Enquan
 usa `0.MENOR.CORREÇÃO`: o número do meio sobe com novidades (que podem mudar coisas), o último só com
 correções. A versão em uso aparece pequena no canto inferior direito da app.
 
-Para lançar uma versão: `npm run release` (correções) ou `npm run release -- minor` (novidades) e depois
-`git push --follow-tags`. A etiqueta `vX.Y.Z` publica a imagem Docker com essa versão.
+Cada PR que muda a app sobe a versão com `npm run versao` (correções) ou `npm run versao -- minor` (novidades). Quando o PR
+chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versão saem sozinhas (ver
+[`AGENTS.md`](AGENTS.md#versões)).
 
 ## Por lançar
+
+## 0.13.5 — 2026-12-18
+
+- **Lançamento automático no merge.** Quando chega a `main` uma versão nova do `package.json`, a CI cria a
+  etiqueta `vX.Y.Z`, a release no GitHub (com as notas deste ficheiro) e publica a imagem `:latest`. Cada
+  push para `main` publica também `:edge`. Num PR, a CI falha se mudar a app sem subir a versão (documentação, CI e testes
+  não precisam).
+- `npm run release` passa a `npm run versao`: só sobe a versão e prepara o `CHANGELOG.md` no branch, sem
+  commit nem etiqueta.
+- Instruções para agentes: regras de branches, commits (Conventional Commits) e PRs com squash no
+  `AGENTS.md`.
 
 ## 0.13.4 — 2026-12-18
 
