@@ -9,6 +9,10 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
+## 0.13.4 — 2026-12-18
+
+- README: o roadmap passa a incluir um servidor MCP para ler e escrever qualquer coisa na app.
+
 ## 0.13.3 — 2026-12-18
 
 - Instruções para agentes: o `CLAUDE.md` passa a `AGENTS.md`, lido pelo Claude, Codex e outros. Ganha os

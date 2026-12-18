@@ -224,6 +224,7 @@ Ideias para próximas versões, sem ordem fixa.
 
 - [ ] Servidor com webUI (atual) com instalação mais simples em Windows, macOS, Linux, etc.
 - [ ] App cliente para Android e iOS que se liga ao servidor
+- [ ] Servidor MCP para ler e escrever qualquer coisa na app
 
 ### App
 
