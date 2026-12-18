@@ -1,25 +1,46 @@
 name: Imagem Docker
 
+# PR: testes, e confirma que o PR subiu a versão do package.json.
+# Merge para main:
+#   - publica sempre a imagem :edge e :sha-xxxxxxx;
+#   - se a versão do package.json ainda não tem etiqueta, é uma versão nova: publica também :latest, :X.Y.Z
+#     e :X.Y, e cria a etiqueta vX.Y.Z e a release no GitHub com as notas do CHANGELOG.md.
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # criar a etiqueta e a release
   packages: write
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.v.outputs.versao }}
+      nova: ${{ steps.v.outputs.nova }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm test
+      - id: v
+        name: Versão nova?
+        run: |
+          V="$(node -p "require('./package.json').version")"
+          echo "versao=$V" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$V" >/dev/null; then
+            echo "nova=false" >> "$GITHUB_OUTPUT"
+            if [ "${{ github.event_name }}" = "pull_request" ]; then
+              echo "::error::A versão $V já foi lançada. Sobe a versão no package.json e no CHANGELOG.md (ver AGENTS.md)."
+              exit 1
+            fi
+          else
+            echo "nova=true" >> "$GITHUB_OUTPUT"; echo "Versão nova: $V"
+          fi
 
   docker:
     needs: test
@@ -38,10 +59,13 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=semver,pattern={{version}}
+            type=raw,value=edge,enable={{is_default_branch}}
             type=sha,format=short
+            type=semver,pattern={{version}},value=v${{ needs.test.outputs.versao }},enable=${{ github.event_name != 'pull_request' && needs.test.outputs.nova == 'true' }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ needs.test.outputs.versao }},enable=${{ github.event_name != 'pull_request' && needs.test.outputs.nova == 'true' }}
+            type=raw,value=latest,enable=${{ github.event_name != 'pull_request' && needs.test.outputs.nova == 'true' }}
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -51,3 +75,21 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             BUILD_SHA=${{ github.sha }}
+
+  release:
+    needs: [test, docker]
+    if: github.event_name != 'pull_request' && needs.test.outputs.nova == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Notas do CHANGELOG.md
+        run: |
+          V="${{ needs.test.outputs.versao }}"
+          awk -v v="$V" '$0 ~ "^## "v"( |$)" {on=1; next} /^## / {on=0} on' CHANGELOG.md > notas.md
+          [ -s notas.md ] || echo "Versão $V" > notas.md
+      - name: Criar etiqueta e release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="v${{ needs.test.outputs.versao }}"
+          gh release create "$V" --target "$GITHUB_SHA" --title "Mealheiro $V" --notes-file notas.md

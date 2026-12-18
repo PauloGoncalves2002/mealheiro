@@ -31,18 +31,18 @@ Regras para qualquer agente (Claude, Codex e outros). Não há `CLAUDE.md`: o Cl
 Cada PR que vai para `main` sobe a versão. A versão aparece no canto da app, e é assim que o dono vê se
 o Unraid já atualizou.
 
-1. No branch, sobe a versão à mão em `package.json`: novidades sobem o número do meio (0.6.0 → 0.7.0),
-   só correções sobem o último (0.6.0 → 0.6.1).
-2. No `CHANGELOG.md`, passa as notas de `## Por lançar` para uma secção nova `## X.Y.Z — AAAA-MM-DD`,
-   logo abaixo. O título `## Por lançar` fica, vazio.
-3. Se o `main` avançar entretanto (outro PR com a mesma versão), atualiza o branch e volta a subir a
+1. No branch, corre `npm run versao` (só correções: 0.6.0 → 0.6.1) ou `npm run versao -- minor` (novidades:
+   0.6.0 → 0.7.0). Sobe a versão no `package.json` e passa as notas de `## Por lançar` do `CHANGELOG.md`
+   para uma secção nova `## X.Y.Z — AAAA-MM-DD`. Confirma as notas e faz commit no branch.
+2. Se o `main` avançar entretanto (outro PR com a mesma versão), atualiza o branch e volta a subir a
    versão, em vez de fazer um commit «Merge main; versão …».
-4. A etiqueta `vX.Y.Z` cria-se só depois do merge, no commit de `main`:
-   `git tag -a vX.Y.Z -m "Versão X.Y.Z"` e depois `git push --follow-tags`. A etiqueta publica a imagem
-   Docker, por isso nunca a cries num branch.
 
-Não uses `npm run release` num branch: o script faz o commit e cria a etiqueta de uma só vez. Serve para
-lançar diretamente a partir de `main`, quando a versão ainda não subiu num PR.
+**Não se criam etiquetas à mão.** O lançamento é automático no merge (`.github/workflows/docker.yml`):
+
+- **PR**: corre os testes e falha se a versão do `package.json` já tiver etiqueta (esqueceste-te de a subir).
+- **Merge para `main`**: publica sempre a imagem `:edge`. Se a versão ainda não tem etiqueta, publica também
+  `:latest`, `:X.Y.Z` e `:X.Y`, e cria a etiqueta `vX.Y.Z` e a release no GitHub com as notas do
+  `CHANGELOG.md`. O Unraid segue `:latest`.
 
 ## Ícones: sempre SVG, nunca emojis
 

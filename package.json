@@ -19,7 +19,7 @@
   "scripts": {
     "start": "node server/server.js",
     "test": "node --test test/*.test.js",
-    "release": "node scripts/release.js"
+    "versao": "node scripts/versao.js"
   },
   "dependencies": {
     "pdfjs-dist": "4.10.38",
