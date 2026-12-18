@@ -26,10 +26,12 @@ Regras para qualquer agente (Claude, Codex e outros). Não há `CLAUDE.md`: o Cl
   acima. O branch apaga-se depois do merge.
 - Na descrição do PR: o que mudou, que ficheiros, o que foi e não foi testado.
 
-## Versões: sobem sempre
+## Versões
 
-Cada PR que vai para `main` sobe a versão. A versão aparece no canto da app, e é assim que o dono vê se
-o Unraid já atualizou.
+Cada PR que muda a app sobe a versão. A versão aparece no canto da app, e é assim que o dono vê se o
+Unraid já atualizou. PRs que só mexem em documentação, CI ou testes (`*.md`, `docs/`, `.github/`, `test/`)
+**não** sobem a versão nem criam release; as notas, se as houver, ficam em `## Por lançar` até à próxima
+versão.
 
 1. No branch, corre `npm run versao` (só correções: 0.6.0 → 0.6.1) ou `npm run versao -- minor` (novidades:
    0.6.0 → 0.7.0). Sobe a versão no `package.json` e passa as notas de `## Por lançar` do `CHANGELOG.md`
@@ -39,7 +41,7 @@ o Unraid já atualizou.
 
 **Não se criam etiquetas à mão.** O lançamento é automático no merge (`.github/workflows/docker.yml`):
 
-- **PR**: corre os testes e falha se a versão do `package.json` já tiver etiqueta (esqueceste-te de a subir).
+- **PR**: corre os testes e falha se mudar a app sem subir a versão do `package.json`.
 - **Merge para `main`**: publica sempre a imagem `:edge`. Se a versão ainda não tem etiqueta, publica também
   `:latest`, `:X.Y.Z` e `:X.Y`, e cria a etiqueta `vX.Y.Z` e a release no GitHub com as notas do
   `CHANGELOG.md`. O Unraid segue `:latest`.
