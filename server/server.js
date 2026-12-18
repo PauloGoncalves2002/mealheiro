@@ -9,6 +9,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const AI = require('./ai.js');
 const Market = require('./market.js');
+const MCP = require('./mcp.js');
 
 const ROOT = path.resolve(__dirname, '..');
 // versão da app (fonte única: package.json; antes da 1.0 é 0.MENOR.CORREÇÃO)
@@ -35,6 +36,8 @@ const CFG = {
   yahooTtl: +(process.env.YAHOO_TTL_HOURS || 6),
   adminUser: process.env.ADMIN_USERNAME || '',
   adminPass: process.env.ADMIN_PASSWORD || '',
+  // servidor MCP em /mcp (assistentes de IA): MCP=off desliga
+  mcp: !/^(0|off|false|no)$/i.test(process.env.MCP || ''),
 };
 const COOKIE = 'mealheiro_sid';
 
@@ -53,6 +56,16 @@ const sessionsFile = () => path.join(CFG.dataDir, 'sessions.json');
 const userDir = (uid) => path.join(CFG.dataDir, 'users', uid);
 const aiFile = (uid) => path.join(userDir(uid), 'ai.json');
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+
+// Alterações feitas fora da página (pelo MCP). A página guarda as definições inteiras de cada vez, por isso,
+// se tiver dados antigos, tem de recarregar antes de guardar: recebe 409 e volta a ler tudo.
+let REV = Date.now();
+const EXT_REV = new Map();   // uid -> rev da última alteração feita pelo MCP
+const touched = (uid) => { EXT_REV.set(uid, ++REV); };
+function checkRev(req, u) {
+  const h = req.headers['x-mealheiro-rev']; if (!h) return;
+  const ext = EXT_REV.get(u.id) || 0; if (ext > +h) throw httpErr(409, 'Os dados foram alterados fora desta página. A recarregar…');
+}
 
 let USERS = [];          // [{id, username, salt, hash, admin, createdAt}]
 let SESSIONS = {};       // sha256(token) -> {uid, exp}
@@ -161,6 +174,61 @@ function checkBatch(b, id) {
   b.id = id; return b;
 }
 
+// substitui todos os dados do utilizador pelos de uma cópia { settings, batches }
+async function restoreUser(u, b) {
+  if (!b || typeof b !== 'object' || !Array.isArray(b.batches)) throw httpErr(400, 'Cópia inválida');
+  if (b.settings != null && (typeof b.settings !== 'object' || Array.isArray(b.settings))) throw httpErr(400, 'Cópia inválida');
+  const seen = new Set(), batches = [];
+  for (const x of b.batches) { const bt = checkBatch(x, String(x && x.id || '')); if (!seen.has(bt.id)) { seen.add(bt.id); batches.push(bt); } }
+  const settings = { ...(b.settings || {}) }; delete settings.id;
+  const old = await readJson(path.join(userDir(u.id), 'settings.json'), {}) || {};
+  await wipeUser(u.id);
+  if (b.settings) await writeJson(path.join(userDir(u.id), 'settings.json'), { ...settings, avKey: old.avKey || settings.avKey || '' });
+  for (const x of batches) await writeJson(path.join(userDir(u.id), 'batches', x.id + '.json'), x);
+  return { batches: batches.length };
+}
+
+// ---------- servidor MCP ----------
+// Chaves de acesso: cada utilizador cria as suas em Definições › Conta. Guarda-se só o hash (sha256).
+const MCP_PREFIX = 'mlh_';
+function newMcpToken(u, name) {
+  const tok = MCP_PREFIX + crypto.randomBytes(32).toString('base64url');
+  const t = { id: crypto.randomBytes(6).toString('hex'), name: String(name || '').trim().slice(0, 60) || 'Assistente', hash: tokHash(tok), createdAt: new Date().toISOString(), lastUsedAt: null };
+  u.mcpTokens = [...(u.mcpTokens || []), t];
+  return { tok, t };
+}
+const pubToken = (t) => ({ id: t.id, name: t.name, createdAt: t.createdAt, lastUsedAt: t.lastUsedAt });
+function mcpUser(tok) {
+  if (!tok || !tok.startsWith(MCP_PREFIX)) return null;
+  const h = Buffer.from(tokHash(tok), 'hex');
+  for (const u of USERS) for (const t of (u.mcpTokens || [])) if (crypto.timingSafeEqual(h, Buffer.from(t.hash, 'hex'))) {
+    // a data do último uso só se grava uma vez por hora, para não escrever o users.json a cada pedido
+    const now = Date.now(); if (!t.lastUsedAt || now - Date.parse(t.lastUsedAt) > 3600e3) { t.lastUsedAt = new Date(now).toISOString(); saveUsers().catch(e => console.error('users', e)); }
+    return u;
+  }
+  return null;
+}
+let MCPS = null;
+const loadXlsx = () => { try { return require('xlsx'); } catch (_) { try { return require(path.join(CFG.vendorDirs.xlsx, 'xlsx.full.min.js')); } catch (__) { return null; } } };
+const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx }));
+// POST /mcp (chave em «Authorization: Bearer …») ou POST /mcp/<chave> (para clientes que só aceitam um URL)
+async function handleMcp(req, res, pth) {
+  const mh = { 'Cache-Control': 'no-store' };
+  if (!CFG.mcp) return send(res, 404, { error: 'O servidor MCP está desligado (MCP=off)' }, mh);
+  const ip = clientIp(req);
+  if (tooMany(ip)) return send(res, 429, { error: 'Demasiadas tentativas. Tenta de novo daqui a 15 minutos.' }, mh);
+  const auth = String(req.headers.authorization || ''), fromPath = pth.startsWith('/mcp/') ? pth.slice(5) : '';
+  const tok = /^Bearer\s+/i.test(auth) ? auth.replace(/^Bearer\s+/i, '').trim() : fromPath;
+  const u = mcpUser(tok);
+  if (!u) { if (tok) addFail(ip); return send(res, 401, { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Chave de acesso em falta ou inválida (cria uma em Definições › Conta › Acesso por MCP)' } }, { ...mh, 'WWW-Authenticate': 'Bearer realm="mealheiro"' }); }
+  if (req.method === 'GET' || req.method === 'DELETE') return send(res, 405, { error: 'Este servidor MCP só usa POST (sem SSE nem sessões)' }, { ...mh, Allow: 'POST' });
+  if (req.method !== 'POST') return send(res, 405, { error: 'Método não permitido' }, { ...mh, Allow: 'POST' });
+  let body; try { body = await readBody(req, CFG.maxBody * 4); } catch (e) { return send(res, e.status || 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: e.message } }, mh); }
+  const out = await mcp().handleBody(u, body);
+  if (!out) { res.writeHead(202, mh); return res.end(); }
+  return send(res, 200, out, mh);
+}
+
 // ---------- cotações (Alpha Vantage) ----------
 async function avCall(key, params) {
   const url = 'https://www.alphavantage.co/query?' + new URLSearchParams({ ...params, apikey: key });
@@ -238,8 +306,10 @@ async function handleApi(req, res, url) {
     for (const [h, s] of Object.entries(SESSIONS)) if (s.uid === u.id && h !== req.sessHash) delete SESSIONS[h];
     saveSessions(); return send(res, 200, { ok: true });
   }
-  if (p === 'state' && m === 'GET') return send(res, 200, { user: pubUser(u), version: VERSION, build: BUILD, ...(await loadState(u)) });
+  if (p === 'state' && m === 'GET') return send(res, 200, { user: pubUser(u), version: VERSION, build: BUILD, rev: REV, ...(await loadState(u)) });
+  if (p === 'rev' && m === 'GET') return send(res, 200, { rev: EXT_REV.get(u.id) || 0 });
   if (p === 'settings' && m === 'PUT') {
+    checkRev(req, u);
     const b = await readBody(req); if (!b || typeof b !== 'object' || Array.isArray(b)) throw httpErr(400, 'Definições inválidas');
     await writeJson(path.join(userDir(u.id), 'settings.json'), b); return send(res, 200, { ok: true });
   }
@@ -247,8 +317,8 @@ async function handleApi(req, res, url) {
   if (mm) {
     const id = decodeURIComponent(mm[1]); if (!ID_RE.test(id)) throw httpErr(400, 'Identificador inválido');
     const file = path.join(userDir(u.id), 'batches', id + '.json');
-    if (m === 'PUT') { await writeJson(file, checkBatch(await readBody(req), id)); return send(res, 200, { ok: true }); }
-    if (m === 'DELETE') { await fsp.rm(file, { force: true }); return send(res, 200, { ok: true }); }
+    if (m === 'PUT') { checkRev(req, u); await writeJson(file, checkBatch(await readBody(req), id)); return send(res, 200, { ok: true }); }
+    if (m === 'DELETE') { checkRev(req, u); await fsp.rm(file, { force: true }); return send(res, 200, { ok: true }); }
   }
   // Cópia de todos os dados do utilizador. O formato { app, version, settings, batches } é o mesmo da
   // app "Finanças pessoais" (artefacto do Claude), por isso as cópias passam de uma para a outra.
@@ -256,19 +326,7 @@ async function handleApi(req, res, url) {
     const st = await loadState(u); if (st.settings) delete st.settings.avKey;
     return send(res, 200, { app: 'mealheiro', version: 1, exportedAt: new Date().toISOString(), ...st }, { 'Content-Disposition': 'attachment; filename="mealheiro.json"' });
   }
-  if (p === 'restore' && m === 'POST') {
-    const b = await readBody(req, CFG.maxBody * 4);
-    if (!b || typeof b !== 'object' || !Array.isArray(b.batches)) throw httpErr(400, 'Cópia inválida');
-    if (b.settings != null && (typeof b.settings !== 'object' || Array.isArray(b.settings))) throw httpErr(400, 'Cópia inválida');
-    const seen = new Set(), batches = [];
-    for (const x of b.batches) { const bt = checkBatch(x, String(x && x.id || '')); if (!seen.has(bt.id)) { seen.add(bt.id); batches.push(bt); } }
-    const settings = { ...(b.settings || {}) }; delete settings.id;
-    const old = await readJson(path.join(userDir(u.id), 'settings.json'), {}) || {};
-    await wipeUser(u.id);
-    if (b.settings) await writeJson(path.join(userDir(u.id), 'settings.json'), { ...settings, avKey: old.avKey || settings.avKey || '' });
-    for (const x of batches) await writeJson(path.join(userDir(u.id), 'batches', x.id + '.json'), x);
-    return send(res, 200, { ok: true, batches: batches.length });
-  }
+  if (p === 'restore' && m === 'POST') return send(res, 200, { ok: true, ...(await restoreUser(u, await readBody(req, CFG.maxBody * 4))) });
   if (p === 'data' && m === 'DELETE') { await wipeUser(u.id); return send(res, 200, { ok: true }); }
   if (p === 'quotes' && m === 'POST') return send(res, 200, await quotes(u, await readBody(req)));
   // histórico diário de cotações (Yahoo Finance, com cache no servidor)
@@ -302,6 +360,20 @@ async function handleApi(req, res, url) {
     if (p === 'ai/organize') return send(res, 200, await AI.organize(cfg, b));
     return send(res, 200, { format: await AI.suggestFormat(cfg, b) });
   }
+  // chaves de acesso do servidor MCP (cada utilizador gere as suas)
+  if (p === 'mcp/tokens' && m === 'GET') return send(res, 200, { enabled: CFG.mcp, tokens: (u.mcpTokens || []).map(pubToken) });
+  if (p === 'mcp/tokens' && m === 'POST') {
+    if (!CFG.mcp) throw httpErr(400, 'O servidor MCP está desligado neste servidor (MCP=off)');
+    if ((u.mcpTokens || []).length >= 20) throw httpErr(400, 'Já tens 20 chaves: apaga uma antes de criar outra');
+    const b = await readBody(req, 4096), { tok, t } = newMcpToken(u, b.name); await saveUsers();
+    return send(res, 200, { token: tok, ...pubToken(t) });
+  }
+  mm = p.match(/^mcp\/tokens\/([0-9a-f]{1,40})$/);
+  if (mm && m === 'DELETE') {
+    const n = (u.mcpTokens || []).length; u.mcpTokens = (u.mcpTokens || []).filter(t => t.id !== mm[1]);
+    if (u.mcpTokens.length === n) throw httpErr(404, 'Chave não encontrada');
+    await saveUsers(); return send(res, 200, { ok: true });
+  }
   // administração de utilizadores
   if (p === 'users' || p.startsWith('users/')) {
     if (!u.admin) throw httpErr(403, 'Só um administrador pode gerir utilizadores');
@@ -326,6 +398,7 @@ async function handle(req, res) {
   try {
     if (pth === '/healthz') return send(res, 200, 'ok');
     if (pth.startsWith('/api/')) return await handleApi(req, res, url);
+    if (pth === '/mcp' || pth.startsWith('/mcp/')) return await handleMcp(req, res, pth);
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Método não permitido');
     if (pth === '/' || pth === '/index.html') {
       if (!currentUser(req)) { res.writeHead(302, { Location: 'login', 'Cache-Control': 'no-store' }); return res.end(); }

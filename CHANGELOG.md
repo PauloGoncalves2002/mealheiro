@@ -10,6 +10,15 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.14.0 — 2026-12-18
+
+- **Servidor MCP para assistentes de IA.** Em `/mcp`, um assistente como o Claude lê e muda tudo na app:
+  movimentos (listar, totais, classificar, dividir, adicionar, editar, apagar), contas, categorias, regras,
+  importações (CSV e Excel), definições, exportar e restaurar cópias. Cada utilizador cria as suas chaves de
+  acesso em Definições › Conta › Acesso por MCP. `MCP=off` desliga-o. Ver o README.
+- Se os dados mudarem fora da página (pelo MCP), a app recarrega-os sozinha e não os sobrepõe ao guardar.
+- Na primeira vez que se abre a app, as categorias e regras por omissão ficam logo guardadas no servidor.
+
 ## 0.13.5 — 2026-12-18
 
 - **Lançamento automático no merge.** Quando chega a `main` uma versão nova do `package.json`, a CI cria a

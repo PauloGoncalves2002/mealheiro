@@ -12,6 +12,7 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 - **Regras automáticas:** cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data, dia do mês) e aplica-se quando todas ou qualquer uma se cumprem. As regras correm ao importar ou quando carregas num botão, por isso nunca mudam movimentos já classificados sem pedires.
 - **Categorias configuráveis:** as categorias e as regras de partida são genéricas. Podes mudá-las, apagá-las, repor as predefinidas e exportá-las ou importá-las em JSON.
 - **Importação de qualquer banco:** há formatos incluídos e podes criar o teu para qualquer CSV ou Excel, com pré-visualização.
+- **Assistentes de IA (MCP):** liga o Claude (ou outro assistente) ao Mealheiro e pergunta, classifica, cria regras ou importa extratos por conversa.
 - **IA opcional, local ou na nuvem:** ao importar um extrato de um banco desconhecido, a IA descobre as colunas e cria o formato sozinha. Se o banco mudar o ficheiro, adapta o formato. Também organiza: descreves como queres as tuas categorias e a IA propõe categorias, subcategorias e regras a partir dos teus movimentos.
 - **Contas e património:** cada conta tem um tipo: **Dinheiro** (saldo dos movimentos), **Investimento** (títulos, cripto e metais pelas operações de compra e venda × cotação, mais o dinheiro parado), **Bem** (casa, carro… pelo valor que registas em datas) ou **Dívida**: o cartão de crédito vive dos movimentos do extrato e os empréstimos (habitação, pessoal, automóvel) do capital em dívida que registas, e podem ficar ligados a um bem para veres quanto é teu. Cada conta tem o ícone e a cor que escolheres, e há várias moedas, com o euro como base por omissão. O Resumo mostra o património líquido e há um gráfico da sua evolução por liquidez, investimentos, bens e dívidas.
 - **Património:** a visão geral (património líquido, evolução, investimentos e bens) e uma sub-aba por conta de investimento e por bem, com as posições, os valores registados e a evolução do valor. Na conta da DEGIRO: posições, custo médio, mais-valias realizadas (FIFO) e comissões. As cotações das posições da DEGIRO vêm sozinhas do Yahoo Finance (sem chave): o símbolo é encontrado pelo ISIN e podes corrigi-lo. Com o histórico diário de preços, o gráfico mostra o lucro **realizado**, o **não realizado** e o total dia a dia. Para outros ativos há cotações opcionais via Alpha Vantage.
@@ -67,6 +68,23 @@ O Mealheiro corre num contentor, por isso `localhost` é o próprio contentor: u
 
 **Privacidade:** só vão as primeiras 50 linhas do ficheiro. Com **Anonimizar** ligado (por omissão), os textos dos movimentos vão como `xxxx` e os números de conta como `#`; ficam os títulos das colunas, as datas e os valores. Com um modelo local nada sai da tua rede. A chave da API fica no servidor, não volta ao browser e não entra nas cópias de segurança.
 
+### Assistentes de IA (MCP)
+
+O Mealheiro tem um servidor [MCP](https://modelcontextprotocol.io) em `/mcp`. Um assistente como o Claude liga-se a ele e passa a poder ler e mudar os teus dados por conversa: «quanto gastei em restaurantes este ano?», «classifica estes movimentos», «cria uma regra para a Netflix», «importa este extrato».
+
+1. Em **Definições › Conta › Acesso por MCP**, cria uma chave (ex.: «Claude»). Copia-a logo: só é mostrada uma vez.
+2. Liga o assistente:
+   - **Claude (claude.ai, app de computador ou telemóvel):** Definições › Conectores › Adicionar conector personalizado, com o URL `https://o-teu-mealheiro/mcp/<chave>`. O Claude liga-se a partir da Internet, por isso o Mealheiro tem de estar acessível de fora (ex.: Cloudflare Tunnel, ver abaixo).
+   - **Claude Code e outros clientes que aceitam cabeçalhos:** URL `https://o-teu-mealheiro/mcp` com `Authorization: Bearer <chave>`, por exemplo `claude mcp add --transport http mealheiro https://o-teu-mealheiro/mcp --header "Authorization: Bearer <chave>"`.
+
+O que o assistente pode fazer (cada coisa é uma ferramenta):
+
+| Ler | Escrever |
+|---|---|
+| `resumo`, `listar_contas` (com saldos), `listar_movimentos` (filtros por data, conta, categoria, texto, valor), `totais` (por categoria, subcategoria, mês, ano, conta ou tipo), `listar_categorias`, `listar_regras`, `listar_importacoes`, `ler_importacao`, `ler_definicoes`, `exportar_dados` | `classificar_movimentos`, `dividir_movimento`, `adicionar_movimentos`, `editar_movimento`, `apagar_movimentos`, `importar_extrato` (CSV e Excel, com os mesmos formatos da app), `apagar_importacao`, `gerir_categoria`, `criar_regra`, `editar_regra`, `apagar_regra`, `aplicar_regras`, `alterar_definicoes` (contas, investimentos, câmbios, formatos, tudo o resto), `restaurar_copia` |
+
+Cada chave dá acesso total aos dados do utilizador que a criou (e só aos dele). Apaga-a quando deixares de a usar. Com a chave no URL, ela fica no endereço: trata o URL como uma palavra-passe. Se a app estiver aberta no browser enquanto o assistente muda dados, a página recarrega-os sozinha (ao voltar a ela ou de 30 em 30 segundos) e não os sobrepõe. PDFs não se importam por MCP: o assistente lê o PDF e usa `adicionar_movimentos`, ou importas na app. `MCP=off` desliga o servidor MCP.
+
 ## Instalação
 
 ### Unraid
@@ -121,6 +139,7 @@ O botão no cabeçalho muda entre **claro**, **automático** (segue o sistema) e
 | `AI_PROVIDER` | vazia | IA para quem não configurar a sua: `openai` (qualquer serviço compatível, incluindo Ollama) ou `anthropic` |
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | vazias | Endereço, modelo e chave dessa IA |
 | `AI_TIMEOUT_S` | `180` | Tempo máximo de espera pela resposta da IA |
+| `MCP` | ligado | `off` desliga o servidor MCP em `/mcp` (assistentes de IA) |
 | `COOKIE_SECURE` | `false` | `true` quando acedes por HTTPS |
 | `TRUST_PROXY` | `false` | `true` atrás de um proxy reverso, para o limite de tentativas de login usar o IP real |
 | `SESSION_DAYS` | `30` | Duração da sessão |
@@ -158,6 +177,7 @@ DATA_DIR=./data npm start
 
 - `server/server.js`: servidor HTTP sem dependências (login, sessões, API, ficheiros).
 - `server/ai.js`: ligação aos modelos de IA (compatíveis com OpenAI e Anthropic) e proposta de formatos.
+- `server/mcp.js`: servidor MCP (ferramentas para assistentes de IA); `server/rules.js`: regras e classificação do lado do servidor (cópia da lógica de `public/app.js`).
 - `public/parsers.js`: leitores dos extratos, também usados pelos testes em Node.
 - `public/app.js`: a interface.
 - `unraid/mealheiro.xml`: template do Unraid.
@@ -224,7 +244,7 @@ Ideias para próximas versões, sem ordem fixa.
 
 - [ ] Servidor com webUI (atual) com instalação mais simples em Windows, macOS, Linux, etc.
 - [ ] App cliente para Android e iOS que se liga ao servidor
-- [ ] Servidor MCP para ler e escrever qualquer coisa na app
+- [x] Servidor MCP para ler e escrever qualquer coisa na app
 
 ### App
 
@@ -238,4 +258,4 @@ Ideias para próximas versões, sem ordem fixa.
 
 ## English summary
 
-Mealheiro ("piggy bank") is a self-hosted personal finance web app (UI in European Portuguese). It imports bank and broker statements (DEGIRO CSV, Crédito Agrícola Excel, Moey and CGD PDFs, plus user-defined CSV/Excel formats for any bank; an optional AI model, local such as Ollama or LM Studio, or cloud through any OpenAI-compatible API or Anthropic, can create these formats from an unknown statement and repair them when a bank changes its export), categorises transactions with condition-based rules, tracks every account (banks, brokers, cash, crypto wallets, real estate, gold) as part of a net-worth view, and shows interactive summaries and investment performance. It runs as a single Docker container with username/password login, multiple users and JSON-file storage in `/data`. See the Unraid template in `unraid/`. MIT licensed.
+Mealheiro ("piggy bank") is a self-hosted personal finance web app (UI in European Portuguese). It imports bank and broker statements (DEGIRO CSV, Crédito Agrícola Excel, Moey and CGD PDFs, plus user-defined CSV/Excel formats for any bank; an optional AI model, local such as Ollama or LM Studio, or cloud through any OpenAI-compatible API or Anthropic, can create these formats from an unknown statement and repair them when a bank changes its export), categorises transactions with condition-based rules, tracks every account (banks, brokers, cash, crypto wallets, real estate, gold) as part of a net-worth view, and shows interactive summaries and investment performance. An MCP server at `/mcp` (per-user access keys) lets AI assistants such as Claude read and change everything in the app. It runs as a single Docker container with username/password login, multiple users and JSON-file storage in `/data`. See the Unraid template in `unraid/`. MIT licensed.

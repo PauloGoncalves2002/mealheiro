@@ -599,9 +599,11 @@ function investments(dg){
 // ---------- persistência (API do servidor) ----------
 async function api(path,opt={}){
   const o={method:opt.method||'GET',headers:{'X-Requested-With':'mealheiro'},credentials:'same-origin'};
+  if(S.rev&&o.method!=='GET') o.headers['X-Mealheiro-Rev']=String(S.rev);
   if(opt.body!==undefined){ o.headers['Content-Type']='application/json'; o.body=JSON.stringify(opt.body); }
   const r=await fetch('api/'+path,o);
   if(r.status===401){ location.href='login'; throw new Error('sessão terminada'); }
+  if(r.status===409&&S.rev){ reloadData(); throw new Error('os dados foram alterados fora desta página (por exemplo, por um assistente via MCP); a última alteração não foi guardada e a página foi atualizada'); }
   const ct=r.headers.get('content-type')||''; const data=ct.includes('json')?await r.json():await r.text();
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
@@ -609,17 +611,26 @@ async function api(path,opt={}){
 const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets'];
 async function initDb(){
   try{
-    const st=await api('state'); S.me=st.user||null; S.version=st.version||''; S.build=st.build||'';
+    const st=await api('state'); S.me=st.user||null; S.version=st.version||''; S.build=st.build||''; S.rev=st.rev||0;
     if(st.settings) Object.assign(S.settings,st.settings);
     for(const b of (st.batches||[])) S.batches[b.id]=b;
     S.settings=JSON.parse(JSON.stringify(S.settings)); migrate(); S.dbOk=true;
     // contas passadas para o modelo novo: grava já, para os identificadores das contas novas ficarem fixos
-    if(S.migrated){ S.migrated=false; await saveSettings(); }
+    // (também na primeira vez: as categorias e regras por omissão ficam guardadas, para o servidor MCP as conhecer)
+    if(S.migrated||!st.settings){ S.migrated=false; await saveSettings(); }
     // a aparência guardada na conta passa a valer também neste browser
     if(S.settings.ui&&window.MealheiroUI) MealheiroUI.set(S.settings.ui,true);
     try{ S.ai=await api('ai'); }catch(_){ S.ai=null; }
   }catch(e){ console.warn('servidor indisponível',e); S.dbOk=false; throw e; }
 }
+// Dados alterados fora da página (servidor MCP): volta a ler tudo do servidor e redesenha.
+let reloading=null;
+function reloadData(){ return reloading||(reloading=(async()=>{
+  try{ S.batches={}; S.settings={rules:[],overrides:{},prices:{},eurusd:null,cats:null,splits:{},catAlias:{},subAlias:{},catDel:[],tickers:{},quotes:{}}; CACHE=null;
+    await initDb(); rebuildRules(); CACHE=null; closeModal(); render(); toast('Os dados foram alterados fora desta página (por exemplo, por um assistente via MCP). A página foi atualizada.'); }
+  catch(e){ console.warn('recarregar',e); } finally{ reloading=null; } })()); }
+async function checkExternal(){ if(!S.dbOk||!S.rev||document.hidden||S.busy||document.querySelector('.modal')) return; try{ const r=await api('rev'); if(r&&r.rev>S.rev) await reloadData(); }catch(_){} }
+document.addEventListener('visibilitychange',checkExternal); window.addEventListener('focus',checkExternal); setInterval(checkExternal,30000);
 async function saveSettings(){ CACHE=null; rebuildRules(); if(!S.dbOk) return;
   try{ const o={}; for(const k of SETTINGS_KEYS) o[k]=S.settings[k]===undefined?null:S.settings[k]; await api('settings',{method:'PUT',body:o}); }catch(e){ toast('Erro a guardar: '+e.message); } }
 async function saveBatch(b){ S.batches[b.id]=b; CACHE=null; if(S.dbOk) await api('batches/'+encodeURIComponent(b.id),{method:'PUT',body:b}); }
@@ -1742,7 +1753,17 @@ function vData(D){
 }
 function vAccount(){
   return `<div class="card"><h2>Conta</h2><div class="row"><span>Sessão iniciada como <b>${esc(S.me?S.me.username:'?')}</b>${S.me&&S.me.admin?' <span class="pill">administrador</span>':''}</span><button class="b" id="logout2">Terminar sessão</button></div></div>
+  ${vMcp()}
   <div class="card"><h2>Mudar a palavra-passe</h2><div class="row"><input type="password" id="pw0" placeholder="Palavra-passe atual" autocomplete="current-password"><input type="password" id="pw1" placeholder="Nova (mín. 8 caracteres)" autocomplete="new-password"><input type="password" id="pw2" placeholder="Repetir a nova" autocomplete="new-password"><button class="b pri" id="pwgo">Mudar</button></div><div class="mut" id="pwmsg"></div></div>`;
+}
+function vMcp(){
+  const M=S.mcpTok;
+  if(!M){ api('mcp/tokens').then(r=>{ S.mcpTok=r; render(); }).catch(e=>toast(e.message)); return '<div class="card">A carregar…</div>'; }
+  const url=new URL('mcp',location.href).href, nw=S.mcpNew;
+  return `<div class="card"><h2>Acesso por MCP (assistentes de IA)</h2><div class="mut" style="margin-bottom:8px">Liga um assistente como o Claude ao Mealheiro: ele passa a poder ler e mudar os teus dados (movimentos, categorias, regras, contas, importações, definições e cópias). Cada chave dá acesso total aos teus dados: dá-a só a quem confias e apaga-a quando deixares de a usar.${M.enabled?'':' <b>O servidor MCP está desligado neste servidor (MCP=off).</b>'}</div>
+   ${nw?`<div class="warn" style="margin-bottom:8px">Chave «${esc(nw.name)}» criada. Copia-a agora: não volta a ser mostrada.<br>URL com a chave (para o Claude em claude.ai › Definições › Conectores › Adicionar conector personalizado):<br><code style="word-break:break-all;user-select:all">${esc(url+'/'+nw.token)}</code><br>Ou o URL <code>${esc(url)}</code> com o cabeçalho <code style="word-break:break-all;user-select:all">Authorization: Bearer ${esc(nw.token)}</code></div>`:''}
+   ${M.tokens.length?`<div class="tw"><table><thead><tr><th>Nome</th><th>Criada</th><th>Último uso</th><th></th></tr></thead><tbody>${M.tokens.map(t=>`<tr data-t="${esc(t.id)}"><td>${esc(t.name)}</td><td>${esc((t.createdAt||'').slice(0,10))}</td><td>${esc(t.lastUsedAt?t.lastUsedAt.slice(0,10):'nunca')}</td><td><button class="b mcpdel">Apagar</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="mut">Ainda não tens chaves.</div>'}
+   ${M.enabled?`<div class="row" style="margin-top:8px"><input id="mcpn" placeholder="Nome, ex.: Claude" maxlength="60"><button class="b pri" id="mcpadd">Criar chave</button></div>`:''}</div>`;
 }
 function vUsers(){
   const L=S.users;
@@ -1786,6 +1807,9 @@ function bindExtra(D,on){
   // conta
   on('#pwgo','click',async()=>{ const a=$('#pw0').value, b=$('#pw1').value, c=$('#pw2').value, msg=$('#pwmsg'); if(b!==c){ msg.textContent='As novas palavras-passe não coincidem.'; return; } if(b.length<8){ msg.textContent='A nova palavra-passe tem de ter pelo menos 8 caracteres.'; return; }
     try{ await api('auth/password',{method:'POST',body:{current:a,password:b}}); msg.textContent='Palavra-passe mudada.'; $('#pw0').value=$('#pw1').value=$('#pw2').value=''; }catch(err){ msg.textContent='Erro: '+err.message; } });
+  // chaves MCP
+  on('#mcpadd','click',async()=>{ try{ const r=await api('mcp/tokens',{method:'POST',body:{name:$('#mcpn').value.trim()}}); S.mcpNew=r; S.mcpTok=null; render(); }catch(err){ toast('Erro: '+err.message); } });
+  on('.mcpdel','click',async e=>{ const b=e.currentTarget, id=b.closest('tr').dataset.t; if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Confirmar?'; return; } try{ await api('mcp/tokens/'+encodeURIComponent(id),{method:'DELETE'}); S.mcpNew=null; S.mcpTok=null; render(); }catch(err){ toast('Erro: '+err.message); } });
   // utilizadores
   on('#nadd','click',async()=>{ try{ await api('users',{method:'POST',body:{username:$('#nu').value.trim(),password:$('#np').value,admin:$('#na').checked}}); S.users=null; render(); toast('Utilizador criado'); }catch(err){ toast('Erro: '+err.message); } });
   on('.udel','click',async e=>{ const b=e.currentTarget, id=b.closest('tr').dataset.u; if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Confirmar? (apaga os dados dele)'; return; } try{ await api('users/'+encodeURIComponent(id),{method:'DELETE'}); S.users=null; render(); }catch(err){ toast('Erro: '+err.message); } });
