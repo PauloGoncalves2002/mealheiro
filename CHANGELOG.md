@@ -9,6 +9,11 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
+## 0.13.3 — 2026-12-18
+
+- Instruções para agentes: o `CLAUDE.md` passa a `AGENTS.md`, lido pelo Claude, Codex e outros. Ganha os
+  comandos (instalar, correr, testes) e explica que `npm run release` não se usa num branch.
+
 ## 0.13.2 — 2026-12-11
 
 - Login atrás de proxy (`TRUST_PROXY=true`): o limite de tentativas passa a usar o IP que o proxy
