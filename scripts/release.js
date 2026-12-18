@@ -34,6 +34,6 @@ pkg.version = next;
 fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
 
 git('add', 'package.json', 'CHANGELOG.md');
-git('commit', '-m', `Versão ${next}`);
+git('commit', '-m', `chore: versão ${next}`);
 git('tag', '-a', `v${next}`, '-m', `Versão ${next}`);
 console.log(`Versão ${next} criada. Para publicar: git push --follow-tags`);

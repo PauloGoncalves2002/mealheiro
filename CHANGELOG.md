@@ -9,6 +9,11 @@ Para lançar uma versão: `npm run release` (correções) ou `npm run release --
 
 ## Por lançar
 
+## 0.13.5 — 2026-12-18
+
+- Instruções para agentes: regras de branches, commits (Conventional Commits) e PRs com squash no
+  `AGENTS.md`. O `npm run release` passa a fazer o commit como `chore: versão X.Y.Z`.
+
 ## 0.13.4 — 2026-12-18
 
 - README: o roadmap passa a incluir um servidor MCP para ler e escrever qualquer coisa na app.

@@ -9,6 +9,23 @@ Regras para qualquer agente (Claude, Codex e outros). Não há `CLAUDE.md`: o Cl
 - Correr: `npm start` (servidor em `server/server.js`, porta 8080 por omissão, ou `PORT`).
 - Testes: `npm test`. A CI corre-os em cada PR, antes de construir a imagem Docker.
 
+## Git: branches, commits e PRs
+
+- `main` é o único branch permanente e tem de estar sempre pronto a lançar. Nunca fazer push direto
+  para `main`: tudo entra por PR.
+- Um branch por assunto, criado a partir do `main` mais recente, com o nome `tipo/descricao-curta`
+  (ex.: `feat/contas-cripto`, `fix/yahoo-429`). Se a ferramenta impuser um prefixo (o Claude Code cria
+  `claude/...`), fica `claude/tipo-descricao-curta`.
+- Commits e título do PR no formato [Conventional Commits](https://www.conventionalcommits.org/):
+  `tipo: descrição`, com o tipo em inglês e a descrição em português. Tipos: `feat` (novidade), `fix`
+  (correção), `docs`, `refactor`, `test`, `chore` (dependências, CI, arrumações). Ex.:
+  `feat: página das contas de investimento`.
+- Alteração que parte compatibilidade (dados ou configuração antigos que deixam de servir): `feat!:` ou
+  `fix!:`, e explicar no PR o que é preciso fazer.
+- Merge com **squash**: o título do PR passa a ser o commit em `main`, por isso tem de seguir o formato
+  acima. O branch apaga-se depois do merge.
+- Na descrição do PR: o que mudou, que ficheiros, o que foi e não foi testado.
+
 ## Versões: sobem sempre
 
 Cada PR que vai para `main` sobe a versão. A versão aparece no canto da app, e é assim que o dono vê se
@@ -18,7 +35,9 @@ o Unraid já atualizou.
    só correções sobem o último (0.6.0 → 0.6.1).
 2. No `CHANGELOG.md`, passa as notas de `## Por lançar` para uma secção nova `## X.Y.Z — AAAA-MM-DD`,
    logo abaixo. O título `## Por lançar` fica, vazio.
-3. A etiqueta `vX.Y.Z` cria-se só depois do merge, no commit de `main`:
+3. Se o `main` avançar entretanto (outro PR com a mesma versão), atualiza o branch e volta a subir a
+   versão, em vez de fazer um commit «Merge main; versão …».
+4. A etiqueta `vX.Y.Z` cria-se só depois do merge, no commit de `main`:
    `git tag -a vX.Y.Z -m "Versão X.Y.Z"` e depois `git push --follow-tags`. A etiqueta publica a imagem
    Docker, por isso nunca a cries num branch.
 
