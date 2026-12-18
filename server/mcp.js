@@ -1,0 +1,562 @@
+'use strict';
+// Servidor MCP (Model Context Protocol) do Mealheiro: deixa um assistente de IA (Claude, ChatGPT, etc.)
+// ler e escrever os dados de um utilizador — movimentos, contas, categorias, regras, importações,
+// definições e cópias de segurança. Transporte «Streamable HTTP» sem estado: cada POST em /mcp traz uma
+// mensagem JSON-RPC e recebe a resposta em JSON. A autenticação é feita pelo servidor (chaves de acesso).
+
+const path = require('node:path');
+const fsp = require('node:fs/promises');
+const crypto = require('node:crypto');
+const P = require('../public/parsers.js');
+const R = require('./rules.js');
+
+const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+const MANUAL_BATCH = 'b_manual';
+const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd'];
+
+class ToolError extends Error {}
+const fail = (msg) => { throw new ToolError(msg); };
+const round2 = (n) => Math.round(n * 100) / 100;
+const rid = (p) => p + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+const clone = (x) => JSON.parse(JSON.stringify(x));
+
+// ---------- esquemas ----------
+const S = {
+  str: (description) => ({ type: 'string', description }),
+  num: (description) => ({ type: 'number', description }),
+  int: (description) => ({ type: 'integer', description }),
+  bool: (description) => ({ type: 'boolean', description }),
+  arr: (items, description) => ({ type: 'array', items, description }),
+  obj: (properties, required, description) => ({ type: 'object', properties, ...(required && required.length ? { required } : {}), ...(description ? { description } : {}) }),
+};
+const KIND_DESC = 'Tipo: expense (despesa), income (rendimento), transfer (transferência entre contas próprias) ou pass (dinheiro de terceiros, neutro).';
+const COND_DESC = 'Condição: { campo, op, valores }. Campos de texto (text = descrição + contraparte + nota, desc, cp = contraparte ou nota): ' +
+  'op contains, ncontains, is, nis, starts, ends, regex (sem distinguir maiúsculas nem acentos). account (nome da conta): is, nis. ' +
+  'amount (valor com sinal) e abs (valor absoluto) e day (dia do mês): gt, lt, eq, between (dois valores). dir (sentido): in (entrada) ou out (saída), sem valores. ' +
+  'date (AAAA-MM-DD): after, before, between. «valores» é uma lista; nos campos de texto basta um valor coincidir.';
+const RULE_SCHEMA = S.obj({
+  nome: S.str('Nome opcional da regra.'),
+  ativa: S.bool('Se a regra está ligada (por omissão sim).'),
+  todas: S.bool('true (por omissão): todas as condições têm de bater. false: basta uma.'),
+  condicoes: S.arr(S.obj({ campo: S.str('text, desc, cp, account, amount, abs, dir, date ou day'), op: S.str('Operação, ver a descrição'), valores: S.arr({ type: ['string', 'number'] }, 'Valores a comparar') }, ['campo', 'op']), COND_DESC),
+  categoria: S.str('Categoria a atribuir (tem de existir, ou é criada).'),
+  subcategoria: S.str('Subcategoria (opcional).'),
+  tipo: S.str(KIND_DESC + ' Nas regras também pode ser sign (pelo sinal: entrada = rendimento, saída = despesa).'),
+});
+
+const TOOLS = [
+  // ---------- leitura ----------
+  { name: 'resumo', ro: true, title: 'Resumo dos dados',
+    description: 'Visão geral: versão da app, contas, número de movimentos e período coberto, importações, categorias, regras e movimentos por classificar. Bom ponto de partida.',
+    inputSchema: S.obj({}) },
+  { name: 'listar_contas', ro: true, title: 'Listar contas',
+    description: 'Contas (bancos, cartões, carteiras, investimento, bens e dívidas) com id, tipo, moeda, saldo atual calculado dos movimentos e número de movimentos.',
+    inputSchema: S.obj({ incluir_escondidas: S.bool('Incluir contas escondidas (por omissão sim).') }) },
+  { name: 'listar_movimentos', ro: true, title: 'Listar movimentos',
+    description: 'Movimentos de dinheiro (sem as ordens da DEGIRO), dos mais recentes para os mais antigos, com conta, categoria, subcategoria e tipo. ' +
+      'Valores na moeda base (negativos = saídas). «how» diz se a classificação é manual, auto (por regra, já guardada) ou pending (calculada agora pelas regras, ainda por guardar). Usa filtros e paginação (limite/desde_indice).',
+    inputSchema: S.obj({
+      desde: S.str('Data inicial AAAA-MM-DD (inclusive).'), ate: S.str('Data final AAAA-MM-DD (inclusive).'),
+      conta: S.str('Id ou nome da conta.'), categoria: S.str('Categoria.'), subcategoria: S.str('Subcategoria.'),
+      tipo: S.str(KIND_DESC), texto: S.str('Procura na descrição, contraparte e nota (sem distinguir maiúsculas nem acentos).'),
+      valor_min: S.num('Valor mínimo (com sinal).'), valor_max: S.num('Valor máximo (com sinal).'),
+      sem_categoria: S.bool('Só os que estão em Outros › Sem categoria.'), ids: S.arr({ type: 'string' }, 'Só estes ids.'),
+      limite: S.int('Máximo de movimentos a devolver (por omissão 200, até 2000).'), desde_indice: S.int('Saltar os primeiros N (paginação).'),
+    }) },
+  { name: 'totais', ro: true, title: 'Totais por categoria, mês ou conta',
+    description: 'Soma os movimentos de um período, agrupados. As divisões por várias categorias são respeitadas. Por omissão conta só despesas e rendimentos (sem transferências próprias nem terceiros). Os abates (reembolsos ligados a despesas) não são descontados aqui.',
+    inputSchema: S.obj({
+      agrupar_por: S.str('categoria (por omissão), subcategoria, mes, ano, conta ou tipo. Podes combinar com vírgula, ex.: "mes,categoria".'),
+      desde: S.str('AAAA-MM-DD'), ate: S.str('AAAA-MM-DD'), conta: S.str('Id ou nome da conta.'),
+      tipos: S.arr({ type: 'string' }, 'Tipos a incluir (por omissão ["expense","income"]).'), categoria: S.str('Só esta categoria.'),
+    }) },
+  { name: 'listar_categorias', ro: true, title: 'Listar categorias',
+    description: 'Categorias com tipo (expense, income, other) e subcategorias, e quantos movimentos tem cada uma.', inputSchema: S.obj({}) },
+  { name: 'listar_regras', ro: true, title: 'Listar regras automáticas',
+    description: 'Regras automáticas pela ordem em que são testadas (a primeira que bate ganha), com índice, condições, categoria e quantos movimentos apanha.',
+    inputSchema: S.obj({}) },
+  { name: 'listar_importacoes', ro: true, title: 'Listar importações',
+    description: 'Ficheiros importados (e o lote de movimentos escritos à mão), com id, origem, conta, período e número de linhas.', inputSchema: S.obj({}) },
+  { name: 'ler_importacao', ro: true, title: 'Ler uma importação',
+    description: 'Linhas originais de uma importação (inclui as ordens da DEGIRO, com ISIN, quantidade, preço e custos).',
+    inputSchema: S.obj({ id: S.str('Id da importação (de listar_importacoes).'), limite: S.int('Máximo de linhas (por omissão 500).'), desde_indice: S.int('Saltar as primeiras N.') }, ['id']) },
+  { name: 'ler_definicoes', ro: true, title: 'Ler definições',
+    description: 'Lê as definições guardadas, inteiras ou só uma parte. Chaves principais: ' + SETTINGS_ROOT_KEYS.join(', ') +
+      '. accounts = contas; assets/trades/vals = ativos, operações e valores registados (investimentos, bens, dívidas); fx = câmbios; prices/quotes = cotações; formats = formatos de importação; overrides = classificação de cada movimento por id; splits = divisões; offsets = abates. A chave da Alpha Vantage nunca é mostrada.',
+    inputSchema: S.obj({ caminho: S.str('Caminho separado por pontos, ex.: "accounts", "accounts.0", "rules.3.conds". Vazio = tudo.') }) },
+  { name: 'exportar_dados', ro: true, title: 'Exportar cópia de segurança',
+    description: 'Cópia completa dos dados do utilizador (definições + importações), no mesmo formato que Definições › Dados e cópias › Descarregar cópia. Pode ser grande.',
+    inputSchema: S.obj({}) },
+  // ---------- escrita ----------
+  { name: 'classificar_movimentos', title: 'Classificar movimentos',
+    description: 'Atribui categoria, subcategoria e tipo a um ou mais movimentos (fica como classificação manual, que as regras não mudam). ' + KIND_DESC + ' Sem tipo, vem da categoria.',
+    inputSchema: S.obj({ ids: S.arr({ type: 'string' }, 'Ids dos movimentos.'), categoria: S.str('Categoria.'), subcategoria: S.str('Subcategoria (vazio = geral).'), tipo: S.str(KIND_DESC),
+      criar_categoria: S.bool('Criar a categoria/subcategoria se não existir (por omissão não).'), voltar_as_regras: S.bool('Em vez de classificar, apaga a classificação manual e volta a usar as regras.') }, ['ids']) },
+  { name: 'dividir_movimento', title: 'Dividir um movimento por categorias',
+    description: 'Divide uma despesa ou rendimento por várias categorias (ex.: compra no supermercado com comida e casa). Os valores das partes são positivos e somam o valor do movimento. Lista vazia desfaz a divisão.',
+    inputSchema: S.obj({ id: S.str('Id do movimento.'), partes: S.arr(S.obj({ categoria: S.str(''), subcategoria: S.str(''), valor: S.num('Valor positivo') }, ['categoria', 'valor']), 'Partes.') }, ['id', 'partes']) },
+  { name: 'adicionar_movimentos', title: 'Adicionar movimentos à mão',
+    description: 'Regista movimentos escritos à mão numa conta (como «+ Movimento» na app). Valor negativo = saída. Categoria opcional: sem ela, as regras decidem.',
+    inputSchema: S.obj({ conta: S.str('Id ou nome da conta (tem de existir: ver listar_contas).'),
+      movimentos: S.arr(S.obj({ data: S.str('AAAA-MM-DD'), descricao: S.str(''), valor: S.num('Com sinal: negativo = saída'), categoria: S.str(''), subcategoria: S.str(''), tipo: S.str(KIND_DESC) }, ['data', 'descricao', 'valor']), 'Movimentos.') }, ['conta', 'movimentos']) },
+  { name: 'editar_movimento', title: 'Editar um movimento',
+    description: 'Muda a data, descrição, valor, contraparte ou nota de um movimento (importado ou à mão). Para a categoria usa classificar_movimentos.',
+    inputSchema: S.obj({ id: S.str('Id do movimento.'), data: S.str('AAAA-MM-DD'), descricao: S.str(''), valor: S.num('Com sinal, na moeda da conta'), contraparte: S.str(''), nota: S.str('') }, ['id']) },
+  { name: 'apagar_movimentos', title: 'Apagar movimentos', destructive: true,
+    description: 'Apaga movimentos pelo id (de qualquer importação), com as suas classificações, divisões e abates. Atenção: um movimento importado volta se o mesmo extrato for importado de novo.',
+    inputSchema: S.obj({ ids: S.arr({ type: 'string' }, 'Ids dos movimentos.') }, ['ids']) },
+  { name: 'importar_extrato', title: 'Importar um extrato',
+    description: 'Importa um extrato CSV ou Excel (.xlsx), como o separador Importar: tenta os formatos personalizados (pelo texto de deteção), o CSV da DEGIRO e o Excel do Crédito Agrícola. ' +
+      'Movimentos que já existem são ignorados e os novos são classificados pelas regras. PDF não é suportado aqui: lê o PDF e usa adicionar_movimentos, ou importa-o na app.',
+    inputSchema: S.obj({ nome_ficheiro: S.str('Nome do ficheiro com extensão (.csv ou .xlsx).'), texto: S.str('Conteúdo do CSV em texto.'), base64: S.str('Conteúdo do ficheiro em base64 (obrigatório para .xlsx).'),
+      formato: S.str('auto (por omissão), degiro, ca, ou o id ou nome de um formato personalizado (ver ler_definicoes caminho "formats").'), simular: S.bool('Só mostra o que seria importado, sem guardar.') }, ['nome_ficheiro']) },
+  { name: 'apagar_importacao', title: 'Apagar uma importação', destructive: true,
+    description: 'Apaga uma importação inteira (todos os movimentos desse ficheiro). Id de listar_importacoes.',
+    inputSchema: S.obj({ id: S.str('Id da importação.') }, ['id']) },
+  { name: 'gerir_categoria', title: 'Criar, mudar ou apagar categorias', destructive: true,
+    description: 'Ações: criar (categoria, tipo), renomear (categoria, novo_nome), mudar_tipo (categoria, tipo), apagar (categoria: o que lá estava passa para Outros › Sem categoria), ' +
+      'criar_sub, renomear_sub (subcategoria, novo_nome), apagar_sub (subcategoria: passa para a categoria geral). Renomear atualiza regras, classificações e divisões. Tipos de categoria: expense, income, other.',
+    inputSchema: S.obj({ acao: S.str('criar, renomear, mudar_tipo, apagar, criar_sub, renomear_sub ou apagar_sub'), categoria: S.str(''), subcategoria: S.str(''), novo_nome: S.str(''), tipo: S.str('expense, income ou other') }, ['acao', 'categoria']) },
+  { name: 'criar_regra', title: 'Criar regra automática',
+    description: 'Cria uma regra automática. ' + COND_DESC + ' Com aplicar=true reclassifica logo os movimentos que não foram classificados à mão.',
+    inputSchema: S.obj({ regra: RULE_SCHEMA, posicao: S.str('inicio, fim (por omissão) ou o índice onde a pôr (as primeiras ganham).'), aplicar: S.bool('Aplicar já aos movimentos (por omissão sim).') }, ['regra']) },
+  { name: 'editar_regra', title: 'Editar regra automática',
+    description: 'Muda uma regra pelo índice (de listar_regras). Só os campos dados mudam; «condicoes» substitui todas as condições. Pode também mudar a posição.',
+    inputSchema: S.obj({ indice: S.int('Índice da regra.'), regra: RULE_SCHEMA, nova_posicao: S.int('Novo índice (opcional).'), aplicar: S.bool('Aplicar já (por omissão sim).') }, ['indice']) },
+  { name: 'apagar_regra', title: 'Apagar regra automática', destructive: true,
+    description: 'Apaga uma regra pelo índice. Os movimentos que ela classificou mantêm a classificação até aplicares as regras de novo.',
+    inputSchema: S.obj({ indice: S.int('Índice da regra.') }, ['indice']) },
+  { name: 'aplicar_regras', title: 'Aplicar as regras aos movimentos',
+    description: 'Volta a passar as regras pelos movimentos. Nunca mexe nos classificados à mão nem nos abates. ambito: pendentes (só os que ainda não têm classificação guardada) ou automaticos (todos os que foram classificados por regras, por omissão).',
+    inputSchema: S.obj({ ambito: S.str('pendentes ou automaticos'), simular: S.bool('Só dizer o que mudava.') }) },
+  { name: 'alterar_definicoes', title: 'Alterar definições (avançado)', destructive: true,
+    description: 'Muda qualquer parte das definições (contas, ativos, operações, valores, câmbios, formatos, cores, etc.). Usa ler_definicoes primeiro para ver a estrutura. ' +
+      'Operações: definir (põe o valor no caminho), juntar (junta as chaves de um objeto ao que lá está), acrescentar (acrescenta a uma lista), remover (apaga a chave ou o elemento da lista). Para categorias e regras prefere as ferramentas próprias.',
+    inputSchema: S.obj({ caminho: S.str('Caminho separado por pontos, ex.: "accounts.2.name", "trades", "fx.USD".'), operacao: S.str('definir, juntar, acrescentar ou remover'), valor: { description: 'Valor JSON (não é preciso para remover).' } }, ['caminho', 'operacao']) },
+  { name: 'restaurar_copia', title: 'Restaurar cópia de segurança', destructive: true,
+    description: 'Substitui TODOS os dados do utilizador pelos de uma cópia (formato de exportar_dados ou de Descarregar cópia). Não há volta atrás: exporta antes. Exige confirmar=true.',
+    inputSchema: S.obj({ copia: S.obj({}, null, 'Objeto { settings, batches } da cópia.'), confirmar: S.bool('Tem de ser true.') }, ['copia', 'confirmar']) },
+];
+
+// ---------- utilitários ----------
+function splitPath(p) { return String(p || '').split(/[./]/).map(s => s.trim()).filter(Boolean); }
+function getAt(obj, keys) { let o = obj; for (const k of keys) { if (o == null || typeof o !== 'object') return undefined; o = o[Array.isArray(o) ? +k : k]; } return o; }
+function cleanSettings(st) { const o = clone(st || {}); delete o.avKey; return o; }
+
+function create(ctx) {
+  const settingsFile = (uid) => path.join(ctx.userDir(uid), 'settings.json');
+  const batchFile = (uid, id) => path.join(ctx.userDir(uid), 'batches', id + '.json');
+
+  async function load(u) {
+    const st = await ctx.loadState(u);
+    return { raw: st.settings, st: st.settings || {}, batches: st.batches };
+  }
+  function need(d) { if (!d.raw || !Array.isArray(d.raw.cats) || !d.raw.cats.length) fail('Ainda não há categorias guardadas: abre o Mealheiro no browser uma vez, para criar as categorias e regras por omissão, e tenta de novo.'); }
+  function ensureObjs(st) { st.rules = st.rules || []; st.overrides = st.overrides || {}; st.splits = st.splits || {}; st.offsets = st.offsets || {}; st.catAlias = st.catAlias || {}; st.subAlias = st.subAlias || {}; st.catDel = st.catDel || []; st.cats = st.cats || []; st.accounts = st.accounts || []; return st; }
+  async function saveSettings(u, st) { await ctx.writeJson(settingsFile(u.id), st); ctx.touched(u.id); }
+  async function saveBatch(u, b) { const ds = (b.rows || []).map(r => r.date).filter(Boolean).sort(); b.from = ds[0]; b.to = ds.at(-1); b.count = b.rows.length; await ctx.writeJson(batchFile(u.id, b.id), ctx.checkBatch(b, b.id)); ctx.touched(u.id); }
+  async function delBatch(u, id) { await fsp.rm(batchFile(u.id, id), { force: true }); ctx.touched(u.id); }
+
+  const getCat = (st, n) => (st.cats || []).find(c => c.name === n);
+  const findCatCI = (st, n) => getCat(st, n) || (st.cats || []).find(c => R.norm(c.name) === R.norm(n));
+  function ensureCat(st, c, s, kind) { let x = getCat(st, c); if (!x) { x = { name: c, kind: kind || 'expense', subs: [] }; st.cats.push(x); st.catDel = st.catDel.filter(n => n !== c); } if (s && !x.subs.includes(s)) x.subs.push(s); return x; }
+  // categoria + subcategoria escritas pelo assistente -> nomes exatos (ou erro, ou criadas)
+  function resolveCat(st, cat, sub, create, kind) {
+    cat = String(cat || '').trim(); sub = String(sub || '').trim(); if (!cat) fail('Falta a categoria');
+    let c = findCatCI(st, cat);
+    if (!c) { if (!create) fail(`A categoria «${cat}» não existe. Categorias: ${st.cats.map(x => x.name).join(', ')}. Usa criar_categoria=true ou gerir_categoria para a criar.`); c = ensureCat(st, cat, '', kind); }
+    if (sub) { const s = c.subs.find(x => x === sub) || c.subs.find(x => R.norm(x) === R.norm(sub)); if (s) sub = s; else if (create) c.subs.push(sub); else fail(`A subcategoria «${sub}» não existe em «${c.name}». Subcategorias: ${c.subs.join(', ') || '(nenhuma)'}.`); }
+    return [c.name, sub, c];
+  }
+  function kindFor(c, sub, amount) {
+    if (c.kind === 'income') return 'income'; if (c.kind === 'expense') return 'expense';
+    if (c.name === 'Transferências') return sub === 'Internas' ? 'transfer' : 'pass';
+    return amount > 0 ? 'income' : 'expense';
+  }
+  function checkKind(k) { if (k && !R.KINDS[k]) fail('Tipo inválido: usa expense, income, transfer ou pass'); return k; }
+  function findAcc(st, q) {
+    if (!q) return null; const L = st.accounts || [];
+    return L.find(a => a.id === q) || L.find(a => a.name === q) || L.find(a => R.norm(a.name) === R.norm(q)) || L.find(a => (a.aliases || []).includes(q)) || null;
+  }
+  function accRequired(st, q) { const a = findAcc(st, q); if (!a) fail(`Conta «${q}» não encontrada. Contas: ${(st.accounts || []).map(a => `${a.name} (${a.id})`).join(', ') || '(nenhuma)'}.`); return a; }
+
+  function filterMovs(st, list, a) {
+    const acc = a.conta ? accRequired(st, a.conta) : null, q = a.texto ? R.norm(a.texto) : '', ids = Array.isArray(a.ids) ? new Set(a.ids) : null;
+    return list.filter(t => (!a.desde || t.date >= a.desde) && (!a.ate || t.date <= a.ate) && (!acc || t.acc === acc.id)
+      && (!a.categoria || R.norm(t.category) === R.norm(a.categoria) || (t.parts || []).some(p => R.norm(p.category) === R.norm(a.categoria)))
+      && (!a.subcategoria || R.norm(t.sub) === R.norm(a.subcategoria) || (t.parts || []).some(p => R.norm(p.sub) === R.norm(a.subcategoria)))
+      && (!a.tipo || t.kind === a.tipo) && (a.valor_min == null || t.amount >= a.valor_min) && (a.valor_max == null || t.amount <= a.valor_max)
+      && (!a.sem_categoria || (t.category === R.OUT && t.sub === R.NOCAT)) && (!ids || ids.has(t.id))
+      && (!q || R.norm([t.desc, t.counterparty, t.memo].filter(Boolean).join(' ')).includes(q)));
+  }
+  const outMov = (t) => {
+    const o = { id: t.id, data: t.date, descricao: t.desc || '', valor: t.amount, conta: t.account || null, conta_id: t.acc || null, categoria: t.category, subcategoria: t.sub || '', tipo: t.kind, classificacao: t.how };
+    if (t.ccy) { o.moeda = t.ccy; o.valor_moeda_conta = t.amountOrig; }
+    if (t.balance != null) o.saldo = t.balance;
+    if (t.counterparty) o.contraparte = t.counterparty; if (t.memo) o.nota = t.memo;
+    if (t.parts) o.divisao = t.parts.map(p => ({ categoria: p.category, subcategoria: p.sub, valor: p.amount }));
+    if (t.src === 'manual') o.a_mao = true; o.importacao = t.batch;
+    return o;
+  };
+  function balances(st, movs) {
+    const per = {}; for (const t of movs.slice().reverse()) if (t.acc) (per[t.acc] || (per[t.acc] = [])).push(t);
+    return (st.accounts || []).map(a => {
+      const rows = per[a.id] || []; let cur = null, last = null;
+      for (const t of rows) { const amt = t.amountOrig ?? t.amount; cur = t.balance != null && !t.ccy ? t.balance : (cur == null ? (+a.open || 0) : cur) + amt; cur = round2(cur); last = t.date; }
+      const vals = (st.vals || []).filter(v => v.acc === a.id).sort((x, y) => x.date.localeCompare(y.date));
+      const o = { id: a.id, nome: a.name, tipo: a.kind || 'cash', moeda: a.ccy || R.baseCcy(st), escondida: !!a.hidden, movimentos: rows.length };
+      if (rows.length || +a.open) { o.saldo = cur == null ? (+a.open || 0) : cur; o.ultimo_movimento = last; }
+      if (vals.length) { o.valor_registado = +vals.at(-1).value; o.data_valor = vals.at(-1).date; }
+      const tr = (st.trades || []).filter(t => t.acc === a.id).length; if (tr) o.operacoes = tr;
+      if (a.debt) o.divida = a.debt; if ((a.aliases || []).length) o.nomes_nos_extratos = a.aliases;
+      return o;
+    });
+  }
+  // classificação pelas regras dos movimentos ainda sem classificação guardada (ou também os automáticos)
+  function applyRules(st, movs, scope) {
+    const rules = R.compileAll(st), changes = [];
+    for (const t of movs) {
+      const o = st.overrides[t.id]; if (st.offsets[t.id]) continue;
+      if (o && !o.auto) continue; if (o && scope === 'pendentes') continue;
+      const r = R.byRules(rules, t), nw = { category: r.category, sub: r.sub, kind: r.kind, auto: true };
+      if (o && o.category === nw.category && (o.sub || '') === nw.sub && o.kind === nw.kind) continue;
+      changes.push({ t, before: o ? { categoria: o.category, subcategoria: o.sub || '', tipo: o.kind } : null, after: nw });
+    }
+    return changes;
+  }
+  const changeOut = (c) => ({ id: c.t.id, data: c.t.date, descricao: c.t.desc, valor: c.t.amount, antes: c.before, depois: { categoria: c.after.category, subcategoria: c.after.sub, tipo: c.after.kind } });
+  function ruleFromArgs(r, base) {
+    const o = base ? clone(base) : { name: '', on: true, match: 'all', conds: [], category: '', sub: '', kind: 'expense' };
+    if (r.nome !== undefined) o.name = String(r.nome || ''); if (r.ativa !== undefined) o.on = !!r.ativa; if (r.todas !== undefined) o.match = r.todas ? 'all' : 'any';
+    if (r.condicoes !== undefined) o.conds = (r.condicoes || []).map(c => ({ f: c.campo, op: c.op, v: (c.valores || []).map(String) }));
+    if (r.categoria !== undefined) o.category = r.categoria; if (r.subcategoria !== undefined) o.sub = r.subcategoria || ''; if (r.tipo !== undefined) o.kind = r.tipo;
+    return o;
+  }
+  const ruleOut = (r, i, n) => ({ indice: i, nome: r.name || '', ativa: r.on !== false, todas: r.match !== 'any', condicoes: (r.conds || []).map(c => ({ campo: c.f, op: c.op, valores: c.v || [] })), categoria: r.category, subcategoria: r.sub || '', tipo: r.kind, ...(n != null ? { movimentos: n } : {}) });
+
+  // ---------- leitura de ficheiros para importar ----------
+  function xlsxLib() { const X = ctx.xlsx && ctx.xlsx(); if (!X) fail('A biblioteca Excel (SheetJS) não está instalada neste servidor.'); return X; }
+  function readTable(ext, buf, delim) {
+    if (ext === 'csv') { const text = buf.toString('utf8').replace(/^\uFEFF/, ''); const d = !delim || delim === 'auto' ? P.guessDelimiter(text) : delim; return { text, aoa: P.splitCSV(text, d) }; }
+    if (ext === 'xlsx' || ext === 'xls') { const X = xlsxLib(); const wb = X.read(buf, { type: 'buffer' }); const aoa = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: null }); return { text: aoa.slice(0, 40).map(r => (r || []).join(' ')).join('\n'), aoa }; }
+    fail('Tipo de ficheiro não suportado aqui (usa .csv ou .xlsx).');
+  }
+  function parseFile(st, name, buf, forced) {
+    const ext = (String(name).toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
+    if (ext === 'pdf') fail('PDF não é suportado pelo MCP. Lê o PDF e usa adicionar_movimentos, ou importa-o na app.');
+    const fmts = st.formats || [], pz = Object.assign({ degiro: true, ca: true }, st.parsers || {});
+    forced = String(forced || 'auto');
+    const custom = forced !== 'auto' && forced !== 'degiro' && forced !== 'ca' ? (fmts.find(x => x.id === forced.replace(/^f:/, '')) || fmts.find(x => R.norm(x.name) === R.norm(forced))) : null;
+    if (forced !== 'auto' && forced !== 'degiro' && forced !== 'ca' && !custom) fail(`Formato «${forced}» não encontrado. Formatos personalizados: ${fmts.map(f => `${f.name} (${f.id})`).join(', ') || '(nenhum)'}.`);
+    let pick = custom;
+    if (!pick && forced === 'auto' && fmts.length && ext) {
+      const t = readTable(ext, buf);
+      pick = fmts.find(x => x.match && (x.ext || 'any') !== 'pdf' && (x.ext === 'any' || !x.ext || x.ext === ext) && R.norm(t.text.slice(0, 3000)).includes(R.norm(x.match)));
+    }
+    if (pick) { const t = readTable(ext, buf, pick.delimiter); return { rows: P.parseGeneric(t.aoa, pick), src: 'gen', account: pick.account || pick.name }; }
+    if (ext === 'csv' && (forced === 'degiro' || forced === 'auto')) {
+      const text = buf.toString('utf8');
+      if (!/Produto,ISIN|Product,ISIN/.test(text.slice(0, 300)) || (!pz.degiro && forced === 'auto')) fail('CSV não reconhecido. Cria um formato para este banco em Importar › Formatos de importação (ou com alterar_definicoes em "formats"), ou lê o ficheiro e usa adicionar_movimentos.');
+      return { rows: P.parseDegiro(text), src: 'degiro', account: R.accName(st, 'degiro') };
+    }
+    if (ext === 'xlsx' && (forced === 'ca' || forced === 'auto')) {
+      const { aoa } = readTable(ext, buf);
+      if (!aoa.some(r => r && r[0] === 'Data Movimento') || (!pz.ca && forced === 'auto')) fail('Excel não reconhecido. Cria um formato para este banco ou usa adicionar_movimentos.');
+      const acc = (aoa.find(r => r && /Número de Conta/.test(r[0] || '')) || [])[1] || '', account = R.accName(st, 'ca') + (acc ? ' ·' + String(acc).slice(-4) : '');
+      return { rows: P.parseCA(aoa, account), src: 'ca', account };
+    }
+    fail('O formato escolhido não lê ficheiros ' + (ext ? ext.toUpperCase() : 'sem extensão') + '.');
+  }
+
+  // ---------- ferramentas ----------
+  const H = {};
+  H.resumo = async (u) => {
+    const d = await load(u), movs = R.movements(d.st, d.batches), ds = movs.map(t => t.date).sort();
+    return {
+      app: 'Mealheiro', versao: ctx.version, utilizador: u.username, moeda_base: R.baseCcy(d.st),
+      definicoes_criadas: !!d.raw, contas: balances(d.st, movs).filter(a => !a.escondida).map(a => ({ id: a.id, nome: a.nome, tipo: a.tipo, saldo: a.saldo, moeda: a.moeda })),
+      movimentos: movs.length, periodo: ds.length ? { desde: ds[0], ate: ds.at(-1) } : null,
+      sem_categoria: movs.filter(t => t.category === R.OUT && t.sub === R.NOCAT).length, por_guardar: movs.filter(t => t.how === 'pending').length,
+      importacoes: d.batches.length, ordens_degiro: R.mergedRows(d.batches).filter(r => r.src === 'degiro').length,
+      categorias: (d.st.cats || []).length, regras: (d.st.rules || []).length, formatos_personalizados: (d.st.formats || []).length,
+      ...(d.raw ? {} : { aviso: 'Ainda não há definições guardadas: abre a app no browser uma vez.' }),
+    };
+  };
+  H.listar_contas = async (u, a) => { const d = await load(u), L = balances(d.st, R.movements(d.st, d.batches)); return { contas: a.incluir_escondidas === false ? L.filter(x => !x.escondida) : L }; };
+  H.listar_movimentos = async (u, a) => {
+    const d = await load(u), L = filterMovs(d.st, R.movements(d.st, d.batches), a), off = Math.max(0, a.desde_indice | 0), lim = Math.min(2000, Math.max(1, a.limite || 200));
+    const page = L.slice(off, off + lim);
+    return { total: L.length, desde_indice: off, devolvidos: page.length, ...(off + lim < L.length ? { proximo_indice: off + lim } : {}), soma: round2(L.reduce((s, t) => s + t.amount, 0)), movimentos: page.map(outMov) };
+  };
+  H.totais = async (u, a) => {
+    const d = await load(u), kinds = Array.isArray(a.tipos) && a.tipos.length ? a.tipos : ['expense', 'income'];
+    const keys = String(a.agrupar_por || 'categoria').split(',').map(s => s.trim()).filter(Boolean);
+    for (const k of keys) if (!['categoria', 'subcategoria', 'mes', 'ano', 'conta', 'tipo'].includes(k)) fail('agrupar_por inválido: ' + k);
+    const L = filterMovs(d.st, R.movements(d.st, d.batches), { desde: a.desde, ate: a.ate, conta: a.conta }).filter(t => kinds.includes(t.kind));
+    const g = new Map();
+    for (const t of L) for (const p of (t.parts || [{ category: t.category, sub: t.sub, amount: t.amount }])) {
+      if (a.categoria && R.norm(p.category) !== R.norm(a.categoria)) continue;
+      const kv = { categoria: p.category, subcategoria: p.category + (p.sub ? ' › ' + p.sub : ''), mes: t.date.slice(0, 7), ano: t.date.slice(0, 4), conta: t.account || '(sem conta)', tipo: t.kind };
+      const key = keys.map(k => kv[k]).join('\u0000'); let e = g.get(key);
+      if (!e) { e = { ...Object.fromEntries(keys.map(k => [k, kv[k]])), total: 0, movimentos: 0 }; g.set(key, e); }
+      e.total += p.amount; e.movimentos++;
+    }
+    const grupos = [...g.values()].map(e => ({ ...e, total: round2(e.total) })).sort((x, y) => keys.includes('mes') || keys.includes('ano') ? String(x.mes || x.ano).localeCompare(String(y.mes || y.ano)) || x.total - y.total : x.total - y.total);
+    const sumK = k => round2(L.filter(t => t.kind === k).reduce((s, t) => s + t.amount, 0));
+    return { moeda: R.baseCcy(d.st), rendimento: sumK('income'), despesa: sumK('expense'), saldo: round2(sumK('income') + sumK('expense')), grupos };
+  };
+  H.listar_categorias = async (u) => {
+    const d = await load(u), movs = R.movements(d.st, d.batches), n = {};
+    for (const t of movs) for (const p of (t.parts || [t])) { const k = p.category; n[k] = n[k] || { t: 0, s: {} }; n[k].t++; const s = p.sub || ''; n[k].s[s] = (n[k].s[s] || 0) + 1; }
+    return { categorias: (d.st.cats || []).map(c => ({ nome: c.name, tipo: c.kind, ...(c.sys ? { sistema: true } : {}), movimentos: (n[c.name] || {}).t || 0, subcategorias: c.subs.map(s => ({ nome: s, movimentos: ((n[c.name] || {}).s || {})[s] || 0 })) })), tipos_de_movimento: R.KINDS };
+  };
+  H.listar_regras = async (u) => {
+    const d = await load(u), movs = R.movements(d.st, d.batches), rules = d.st.rules || [];
+    const comp = rules.map((r, i) => R.compile(r, i)), cnt = rules.map(() => 0);
+    for (const t of movs) { const r = comp.find(x => x && x.test(t)); if (r) cnt[r.idx]++; }
+    return { nota: 'Testadas por esta ordem; a primeira que bate decide. «movimentos» = quantos decide hoje.', regras: rules.map((r, i) => ruleOut(r, i, cnt[i])) };
+  };
+  H.listar_importacoes = async (u) => {
+    const d = await load(u);
+    return { importacoes: d.batches.slice().sort((a, b) => (a.importedAt || '').localeCompare(b.importedAt || '')).map(b => ({ id: b.id, ficheiro: b.filename || '', origem: b.source || '', conta: b.account || '', importada_em: b.importedAt || '', desde: b.from || '', ate: b.to || '', linhas: (b.rows || []).length })) };
+  };
+  H.ler_importacao = async (u, a) => {
+    const d = await load(u), b = d.batches.find(x => x.id === a.id); if (!b) fail('Importação não encontrada');
+    const off = Math.max(0, a.desde_indice | 0), lim = Math.min(5000, Math.max(1, a.limite || 500)), { rows, ...meta } = b;
+    return { ...meta, total_linhas: rows.length, desde_indice: off, linhas: rows.slice(off, off + lim) };
+  };
+  H.ler_definicoes = async (u, a) => {
+    const d = await load(u); if (!d.raw) return { aviso: 'Ainda não há definições guardadas: abre a app no browser uma vez.', valor: null };
+    const keys = splitPath(a.caminho), st = cleanSettings(d.raw), v = keys.length ? getAt(st, keys) : st;
+    if (v === undefined) fail(`Nada em «${a.caminho}». Chaves principais: ${Object.keys(st).join(', ')}.`);
+    return { caminho: keys.join('.'), valor: v };
+  };
+  H.exportar_dados = async (u) => { const st = await ctx.loadState(u); if (st.settings) delete st.settings.avKey; return { app: 'mealheiro', version: 1, exportedAt: new Date().toISOString(), ...st }; };
+
+  H.classificar_movimentos = async (u, a) => {
+    const d = await load(u); need(d); const st = ensureObjs(d.st);
+    const ids = [...new Set((a.ids || []).map(String))]; if (!ids.length) fail('Indica os ids dos movimentos');
+    const movs = new Map(R.movements(st, d.batches).map(t => [t.id, t])), miss = ids.filter(id => !movs.has(id));
+    if (miss.length) fail('Movimentos não encontrados: ' + miss.slice(0, 20).join(', '));
+    if (a.voltar_as_regras) {
+      const rules = R.compileAll(st);
+      for (const id of ids) { const r = R.byRules(rules, movs.get(id)); st.overrides[id] = { category: r.category, sub: r.sub, kind: r.kind, auto: true }; }
+      await saveSettings(u, st); return { ok: true, movimentos: ids.length, nota: 'Voltaram a ser classificados pelas regras.' };
+    }
+    checkKind(a.tipo); const [cat, sub, c] = resolveCat(st, a.categoria, a.subcategoria, !!a.criar_categoria);
+    for (const id of ids) { const t = movs.get(id); st.overrides[id] = { category: cat, sub, kind: a.tipo || kindFor(c, sub, t.amount) }; }
+    await saveSettings(u, st);
+    return { ok: true, movimentos: ids.length, categoria: cat, subcategoria: sub, tipo: a.tipo || '(pela categoria)' };
+  };
+  H.dividir_movimento = async (u, a) => {
+    const d = await load(u); need(d); const st = ensureObjs(d.st);
+    const t = R.movements(st, d.batches).find(x => x.id === a.id); if (!t) fail('Movimento não encontrado');
+    const parts = a.partes || [];
+    if (!parts.length) { delete st.splits[t.id]; await saveSettings(u, st); return { ok: true, nota: 'Divisão desfeita' }; }
+    if (t.kind !== 'expense' && t.kind !== 'income') fail('Só se dividem despesas e rendimentos (este movimento é ' + t.kind + ')');
+    if (parts.length < 2) fail('Uma divisão precisa de pelo menos duas partes');
+    const out = parts.map(p => { const [c, s] = resolveCat(st, p.categoria, p.subcategoria, false); const v = round2(Math.abs(+p.valor)); if (!(v > 0)) fail('Valores das partes têm de ser positivos'); return { category: c, sub: s, amount: v }; });
+    const tot = round2(out.reduce((s, p) => s + p.amount, 0)), want = round2(Math.abs(t.amount));
+    if (Math.abs(tot - want) > 0.011) fail(`As partes somam ${tot}, mas o movimento é de ${want}`);
+    st.splits[t.id] = out; await saveSettings(u, st); return { ok: true, partes: out.length };
+  };
+  H.adicionar_movimentos = async (u, a) => {
+    const d = await load(u); need(d); const st = ensureObjs(d.st), acc = accRequired(st, a.conta), L = a.movimentos || [];
+    if (!L.length) fail('Sem movimentos'); if (L.length > 5000) fail('No máximo 5000 de cada vez');
+    const b = d.batches.find(x => x.id === MANUAL_BATCH) || { id: MANUAL_BATCH, filename: 'Movimentos à mão', source: 'manual', rows: [], importedAt: new Date().toISOString() };
+    let order = b.rows.reduce((x, r) => Math.max(x, r.order || 0), 0); const rules = R.compileAll(st), ids = [];
+    for (const m of L) {
+      if (!isDate(m.data)) fail('Data inválida (usa AAAA-MM-DD): ' + m.data);
+      const amount = round2(+m.valor); if (!amount) fail('Valor inválido em «' + m.descricao + '»');
+      const desc = String(m.descricao || '').trim(); if (!desc) fail('Falta a descrição');
+      checkKind(m.tipo);
+      const id = 'mn-' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+      const row = { id, src: 'manual', accId: acc.id, account: acc.name, date: m.data, desc, amount, order: ++order };
+      let ov;
+      if (m.categoria) { const [c, s, cc] = resolveCat(st, m.categoria, m.subcategoria, false); ov = { category: c, sub: s, kind: m.tipo || kindFor(cc, s, amount) }; }
+      else if (m.tipo) { const ck = m.tipo === 'transfer' ? ['Transferências', 'Internas'] : m.tipo === 'pass' ? ['Transferências', 'De terceiros'] : [R.OUT, R.NOCAT]; ov = { category: ck[0], sub: ck[1], kind: m.tipo }; }
+      else { const r = R.byRules(rules, { ...row, account: acc.name }); ov = { category: r.category, sub: r.sub, kind: r.kind, auto: true }; }
+      b.rows.push(row); st.overrides[id] = ov; ids.push({ id, categoria: ov.category, subcategoria: ov.sub, tipo: ov.kind });
+    }
+    await saveBatch(u, b); await saveSettings(u, st);
+    return { ok: true, conta: acc.name, adicionados: ids };
+  };
+  H.editar_movimento = async (u, a) => {
+    const d = await load(u), hit = d.batches.filter(b => (b.rows || []).some(r => r.id === a.id)); if (!hit.length) fail('Movimento não encontrado');
+    if (a.data !== undefined && !isDate(a.data)) fail('Data inválida (usa AAAA-MM-DD)');
+    if (a.valor !== undefined && !(+a.valor)) fail('Valor inválido');
+    let row;
+    for (const b of hit) { for (const r of b.rows) if (r.id === a.id) {
+      if (a.data !== undefined) r.date = a.data; if (a.descricao !== undefined) r.desc = String(a.descricao);
+      if (a.valor !== undefined) { r.amount = round2(+a.valor); r.balance = null; }
+      if (a.contraparte !== undefined) r.counterparty = String(a.contraparte); if (a.nota !== undefined) r.memo = String(a.nota); row = r; }
+      await saveBatch(u, b); }
+    return { ok: true, movimento: row, ...(a.valor !== undefined && d.st.splits && d.st.splits[a.id] ? { aviso: 'Este movimento tem uma divisão: confirma que as partes ainda somam o valor novo (dividir_movimento).' } : {}) };
+  };
+  H.apagar_movimentos = async (u, a) => {
+    const d = await load(u), ids = new Set((a.ids || []).map(String)); if (!ids.size) fail('Indica os ids');
+    let n = 0; const found = new Set();
+    for (const b of d.batches) {
+      const before = (b.rows || []).length; b.rows = (b.rows || []).filter(r => { if (ids.has(r.id)) { found.add(r.id); return false; } return true; });
+      if (b.rows.length === before) continue; n += before - b.rows.length;
+      if (b.rows.length) await saveBatch(u, b); else await delBatch(u, b.id);
+    }
+    if (d.raw) {
+      const st = ensureObjs(d.st);
+      for (const id of found) { delete st.overrides[id]; delete st.splits[id]; delete st.offsets[id]; }
+      for (const [k, v] of Object.entries(st.offsets)) if (found.has(v) || (v && found.has(v.a))) delete st.offsets[k];
+      await saveSettings(u, st);
+    }
+    return { ok: true, apagados: n, nao_encontrados: [...ids].filter(id => !found.has(id)) };
+  };
+  H.importar_extrato = async (u, a) => {
+    const d = await load(u); need(d); const st = ensureObjs(d.st);
+    if (!a.texto && !a.base64) fail('Envia o conteúdo em «texto» (CSV) ou «base64»');
+    const buf = a.base64 ? Buffer.from(String(a.base64), 'base64') : Buffer.from(String(a.texto), 'utf8');
+    let p; try { p = parseFile(st, a.nome_ficheiro, buf, a.formato); } catch (e) { if (e instanceof ToolError) throw e; fail('Não consegui ler o ficheiro: ' + e.message); }
+    if (!p.rows || !p.rows.length) fail('Nenhum movimento encontrado no ficheiro');
+    const have = new Set(R.mergedRows(d.batches).map(r => r.id)), fresh = p.rows.filter(r => !have.has(r.id));
+    const res = { ficheiro: a.nome_ficheiro, origem: p.src, conta: p.account, lidos: p.rows.length, novos: fresh.length, ja_existiam: p.rows.length - fresh.length };
+    if (!fresh.length) return { ...res, nota: 'Nada de novo: este extrato já estava importado.' };
+    const dates = fresh.map(r => r.date).sort();
+    const bt = { id: 'b_' + p.src + '_' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex'), source: p.src, account: p.account, filename: String(a.nome_ficheiro).slice(0, 200), month: null, importedAt: new Date().toISOString(), from: dates[0], to: dates.at(-1), count: fresh.length, rows: fresh };
+    if (a.simular) return { ...res, simulacao: true, exemplos: fresh.slice(0, 10) };
+    await saveBatch(u, bt);
+    const ch = applyRules(st, R.movements(st, [...d.batches, bt]).filter(t => t.batch === bt.id), 'pendentes');
+    for (const c of ch) st.overrides[c.t.id] = c.after;
+    if (ch.length) await saveSettings(u, st);
+    const cnt = {}; for (const c of ch) { const k = c.after.category + (c.after.sub ? ' › ' + c.after.sub : ''); cnt[k] = (cnt[k] || 0) + 1; }
+    return { ...res, importacao: bt.id, classificados: cnt, ...(p.src === 'degiro' ? { nota: 'Ordens da DEGIRO: aparecem em Património › investimentos.' } : {}) };
+  };
+  H.apagar_importacao = async (u, a) => {
+    const d = await load(u), b = d.batches.find(x => x.id === a.id); if (!b) fail('Importação não encontrada');
+    await delBatch(u, b.id); return { ok: true, apagada: b.id, linhas: (b.rows || []).length };
+  };
+  H.gerir_categoria = async (u, a) => {
+    const d = await load(u); need(d); const st = ensureObjs(d.st), ac = a.acao, name = String(a.categoria || '').trim(), nn = String(a.novo_nome || '').trim();
+    const taken = n => st.cats.some(c => R.norm(c.name) === R.norm(n));
+    const cat = () => { const c = findCatCI(st, name); if (!c) fail(`A categoria «${name}» não existe`); return c; };
+    if (ac === 'criar') {
+      if (!name || taken(name)) fail('Nome vazio ou já existe'); const k = a.tipo || 'expense'; if (!['expense', 'income', 'other'].includes(k)) fail('Tipo de categoria: expense, income ou other');
+      st.catDel = st.catDel.filter(x => x !== name); st.cats.push({ name, kind: k, subs: a.subcategoria ? [String(a.subcategoria).trim()] : [] });
+    } else if (ac === 'renomear') {
+      const c = cat(); if (!nn || (taken(nn) && R.norm(nn) !== R.norm(c.name))) fail('Novo nome vazio ou já existe');
+      const old = c.name; R.eachRef(st, r => { if (r.category === old) r.category = nn; }); for (const o of R.origCats(st, old)) st.catAlias[o] = nn; c.name = nn;
+    } else if (ac === 'mudar_tipo') {
+      const c = cat(); if (!['expense', 'income', 'other'].includes(a.tipo)) fail('Tipo de categoria: expense, income ou other'); if (c.sys) fail('Esta categoria é do sistema'); c.kind = a.tipo;
+    } else if (ac === 'apagar') {
+      const c = cat(); if (c.sys || c.name === R.OUT) fail('Esta categoria é do sistema e não se apaga');
+      R.eachRef(st, r => { if (r.category === c.name) { r.category = R.OUT; r.sub = R.NOCAT; } }); for (const o of R.origCats(st, c.name)) if (!st.catDel.includes(o)) st.catDel.push(o); st.cats.splice(st.cats.indexOf(c), 1);
+    } else if (ac === 'criar_sub') {
+      const c = cat(), s = String(a.subcategoria || '').trim(); if (!s || c.subs.includes(s)) fail('Subcategoria vazia ou já existe'); c.subs.push(s);
+    } else if (ac === 'renomear_sub' || ac === 'apagar_sub') {
+      const c = cat(), k = c.subs.findIndex(x => R.norm(x) === R.norm(a.subcategoria || '')); if (k < 0) fail(`A subcategoria «${a.subcategoria}» não existe em «${c.name}»`);
+      const old = c.subs[k], to = ac === 'apagar_sub' ? '' : nn; if (ac === 'renomear_sub' && (!nn || c.subs.includes(nn))) fail('Novo nome vazio ou já existe');
+      R.eachRef(st, r => { if (r.category === c.name && r.sub === old) r.sub = to; });
+      for (const oc of R.origCats(st, c.name)) { let hit = false; for (const key of Object.keys(st.subAlias)) if (key.startsWith(oc + R.SEP) && st.subAlias[key] === old) { st.subAlias[key] = to; hit = true; } if (!hit) st.subAlias[oc + R.SEP + old] = to; }
+      if (to) c.subs[k] = to; else c.subs.splice(k, 1);
+    } else fail('Ação desconhecida: ' + ac);
+    await saveSettings(u, st); return { ok: true, categorias: st.cats.map(c => ({ nome: c.name, tipo: c.kind, subcategorias: c.subs })) };
+  };
+  async function afterRules(u, d, st, apply) {
+    if (apply === false) { await saveSettings(u, st); return null; }
+    const ch = applyRules(st, R.movements(st, d.batches), 'automaticos'); for (const c of ch) st.overrides[c.t.id] = c.after;
+    await saveSettings(u, st); return { reclassificados: ch.length, exemplos: ch.slice(0, 15).map(changeOut) };
+  }
+  function prepRule(st, r) {
+    const err = R.ruleError(r); if (err) fail(err);
+    const [c, s] = resolveCat(st, r.category, r.sub, true, r.kind === 'income' ? 'income' : 'expense'); r.category = c; r.sub = s; return r;
+  }
+  H.criar_regra = async (u, a) => {
+    const d = await load(u); need(d); const st = ensureObjs(d.st), r = prepRule(st, ruleFromArgs(a.regra || {}));
+    const pos = a.posicao === 'inicio' ? 0 : a.posicao == null || a.posicao === '' || a.posicao === 'fim' ? st.rules.length : Math.max(0, Math.min(st.rules.length, parseInt(a.posicao, 10) || 0));
+    st.rules.splice(pos, 0, r); const ap = await afterRules(u, d, st, a.aplicar);
+    return { ok: true, indice: pos, regra: ruleOut(r, pos), ...(ap || {}) };
+  };
+  H.editar_regra = async (u, a) => {
+    const d = await load(u); need(d); const st = ensureObjs(d.st), i = a.indice;
+    if (!Number.isInteger(i) || !st.rules[i]) fail('Regra não encontrada (índice de listar_regras)');
+    const r = prepRule(st, ruleFromArgs(a.regra || {}, st.rules[i])); st.rules.splice(i, 1);
+    const pos = Number.isInteger(a.nova_posicao) ? Math.max(0, Math.min(st.rules.length, a.nova_posicao)) : i; st.rules.splice(pos, 0, r);
+    const ap = await afterRules(u, d, st, a.aplicar); return { ok: true, indice: pos, regra: ruleOut(r, pos), ...(ap || {}) };
+  };
+  H.apagar_regra = async (u, a) => {
+    const d = await load(u); need(d); const st = ensureObjs(d.st); if (!Number.isInteger(a.indice) || !st.rules[a.indice]) fail('Regra não encontrada');
+    const [r] = st.rules.splice(a.indice, 1); await saveSettings(u, st); return { ok: true, apagada: ruleOut(r, a.indice) };
+  };
+  H.aplicar_regras = async (u, a) => {
+    const d = await load(u); need(d); const st = ensureObjs(d.st), scope = a.ambito === 'pendentes' ? 'pendentes' : 'automaticos';
+    const ch = applyRules(st, R.movements(st, d.batches), scope);
+    if (!a.simular && ch.length) { for (const c of ch) st.overrides[c.t.id] = c.after; await saveSettings(u, st); }
+    return { ok: true, simulacao: !!a.simular, alterados: ch.length, exemplos: ch.slice(0, 30).map(changeOut) };
+  };
+  H.alterar_definicoes = async (u, a) => {
+    const d = await load(u), st = clone(d.raw || {}), keys = splitPath(a.caminho), op = a.operacao;
+    if (!keys.length) fail('Indica o caminho (ex.: "accounts.0.name")');
+    if (keys[0] === 'avKey') fail('A chave da Alpha Vantage muda-se na app');
+    const parentKeys = keys.slice(0, -1), last = keys.at(-1);
+    let parent = st; for (const k of parentKeys) { const key = Array.isArray(parent) ? +k : k; if (parent[key] == null) { if (op === 'remover') fail('Caminho inexistente'); parent[key] = {}; } parent = parent[key]; if (typeof parent !== 'object') fail('Caminho passa por um valor que não é objeto nem lista'); }
+    const key = Array.isArray(parent) ? +last : last;
+    if (Array.isArray(parent) && !(Number.isInteger(key) && key >= 0)) fail('Índice de lista inválido: ' + last);
+    if (op === 'definir') { if (a.valor === undefined) fail('Falta o valor'); parent[key] = a.valor; }
+    else if (op === 'juntar') { if (!a.valor || typeof a.valor !== 'object' || Array.isArray(a.valor)) fail('Para juntar, o valor tem de ser um objeto'); const cur = parent[key]; if (cur != null && (typeof cur !== 'object' || Array.isArray(cur))) fail('O que está no caminho não é um objeto'); parent[key] = { ...(cur || {}), ...a.valor }; }
+    else if (op === 'acrescentar') { if (a.valor === undefined) fail('Falta o valor'); if (parent[key] == null) parent[key] = []; if (!Array.isArray(parent[key])) fail('O que está no caminho não é uma lista'); parent[key].push(...(Array.isArray(a.valor) ? a.valor : [a.valor])); }
+    else if (op === 'remover') { if (!(key in parent)) fail('Nada nesse caminho'); if (Array.isArray(parent)) parent.splice(key, 1); else delete parent[key]; }
+    else fail('Operação: definir, juntar, acrescentar ou remover');
+    if (!st || typeof st !== 'object' || Array.isArray(st)) fail('As definições têm de ser um objeto');
+    await saveSettings(u, st); return { ok: true, caminho: keys.join('.'), valor: getAt(cleanSettings(st), keys) };
+  };
+  H.restaurar_copia = async (u, a) => {
+    if (a.confirmar !== true) fail('Restaurar apaga todos os dados atuais. Confirma com confirmar=true (e exporta antes).');
+    const r = await ctx.restore(u, a.copia); ctx.touched(u.id); return { ok: true, importacoes: r.batches };
+  };
+
+  // ---------- JSON-RPC ----------
+  const toolList = TOOLS.map(t => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema,
+    annotations: { title: t.title, readOnlyHint: !!t.ro, destructiveHint: !t.ro && !!t.destructive, idempotentHint: !!t.ro, openWorldHint: false } }));
+  const rpcErr = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+
+  async function callTool(u, name, args) {
+    const h = H[name]; if (!h || !TOOLS.some(t => t.name === name)) return null;
+    try {
+      const out = await h(u, args && typeof args === 'object' ? args : {});
+      return { content: [{ type: 'text', text: JSON.stringify(out, null, 1) }] };
+    } catch (e) {
+      if (!(e instanceof ToolError) && !(e.status && e.status < 500)) console.error('mcp', name, e);
+      return { isError: true, content: [{ type: 'text', text: e instanceof ToolError || (e.status && e.status < 500) ? e.message : 'Erro interno: ' + e.message }] };
+    }
+  }
+
+  async function handleMessage(u, msg) {
+    if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
+      return msg && msg.id !== undefined ? rpcErr(msg.id, -32600, 'Pedido inválido') : (msg && (msg.result !== undefined || msg.error !== undefined) ? null : rpcErr(null, -32600, 'Pedido inválido'));
+    }
+    const isNote = msg.id === undefined || msg.id === null, p = msg.params || {};
+    if (isNote) return null; // notificações (ex.: notifications/initialized) não têm resposta
+    const ok = (result) => ({ jsonrpc: '2.0', id: msg.id, result });
+    switch (msg.method) {
+      case 'initialize': {
+        const want = p.protocolVersion, v = PROTOCOLS.includes(want) ? want : PROTOCOLS[0];
+        return ok({ protocolVersion: v, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'mealheiro', title: 'Mealheiro', version: ctx.version },
+          instructions: 'Mealheiro: finanças pessoais do utilizador ' + u.username + '. Começa por «resumo». Valores em euros (ou na moeda base), negativos = saídas. ' +
+            'Antes de apagar ou alterar muitos dados, confirma com o utilizador; para mudanças grandes, faz antes exportar_dados. Se o utilizador tiver a app aberta no browser, ela atualiza-se sozinha.' });
+      }
+      case 'ping': return ok({});
+      case 'tools/list': return ok({ tools: toolList });
+      case 'tools/call': { const r = await callTool(u, p.name, p.arguments); return r ? ok(r) : rpcErr(msg.id, -32602, 'Ferramenta desconhecida: ' + p.name); }
+      case 'resources/list': return ok({ resources: [] });
+      case 'resources/templates/list': return ok({ resourceTemplates: [] });
+      case 'prompts/list': return ok({ prompts: [] });
+      default: return rpcErr(msg.id, -32601, 'Método desconhecido: ' + msg.method);
+    }
+  }
+  // corpo: uma mensagem ou uma lista (versões antigas do protocolo). Devolve null quando não há resposta (202).
+  async function handleBody(u, body) {
+    if (Array.isArray(body)) { const out = []; for (const m of body) { const r = await handleMessage(u, m); if (r) out.push(r); } return out.length ? out : null; }
+    return handleMessage(u, body);
+  }
+  return { handleBody, tools: TOOLS, PROTOCOLS };
+}
+
+module.exports = { create, TOOLS };
