@@ -107,9 +107,9 @@ const TOOLS = [
     description: 'Apaga movimentos pelo id (de qualquer importação), com as suas classificações, divisões e abates. Atenção: um movimento importado volta se o mesmo extrato for importado de novo.',
     inputSchema: S.obj({ ids: S.arr({ type: 'string' }, 'Ids dos movimentos.') }, ['ids']) },
   { name: 'importar_extrato', title: 'Importar um extrato',
-    description: 'Importa um extrato CSV ou Excel (.xlsx), como o separador Importar: tenta os formatos personalizados (pelo texto de deteção), o CSV da DEGIRO e o Excel do Crédito Agrícola. ' +
+    description: 'Importa um extrato CSV ou Excel (.xlsx), como o separador Importar: tenta os formatos personalizados (pelo texto de deteção), as Transações e o Extrato de conta da DEGIRO (CSV ou Excel) e o Excel do Crédito Agrícola. ' +
       'Movimentos que já existem são ignorados e os novos são classificados pelas regras. PDF não é suportado aqui: lê o PDF e usa adicionar_movimentos, ou importa-o na app.',
-    inputSchema: S.obj({ nome_ficheiro: S.str('Nome do ficheiro com extensão (.csv ou .xlsx).'), texto: S.str('Conteúdo do CSV em texto.'), base64: S.str('Conteúdo do ficheiro em base64 (obrigatório para .xlsx).'),
+    inputSchema: S.obj({ nome_ficheiro: S.str('Nome do ficheiro com extensão (.csv, .xlsx ou .xls).'), texto: S.str('Conteúdo do CSV em texto.'), base64: S.str('Conteúdo do ficheiro em base64 (obrigatório para .xlsx).'),
       formato: S.str('auto (por omissão), degiro, ca, ou o id ou nome de um formato personalizado (ver ler_definicoes caminho "formats").'), simular: S.bool('Só mostra o que seria importado, sem guardar.') }, ['nome_ficheiro']) },
   { name: 'apagar_importacao', title: 'Apagar uma importação', destructive: true,
     description: 'Apaga uma importação inteira (todos os movimentos desse ficheiro). Id de listar_importacoes.',
@@ -203,7 +203,7 @@ function create(ctx) {
     const per = {}; for (const t of movs.slice().reverse()) if (t.acc) (per[t.acc] || (per[t.acc] = [])).push(t);
     return (st.accounts || []).map(a => {
       const rows = per[a.id] || []; let cur = null, last = null;
-      for (const t of rows) { const amt = t.amountOrig ?? t.amount; cur = t.balance != null && !t.ccy ? t.balance : (cur == null ? (+a.open || 0) : cur) + amt; cur = round2(cur); last = t.date; }
+      for (const t of rows) { if (t.noBal) continue; const amt = t.amountOrig ?? t.amount; cur = t.balance != null && !t.ccy ? t.balance : (cur == null ? (+a.open || 0) : cur) + amt; cur = round2(cur); last = t.date; }
       const vals = (st.vals || []).filter(v => v.acc === a.id).sort((x, y) => x.date.localeCompare(y.date));
       const o = { id: a.id, nome: a.name, tipo: a.kind || 'cash', moeda: a.ccy || R.baseCcy(st), escondida: !!a.hidden, movimentos: rows.length };
       if (rows.length || +a.open) { o.saldo = cur == null ? (+a.open || 0) : cur; o.ultimo_movimento = last; }
@@ -255,12 +255,20 @@ function create(ctx) {
       pick = fmts.find(x => x.match && (x.ext || 'any') !== 'pdf' && (x.ext === 'any' || !x.ext || x.ext === ext) && R.norm(t.text.slice(0, 3000)).includes(R.norm(x.match)));
     }
     if (pick) { const t = readTable(ext, buf, pick.delimiter); return { rows: P.parseGeneric(t.aoa, pick), src: 'gen', account: pick.account || pick.name }; }
+    const dgOk = forced === 'degiro' || (forced === 'auto' && pz.degiro), dgAcc = R.accName(st, 'degiro');
     if (ext === 'csv' && (forced === 'degiro' || forced === 'auto')) {
-      const text = buf.toString('utf8');
-      if (!/Produto,ISIN|Product,ISIN/.test(text.slice(0, 300)) || (!pz.degiro && forced === 'auto')) fail('CSV não reconhecido. Cria um formato para este banco em Importar › Formatos de importação (ou com alterar_definicoes em "formats"), ou lê o ficheiro e usa adicionar_movimentos.');
-      return { rows: P.parseDegiro(text), src: 'degiro', account: R.accName(st, 'degiro') };
+      const text = buf.toString('utf8').replace(/^\uFEFF/, ''), aoa = P.splitCSV(text, P.guessDelimiter(text)), T = dgOk && P.degiroTable(aoa);
+      if (!T) fail('CSV não reconhecido. Cria um formato para este banco em Importar › Formatos de importação (ou com alterar_definicoes em "formats"), ou lê o ficheiro e usa adicionar_movimentos.');
+      return T.kind === 'tx' ? { rows: P.parseDegiro(text), src: 'degiro', account: dgAcc } : { rows: P.parseDegiroAccount(aoa, dgAcc).rows, src: 'dgacc', account: dgAcc };
     }
-    if (ext === 'xlsx' && (forced === 'ca' || forced === 'auto')) {
+    if ((ext === 'xlsx' || ext === 'xls') && dgOk) {
+      // Transações ou Extrato de conta da DEGIRO em Excel (datas como datas, números como números)
+      const X = xlsxLib(), wb = X.read(buf, { type: 'buffer', cellDates: true });
+      const aoa = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null }), T = P.degiroTable(aoa);
+      if (T) return T.kind === 'tx' ? { rows: P.parseDegiroTable(aoa), src: 'degiro', account: dgAcc } : { rows: P.parseDegiroAccount(aoa, dgAcc).rows, src: 'dgacc', account: dgAcc };
+      if (forced === 'degiro') fail('Este Excel não é das Transações nem do Extrato de conta da DEGIRO.');
+    }
+    if ((ext === 'xlsx' || ext === 'xls') && (forced === 'ca' || forced === 'auto')) {
       const { aoa } = readTable(ext, buf);
       if (!aoa.some(r => r && r[0] === 'Data Movimento') || (!pz.ca && forced === 'auto')) fail('Excel não reconhecido. Cria um formato para este banco ou usa adicionar_movimentos.');
       const acc = (aoa.find(r => r && /Número de Conta/.test(r[0] || '')) || [])[1] || '', account = R.accName(st, 'ca') + (acc ? ' ·' + String(acc).slice(-4) : '');
@@ -416,7 +424,9 @@ function create(ctx) {
     const buf = a.base64 ? Buffer.from(String(a.base64), 'base64') : Buffer.from(String(a.texto), 'utf8');
     let p; try { p = parseFile(st, a.nome_ficheiro, buf, a.formato); } catch (e) { if (e instanceof ToolError) throw e; fail('Não consegui ler o ficheiro: ' + e.message); }
     if (!p.rows || !p.rows.length) fail('Nenhum movimento encontrado no ficheiro');
-    const have = new Set(R.mergedRows(d.batches).map(r => r.id)), fresh = p.rows.filter(r => !have.has(r.id));
+    // a mesma ordem da DEGIRO pode vir de outro tipo de ficheiro (CSV, Excel ou PDF): compara também pela chave
+    const all = R.mergedRows(d.batches), have = new Set(all.map(r => r.id)), dgKeys = p.src === 'degiro' ? new Set(all.filter(r => r.src === 'degiro').map(P.degiroKey)) : null;
+    const fresh = p.rows.filter(r => !have.has(r.id) && !(dgKeys && dgKeys.has(P.degiroKey(r))));
     const res = { ficheiro: a.nome_ficheiro, origem: p.src, conta: p.account, lidos: p.rows.length, novos: fresh.length, ja_existiam: p.rows.length - fresh.length };
     if (!fresh.length) return { ...res, nota: 'Nada de novo: este extrato já estava importado.' };
     const dates = fresh.map(r => r.date).sort();
@@ -427,7 +437,7 @@ function create(ctx) {
     for (const c of ch) st.overrides[c.t.id] = c.after;
     if (ch.length) await saveSettings(u, st);
     const cnt = {}; for (const c of ch) { const k = c.after.category + (c.after.sub ? ' › ' + c.after.sub : ''); cnt[k] = (cnt[k] || 0) + 1; }
-    return { ...res, importacao: bt.id, classificados: cnt, ...(p.src === 'degiro' ? { nota: 'Ordens da DEGIRO: aparecem em Património › investimentos.' } : {}) };
+    return { ...res, importacao: bt.id, classificados: cnt, ...(p.src === 'degiro' ? { nota: 'Ordens da DEGIRO: aparecem em Património › investimentos.' } : p.src === 'dgacc' ? { nota: 'Extrato de conta da DEGIRO: dinheiro, dividendos, impostos e comissões entram como movimentos da conta da DEGIRO.' } : {}) };
   };
   H.apagar_importacao = async (u, a) => {
     const d = await load(u), b = d.batches.find(x => x.id === a.id); if (!b) fail('Importação não encontrada');

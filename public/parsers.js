@@ -16,7 +16,7 @@
   }
   P.hash = hash;
 
-  // ---------- DEGIRO CSV ----------
+  // ---------- CSV ----------
   function splitCSV(text, delim) {
     delim = delim || ',';
     const rows = []; let row = [], cur = '', q = false;
@@ -39,30 +39,230 @@
     for (const d of [';', ',', '\t', '|']) { const c = splitCSV(head, d).reduce((a, r) => a + r.length, 0); if (c > n) { n = c; best = d; } }
     return best;
   };
-  P.parseDegiro = function (text) {
-    text = text.replace(/^﻿/, '');
-    const rows = splitCSV(text); rows.shift();
-    const merged = [];
-    for (const r of rows) {
-      if (!r[0] && r[2] && merged.length) { merged[merged.length - 1][2] += ' ' + r[2]; continue; } // nome partido em 2 linhas
-      merged.push(r);
+  // ---------- DEGIRO: Transações e Extrato de conta (CSV, Excel e PDF, em qualquer língua) ----------
+  // Os números vêm com vírgula ou ponto decimal conforme a língua da conta («-2.214,00», «-1,365.14», «1'152.00»):
+  // o separador decide-se pelo ficheiro inteiro, olhando para os valores com 2 casas decimais.
+  const ISIN_RE = /^[A-Z]{2}[A-Z0-9]{9}\d$/, CCY_RE = /^[A-Z]{3}$/, DMY_RE = /^\d{2}-\d{2}-\d{4}$/;
+  const isNumS = (s) => /^[-+]?\d[\d.,'\u2019]*$/.test(String(s == null ? '' : s).trim());
+  P.dgDecimal = function (cells) {
+    let dot = 0, com = 0;
+    for (const c of cells) { if (typeof c !== 'string') continue; const s = c.trim(); if (/\d\.\d{2}$/.test(s) && !/,\d+$/.test(s)) dot++; else if (/\d,\d{2}$/.test(s)) com++; }
+    return dot > com ? '.' : ',';
+  };
+  const dgNum = (v, dec) => {
+    if (v == null) return null;
+    if (typeof v === 'number') return isFinite(v) ? v : null;
+    let s = String(v).replace(/[\s\u00a0'\u2019]/g, ''); if (s === '' || !isNumS(s)) return null;
+    // cada valor decide por si quando dá: com os dois separadores, o último é o decimal; com um só, seguido de 1, 2
+    // ou 4+ algarismos, é decimal. Só «1,234» ou «1.234» (3 algarismos) seguem o separador do ficheiro.
+    const lc = Math.max(s.lastIndexOf(','), s.lastIndexOf('.'));
+    if (lc >= 0) {
+      const both = s.includes(',') && s.includes('.'), tail = s.length - lc - 1, one = (s.match(/[.,]/g) || []).length === 1;
+      if (both) dec = s[lc];
+      else if (one && tail !== 3) dec = s[lc];
     }
+    s = dec === '.' ? s.replace(/,/g, '') : s.replace(/\./g, '').replace(',', '.');
+    const n = parseFloat(s); return isNaN(n) ? null : n;
+  };
+  P.dgNum = dgNum;
+  // o Excel da DEGIRO traz os valores sem arredondar (2529.356): os montantes ficam com 2 casas, como no CSV
+  const r2 = (v) => v == null ? v : Math.round(v * 100) / 100;
+  const decs = (s) => { const m = String(s).match(/[.,](\d+)$/); return m ? m[1].length : 0; };
+  // célula do Excel (Date, número ou texto) -> texto como no CSV
+  const p2 = (n) => String(n).padStart(2, '0');
+  function dgCell(c, isTime) {
+    if (c instanceof Date && !isNaN(c)) return isTime ? p2(c.getHours()) + ':' + p2(c.getMinutes()) : p2(c.getDate()) + '-' + p2(c.getMonth() + 1) + '-' + c.getFullYear();
+    if (c == null) return '';
+    if (typeof c === 'number') { if (isTime && c >= 0 && c < 1) { const mn = Math.round(c * 1440); return p2(Math.floor(mn / 60)) + ':' + p2(mn % 60); } return c; }
+    let s = String(c).trim(), m;
+    if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return `${m[3]}-${m[2]}-${m[1]}`;
+    if ((m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/))) return p2(m[1]) + '-' + p2(m[2]) + '-' + m[3];
+    return s;
+  }
+  // tabela (CSV ou Excel): linha do cabeçalho (a que tem a coluna ISIN) e se é de Transações ou do Extrato de conta
+  P.degiroTable = function (aoa) {
+    const h = (aoa || []).slice(0, 8).findIndex(r => r && r.some(c => String(c == null ? '' : c).trim().toUpperCase() === 'ISIN'));
+    if (h < 0) return null;
+    const hdr = aoa[h].map(c => String(c == null ? '' : c).trim()), isin = hdr.findIndex(c => c.toUpperCase() === 'ISIN');
+    while (hdr.length && !hdr[hdr.length - 1]) hdr.pop();
+    if (isin < 2) return null;
+    return { header: h, isin, kind: hdr.length >= 15 ? 'tx' : 'acc' };
+  };
+  const ids = (out) => { const seen = {}; for (const t of out) { seen[t.id] = (seen[t.id] || 0) + 1; if (seen[t.id] > 1) t.id += '-' + seen[t.id]; } return out; };
+  // chave para reconhecer a mesma ordem vinda de ficheiros diferentes (CSV, Excel ou PDF)
+  P.degiroKey = (t) => [t.date, t.time, t.isin, t.qty, t.totalEur == null ? '' : Math.round(t.totalEur * 100)].join('|');
+
+  // Transações: Data, Hora, Produto, ISIN, Bolsa de referência, Local de execução, Quantidade, Preço, (moeda), Valor local,
+  // (moeda), Valor, [(moeda)], Taxa de câmbio, [Custo AutoFX], Custos de transação, [(moeda)], Total, [(moeda)], ID da ordem
+  P.parseDegiroTable = function (aoa, opt) {
+    const T = P.degiroTable(aoa); if (!T || T.kind !== 'tx') throw new Error('não é o ficheiro de Transações da DEGIRO');
+    const legacy = opt && opt.legacyIds, rows = [];
+    for (let i = T.header + 1; i < aoa.length; i++) {
+      const r = (aoa[i] || []).map((c, j) => dgCell(c, j === 1));
+      if (!DMY_RE.test(r[0]) && rows.length && (r[T.isin - 1] || '') && !r[T.isin]) { rows[rows.length - 1].r[T.isin - 1] += ' ' + r[T.isin - 1]; continue; } // nome em 2 linhas
+      const filled = r.map((c, j) => c === '' ? -1 : j).filter(j => j >= 0);
+      if (!DMY_RE.test(r[0]) && rows.length && filled.length === 1 && filled[0] > T.isin + 5) { const p = rows[rows.length - 1].r, j = filled[0]; p[j] = String(p[j] == null ? '' : p[j]) + r[j]; continue; } // ID da ordem partido
+      if (DMY_RE.test(r[0])) rows.push({ r, raw: aoa[i] });
+    }
+    const dec = P.dgDecimal(rows.flatMap(x => x.r));
     const out = [];
-    for (const r of merged) {
-      if (!/^\d{2}-\d{2}-\d{4}$/.test(r[0])) continue;
-      const qty = num(r[6]);
+    for (const { r, raw } of rows) {
+      const I = T.isin; let q = -1; for (let j = I + 1; j < r.length; j++) if (isNumS(r[j]) || typeof r[j] === 'number') { q = j; break; }
+      if (q < 0) continue;
+      const n = (j) => dgNum(r[j], dec), m = (j) => r2(dgNum(r[j], dec)), old = CCY_RE.test(String(r[q + 6] || '').trim());
+      const fx = old ? n(q + 7) : n(q + 6), autofx = old ? 0 : (m(q + 7) || 0), fee = m(q + 8), total = old ? m(q + 10) : m(q + 9), oid = old ? r[q + 12] : r[q + 10];
+      const ex = r.slice(I + 1, q).map(String);
       const rec = {
-        src: 'degiro', date: iso(r[0], '-'), time: r[1], product: r[2].trim(), isin: r[3], refEx: r[4] || '', exchange: r[5],
-        qty, price: num(r[7]), priceCcy: r[8], localValue: num(r[9]), valueEur: num(r[11]),
-        fx: num(r[12]), autofx: num(r[13]) || 0, fee: num(r[14]) || 0, totalEur: num(r[15]), orderId: r[16] || ''
+        src: 'degiro', date: iso(r[0], '-'), time: String(r[1] || ''), product: String(r[I - 1] || '').trim(), isin: String(r[I] || '').trim(),
+        refEx: ex.length > 1 ? ex[0] : '', exchange: ex.length > 1 ? ex[1] : (ex[0] || ''),
+        qty: n(q), price: n(q + 1), priceCcy: String(r[q + 2] || ''), localValue: m(q + 3), valueEur: m(q + 5),
+        fx: fx || null, autofx, fee: fee || 0, totalEur: total, orderId: String(oid || '').trim()
       };
-      rec.id = 'dg-' + hash([r[0], r[1], r[3], r[6], r[7], r[15], r[16]].join('|'));
+      if (rec.totalEur == null || rec.qty == null) continue;
+      rec.id = legacy ? 'dg-' + hash([raw[0], raw[1], raw[3], raw[6], raw[7], raw[15], raw[16]].join('|')) : 'dg-' + hash(P.degiroKey(rec));
       out.push(rec);
     }
-    // ids repetidos (mesma ordem, mesmos valores) -> sufixo
-    const seen = {};
-    for (const t of out) { seen[t.id] = (seen[t.id] || 0) + 1; if (seen[t.id] > 1) t.id += '-' + seen[t.id]; }
-    return out;
+    return ids(out);
+  };
+  // CSV de transações (o identificador de cada linha continua a ser o das versões anteriores, para não duplicar)
+  P.parseDegiro = function (text) { return P.parseDegiroTable(splitCSV(text.replace(/^\uFEFF/, '')), { legacyIds: true }); };
+
+  // Extrato de conta: categoria sugerida pela descrição (várias línguas). internal = movimento da própria corretora
+  // (compras, vendas, câmbios, reservas), que não é rendimento nem despesa nem transferência entre contas.
+  const DG_TAX = /imposto|reten[cç]|ritenuta|dividend ?tax|withholding|dividendbelasting|bronbelasting|dividendensteuer|kapitalertrag|quellensteuer|pr[eé]l[eè]vement|retenue|da[nň] z/i;
+  const DG_DIV = /dividend|dividendo|capital return|kapitalr[uü]ckzahlung|rendimento de capital|distribui/i;
+  const DG_INT = /\bjuros?\b|interest|zinsen|\brente\b|interesse|inter[eé]s|int[eé]r[eê]t|[uú]rok/i;
+  const DG_RES = /reserva|reservation|reservering|reservierung|prenotazione|r[eé]servation/i;
+  const DG_FEE = /comiss|custo|\bcost|\bfee\b|fees|geb[uü]hr|kosten|commission|comisi|spese|frais|taxa de|\btasa\b|poplat|op[lł]at/i;
+  const DG_FX = /divisa|valuta|\bfx\b|currency|c[aâ]mbio|wechsel|devise|autofx|conversion|convers[aã]o|m[eě]n/i;
+  const DG_DEP = /dep[oó]sito|deposit|einzahlung|storting|ingreso|versamento|versement|vklad|wp[lł]ata/i;
+  const DG_WD = /levantamento|withdrawal|auszahlung|terugstorting|retirada|prelievo|retrait|v[yý]b[eě]r|wyp[lł]ata/i;
+  const DG_TRADE = /^(compra|venda|buy|sell|kauf|verkauf|koop|verkoop|venta|acquisto|vendita|achat|vente|n[aá]kup|prodej|kupno|sprzeda)\b|@/i;
+  const DG_MOVE = /sweep|flatex|fundo monet|money ?market|geldmarkt|geldmarktfonds|overboeking|[uü]berweisung|transfer|transfer[eê]ncia|trasferimento|transferencia|virement|cash|caixa|split|fus[aã]o|merger|spin|isin change|mudan[cç]a de isin/i;
+  P.degiroAccHint = function (desc, amount, oid) {
+    const d = String(desc || '');
+    const H = (c, s, k, internal) => ({ category: c, sub: s, kind: k, ...(internal ? { internal: true } : {}) });
+    if (DG_TAX.test(d)) return H('Finanças e Estado', 'Impostos e taxas', 'expense');
+    if (DG_DIV.test(d)) return H('Investimentos', 'Dividendos', 'income');
+    if (DG_INT.test(d)) return amount >= 0 ? H('Investimentos', 'Juros', 'income') : H('Finanças e Estado', 'Comissões bancárias', 'expense');
+    if (DG_RES.test(d)) return H('Transferências', 'Internas', 'transfer', true);
+    if (DG_TRADE.test(d)) return H('Transferências', 'Internas', 'transfer', true);
+    if (DG_FEE.test(d)) return H('Finanças e Estado', 'Comissões bancárias', 'expense');
+    if (DG_FX.test(d)) return H('Transferências', 'Internas', 'transfer', true);
+    if (DG_DEP.test(d) || DG_WD.test(d)) return H('Transferências', 'Internas', 'transfer');
+    if (DG_MOVE.test(d) || oid) return H('Transferências', 'Internas', 'transfer', true);
+    return null;
+  };
+  // linhas já separadas -> movimentos. Valores noutra moeda passam para a moeda principal da conta com o câmbio
+  // da DEGIRO mais próximo (do mesmo ficheiro); o saldo só conta nas linhas na moeda principal.
+  function dgAccRows(list, account) {
+    const cnt = {}; for (const x of list) if (x.balCcy) cnt[x.balCcy] = (cnt[x.balCcy] || 0) + 1;
+    const home = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || (b === 'EUR') - (a === 'EUR'))[0] || 'EUR';
+    // câmbios do ficheiro: na linha da moeda estrangeira ou (extratos antigos) na linha em moeda principal à mesma hora
+    const rates = list.filter(x => x.fx > 0 && x.ccy !== home).map(x => ({ ccy: x.ccy, date: x.date, fx: x.fx }));
+    for (const x of list) if (x.fx > 0 && x.ccy === home) { const o = list.find(y => y.ccy && y.ccy !== home && y.date === x.date && y.time === x.time); if (o) rates.push({ ccy: o.ccy, date: x.date, fx: x.fx }); }
+    const out = [], n = list.length;
+    list.forEach((x, i) => {
+      if (!x.amount || !x.ccy) return; // linhas só com saldo, ou de 0,00 (juros a zero)
+      const desc = [x.desc, x.product].filter(Boolean).join(' · ').replace(/\s+/g, ' ').trim();
+      const rec = { src: 'dgacc', account: account || 'DEGIRO', date: x.date, time: x.time || '', desc, product: x.product || '', isin: x.isin || '', order: n - i };
+      if (x.valueDate) rec.valueDate = x.valueDate;
+      if (x.oid) rec.orderId = x.oid;
+      if (x.ccy === home) { rec.amount = x.amount; if (x.balCcy === home && x.balance != null) rec.balance = x.balance; }
+      else {
+        rec.ccyOrig = x.ccy; rec.amountCcy = x.amount; rec.noBal = true;
+        let best = null; for (const r of rates) if (r.ccy === x.ccy && (!best || Math.abs(Date.parse(r.date) - Date.parse(x.date)) < Math.abs(Date.parse(best.date) - Date.parse(x.date)))) best = r;
+        if (x.fx > 0) best = { fx: x.fx };
+        if (best) rec.amount = Math.round(x.amount / best.fx * 100) / 100; else { rec.amount = x.amount; rec.needFx = true; }
+      }
+      const h = P.degiroAccHint(x.desc, x.amount, x.oid); if (h) rec.hint = h;
+      rec.id = 'da-' + hash([x.date, x.time, x.ccy, x.amount, x.balance == null ? '' : x.balance].join('|'));
+      out.push(rec);
+    });
+    return { rows: ids(out), home };
+  }
+  // Extrato de conta em CSV ou Excel: Data, Hora, [Data valor], Produto, ISIN, Descrição, Câmbio, (moeda), Variação, (moeda), Saldo, ID da ordem
+  P.parseDegiroAccount = function (aoa, account) {
+    const T = P.degiroTable(aoa); if (!T || T.kind !== 'acc') throw new Error('não é o Extrato de conta da DEGIRO');
+    const I = T.isin, rows = [];
+    for (let i = T.header + 1; i < aoa.length; i++) {
+      const r = (aoa[i] || []).map((c, j) => dgCell(c, j === 1));
+      if (!DMY_RE.test(r[0])) {
+        const p = rows[rows.length - 1]; if (!p) continue;
+        if (r[I + 1]) p[I + 1] += ' ' + r[I + 1]; // descrição em 2 linhas
+        if (r[I + 7]) p[I + 7] = String(p[I + 7] || '') + r[I + 7]; // ID da ordem partido
+        continue;
+      }
+      rows.push(r);
+    }
+    const dec = P.dgDecimal(rows.flatMap(r => [r[I + 4], r[I + 6]]));
+    const list = rows.map(r => ({
+      date: iso(r[0], '-'), time: String(r[1] || ''), valueDate: I >= 4 && DMY_RE.test(r[2]) ? iso(r[2], '-') : '',
+      product: String(r[I - 1] || '').trim(), isin: String(r[I] || '').trim(), desc: String(r[I + 1] || '').trim(),
+      fx: dgNum(r[I + 2], dec), ccy: String(r[I + 3] || '').trim(), amount: r2(dgNum(r[I + 4], dec)), balCcy: String(r[I + 5] || '').trim(), balance: r2(dgNum(r[I + 6], dec)),
+      oid: String(r[I + 7] || '').trim()
+    }));
+    return dgAccRows(list, account);
+  };
+
+  // PDF (linhas de texto já agrupadas): Transações ou Extrato de conta, reconhecidos pela forma de cada linha
+  const PDF_FOOT = /degiro|www\.|@|p[aá]gina|\bpage\b|seite|pagina|strana|strona|flatex|amstelplein|bafin|\bafm\b|\bdnb\b/i;
+  const PDF_ROW = /^(\d{2}-\d{2}-\d{4}) (\d{2}:\d{2})(?: (\d{2}-\d{2}-\d{4}))? (.+)$/;
+  const AMT = "-?\\d[\\d.,'\u2019]*";
+  const PDF_ACC = new RegExp(`^(.*?)(?: (${AMT}))? ([A-Z]{3}) (${AMT}) ([A-Z]{3}) (${AMT})$`);
+  function pdfTx(m) {
+    const toks = m[4].split(' '), I = toks.findIndex(t => ISIN_RE.test(t)); if (I < 0) return null;
+    const rest = toks.slice(I + 1); let q = rest.findIndex(isNumS); if (q < 0) return null;
+    const ex = rest.slice(0, q); if (ex.length > 3 || ex.some(t => !/^[A-Z]{2,5}$/.test(t))) return null;
+    const after = rest.slice(q + 1); if (after.some(t => !isNumS(t) && !CCY_RE.test(t))) return null;
+    const nums = after.filter(isNumS); if (nums.length < 4) return null;
+    return { date: m[1], time: m[2], product: toks.slice(0, I).join(' '), isin: toks[I], ex, qty: rest[q], nums, priceCcy: after.find(t => CCY_RE.test(t)) || '' };
+  }
+  P.parseDegiroPdf = function (lines, account) {
+    // com o pdf.js os pedaços de texto vêm separados por 2 espaços; dentro de um pedaço, «2 684,54» é um só número
+    // (milhares separados por espaço, como nos PDFs em português)
+    const item = (x) => /^-?\d{1,3}( \d{3})+([.,]\d+)?$/.test(x.trim()) ? x.replace(/\s/g, '') : x;
+    const L = lines.map(l => { l = String(l).replace(/[\u00a0\u202f]/g, ' '); return (/\S\s{2,}\S/.test(l) ? l.split(/\s{2,}/).map(item).join(' ') : l).replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+    const tx = [], acc = []; let cur = null;
+    for (const ln of L) {
+      const m = ln.match(PDF_ROW);
+      if (!m) { if (cur && ln.length < 70 && !PDF_FOOT.test(ln) && !/^\d/.test(ln)) { cur.more.push(ln); } else cur = null; continue; }
+      cur = null;
+      const t = !m[3] && pdfTx(m);
+      if (t) { cur = { ...t, more: [], kind: 'tx' }; tx.push(cur); continue; }
+      const a = m[4].match(PDF_ACC);
+      if (a) {
+        // o número antes da moeda só é câmbio com 3 ou mais casas decimais («Kauf 1 zu je 177,5 USD» não é)
+        if (a[2] && decs(a[2]) < 3) { a[1] += ' ' + a[2]; a[2] = ''; }
+        const toks = a[1].split(' '), I = toks.findIndex(x => ISIN_RE.test(x));
+        cur = { kind: 'acc', date: m[1], time: m[2], valueDate: m[3] || '', product: I >= 0 ? toks.slice(0, I).join(' ') : '', isin: I >= 0 ? toks[I] : '', desc: I >= 0 ? toks.slice(I + 1).join(' ') : a[1], fxS: a[2] || '', ccy: a[3], amtS: a[4], balCcy: a[5], balS: a[6], more: [] };
+        acc.push(cur);
+      }
+    }
+    if (tx.length >= acc.length && tx.length) {
+      const dec = P.dgDecimal(tx.flatMap(t => t.nums)), out = [];
+      for (const t of tx) {
+        const v = t.nums.map(s => dgNum(s, dec)), mid = t.nums.slice(3, -1);
+        const fees = mid.filter(s => /^-/.test(s) || (dgNum(s, dec) === 0 && decs(s) === 2)).map(s => dgNum(s, dec));
+        const fxS = mid.find(s => !/^-/.test(s) && !(dgNum(s, dec) === 0 && decs(s) === 2));
+        const rec = {
+          src: 'degiro', date: iso(t.date, '-'), time: t.time, product: [t.product, ...t.more].join(' ').trim(), isin: t.isin,
+          refEx: t.ex.length > 1 ? t.ex[0] : '', exchange: t.ex.length > 1 ? t.ex[1] : (t.ex[0] || ''),
+          qty: dgNum(t.qty, dec), price: v[0], priceCcy: t.priceCcy, localValue: v[1], valueEur: v[2],
+          fx: fxS ? (dgNum(fxS, dec) || null) : null, autofx: fees.length > 1 ? fees[0] : 0, fee: fees.length ? fees[fees.length - 1] : 0, totalEur: v[v.length - 1], orderId: ''
+        };
+        rec.id = 'dg-' + hash(P.degiroKey(rec));
+        out.push(rec);
+      }
+      return { kind: 'tx', rows: ids(out) };
+    }
+    if (!acc.length) return { kind: null, rows: [] };
+    const dec = P.dgDecimal(acc.flatMap(a => [a.amtS, a.balS]));
+    const list = acc.map(a => ({
+      date: iso(a.date, '-'), time: a.time, valueDate: a.valueDate ? iso(a.valueDate, '-') : '', product: a.product, isin: a.isin,
+      desc: [a.desc, ...a.more].join(' ').trim(), fx: a.fxS ? dgNum(a.fxS, dec) : null, ccy: a.ccy, amount: dgNum(a.amtS, dec), balCcy: a.balCcy, balance: dgNum(a.balS, dec), oid: ''
+    }));
+    return { kind: 'acc', ...dgAccRows(list, account) };
   };
 
   // ---------- Crédito Agrícola (linhas já lidas do Excel: array de arrays) ----------

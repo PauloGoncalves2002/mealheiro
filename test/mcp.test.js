@@ -101,6 +101,13 @@ test('servidor MCP: chaves, protocolo e ferramentas', async () => {
   assert.strictEqual(res.novos, 3); assert.strictEqual(res.classificados['Alimentação › Supermercado'], 1);
   assert.strictEqual((await T('importar_extrato', { nome_ficheiro: 'extrato.csv', base64: Buffer.from(csv).toString('base64') })).novos, 0);
   assert.match((await T('importar_extrato', { nome_ficheiro: 'x.pdf', base64: 'AAAA' })).error, /PDF/);
+  // Extrato de conta da DEGIRO (CSV): movimentos da conta da DEGIRO, já com categoria
+  const dgAcc = 'Data,Hora,Data Valor,Produto,ISIN,Descrição,T.,Mudança,,Saldo,,ID da Ordem\n' +
+    '16-01-2026,07:44,15-01-2026,EXAMPLE CORP,US0000000001,Dividendo,,EUR,"9,65",EUR,"19,65",\n' +
+    '02-01-2026,09:00,02-01-2026,,,flatex Deposit,,EUR,"10,00",EUR,"10,00",\n';
+  res = await T('importar_extrato', { nome_ficheiro: 'Account.csv', texto: dgAcc, simular: true });
+  assert.strictEqual(res.origem, 'dgacc'); assert.strictEqual(res.novos, 2);
+  assert.deepStrictEqual(res.exemplos.map(r => [r.amount, r.hint.sub]), [[9.65, 'Dividendos'], [10, 'Internas']]);
 
   // a página tinha dados antigos: ao guardar recebe 409 e recarrega
   assert.strictEqual((await a('PUT', 'api/settings', settings, { 'x-mealheiro-rev': String(rev0) })).status, 409);

@@ -18,7 +18,7 @@ const S = { qmsg:"", sel:new Set(), batches:{}, settings:{rules:[],overrides:{},
 // ---------- categorias ----------
 const SEP='\t', OUT='Outros', NOCAT='Sem categoria';
 // formatos de importação incluídos (podem ser desligados em Importar › Formatos de importação) e nome por defeito da conta
-const BUILTIN={degiro:['DEGIRO (corretora) · CSV de transações','.csv'],ca:['Crédito Agrícola · Excel de movimentos','.xlsx'],moey:['Moey · extrato mensal em PDF','.pdf'],cgd:['Caixa Geral de Depósitos · PDF «Consulta de movimentos»','.pdf']};
+const BUILTIN={degiro:['DEGIRO (corretora) · Transações e Extrato de conta (CSV, Excel ou PDF)','.csv'],ca:['Crédito Agrícola · Excel de movimentos','.xlsx'],moey:['Moey · extrato mensal em PDF','.pdf'],cgd:['Caixa Geral de Depósitos · PDF «Consulta de movimentos»','.pdf']};
 const DEF_ACC={degiro:'DEGIRO',ca:'Crédito Agrícola',moey:'Moey',cgd:'Caixa Geral de Depósitos'};
 const DEFAULT_CATS=[
  {name:'Casa',kind:'expense',subs:['Renda ou prestação','Água, luz e gás','Internet e telemóvel','Manutenção']},
@@ -233,10 +233,13 @@ function rebuildRules(){ migrate(); RULES = S.settings.rules.map((r,i)=>{ const 
 function classify(t){
   const ov = S.settings.overrides[t.id]; if(ov) return {category:ov.category, sub:ov.sub||'', kind:ov.kind, manual:!ov.auto};
   // movimento ainda sem classificação guardada (novo, acabado de importar): aplica as regras uma vez e guarda
-  const r=RULES.find(x=>x.test(t)), res=r?ruleRes(r,t):{category:OUT, sub:NOCAT, kind: t.amount>0?'income':'expense'};
+  const r=t.hint?null:RULES.find(x=>x.test(t)), res=t.hint?hintRes(t):r?ruleRes(r,t):{category:OUT, sub:NOCAT, kind: t.amount>0?'income':'expense'};
   S.settings.overrides[t.id]={...res,auto:true}; S.pendingCls=(S.pendingCls||0)+1;
   return {...res, manual:false};
 }
+// categoria sugerida pelo leitor (Extrato de conta da DEGIRO: dividendos, impostos, comissões, depósitos…). Ganha às
+// regras, que se enganariam com os nomes dos títulos (uma compra de ações da Amazon não é uma compra online).
+function hintRes(t){ const h=t.hint; ensureCat(h.category,h.sub); return {category:h.category,sub:h.sub||'',kind:h.kind}; }
 function partsOf(t){
   if(t.fparts) return t.fparts;
   const sp=S.settings.splits[t.id];
@@ -357,7 +360,7 @@ const isDegiroAcc=a=>(a.aliases||[]).includes(accName('degiro'));
 function ensureAccounts(rows){
   const st=S.settings; st.accounts=st.accounts||[]; let n=0;
   for(const r of rows){ if(r.accId&&accById(r.accId)) continue; const raw=r.src==='degiro'?accName('degiro'):r.account; if(!raw||accFind(raw)) continue;
-    const a=r.src==='degiro'?newAcc(raw,'grafico','roxo','invest'):newAcc(raw,'banco','azul','cash'); a.aliases=[raw]; st.accounts.push(a); n++; }
+    const a=r.src==='degiro'||r.src==='dgacc'?newAcc(raw,'grafico','roxo','invest'):newAcc(raw,'banco','azul','cash'); a.aliases=[raw]; st.accounts.push(a); n++; }
   if(n) S.pendingAcc=(S.pendingAcc||0)+n;
   return n;
 }
@@ -425,7 +428,7 @@ function buildWallet(D){
     if(movBased(a)){
       // dinheiro: saldo do extrato ou saldo inicial + movimentos (na moeda da conta)
       const cpts=[]; let cur=null;
-      for(const t of rows){ const amt=t.amountOrig??t.amount, bal=t.ccy?t.balanceOrig:t.balance; cur=bal!=null?bal:(cur==null?(+a.open||0):cur)+amt; cur=Math.round(cur*100)/100; if(cpts.length&&cpts.at(-1).d===t.date) cpts.at(-1).v=cur; else cpts.push({d:t.date,v:cur}); }
+      for(const t of rows){ if(t.noBal) continue; const amt=t.amountOrig??t.amount, bal=t.ccy?t.balanceOrig:t.balance; cur=bal!=null?bal:(cur==null?(+a.open||0):cur)+amt; cur=Math.round(cur*100)/100; if(cpts.length&&cpts.at(-1).d===t.date) cpts.at(-1).v=cur; else cpts.push({d:t.date,v:cur}); }
       if(!cpts.length&&+a.open) cpts.push({d:'0000-01-01',v:+a.open});
       if(cpts.length||kind!=='invest'){ const ccy=a.ccy||BASE(), at=d=>{ let v=null; for(const p of cpts){ if(p.d<=d) v=p.v; else break; } return v; };
         const lv=cpts.length?cpts.at(-1).v:0; H.push({k:'cash',cls:'cash',g,name:isCard(a)?'Saldo do cartão':'Dinheiro',ccy,qty:null,valCcy:lv,val:toBase(lv,ccy),at:d=>toBase(at(d),ccy),upd:cpts.length?cpts.at(-1).d:null,n:rows.length}); }
@@ -472,7 +475,8 @@ function derive(){
   if(CACHE) return CACHE;
   const all = mergedRows();
   ensureAccounts(all);
-  const bank = all.filter(r=>r.src!=='degiro').map(r0=>{ const a=accOfRow(r0), r=a?{...r0,rawAccount:r0.account,account:a.name,acc:a.id}:r0;
+  const bank = all.filter(r=>r.src!=='degiro').map(r0=>{ const a=accOfRow(r0), r=a?{...r0,rawAccount:r0.account,account:a.name,acc:a.id}:{...r0};
+    if(r.needFx){ const v=toBase(r.amountCcy,r.ccyOrig); if(v!=null) r.amount=Math.round(v*100)/100; }
     if(a&&a.ccy&&a.ccy!==BASE()){ const k=toBase(1,a.ccy)??1; r.ccy=a.ccy; r.amountOrig=r.amount; r.balanceOrig=r.balance; r.amount=Math.round(r.amount*k*100)/100; if(r.balance!=null) r.balance=Math.round(r.balance*k*100)/100; } const c={...r,...classify(r)}; c.nparts=(S.settings.splits[r.id]&&(c.kind==='expense'||c.kind==='income'))?S.settings.splits[r.id].length:0; return c; });
   bank.sort((a,b)=> b.date.localeCompare(a.date) || (b.order||0)-(a.order||0));
   if(migrateOffsets(bank)) return derive();
@@ -480,22 +484,26 @@ function derive(){
   const flow=splitFlow(bank);
   const dg = all.filter(r=>r.src==='degiro');
   // pares de transferências próprias
-  const tr = bank.filter(t=>t.kind==='transfer'), used=new Set(), paired=new Set();
+  const tr = bank.filter(t=>t.kind==='transfer'&&!(t.hint&&t.hint.internal)), used=new Set(), paired=new Set(), partner={};
   const dd = (a,b)=>Math.abs((Date.parse(a)-Date.parse(b))/864e5);
   for(const o of tr.filter(t=>t.amount<0)){
     const m = tr.find(i=>i.amount>0 && !used.has(i.id) && i.account!==o.account && Math.abs(i.amount+o.amount)<0.005 && dd(i.date,o.date)<=4);
-    if(m){ used.add(m.id); paired.add(m.id); paired.add(o.id); }
+    if(m){ used.add(m.id); paired.add(m.id); paired.add(o.id); partner[m.id]=o; partner[o.id]=m; }
   }
   // transferências próprias sem par nos extratos: dinheiro que foi para (ou veio de) uma corretora sem extrato aqui.
   // As escritas à mão (carteira física, por exemplo) não contam como investimento.
-  const invIds=new Set(tr.filter(t=>!paired.has(t.id)&&t.src!=='manual').map(t=>t.id));
+  // Com o Extrato de conta da DEGIRO importado, a transferência do banco tem par na corretora: continua a ser
+  // dinheiro investido. Um depósito na corretora sem par no banco também conta (com o sinal trocado, em invAmt).
+  const invAcc=t=>{ const a=t.acc&&accById(t.acc); return !!a&&accKind(a)==='invest'; };
+  const invIds=new Set(tr.filter(t=>t.src!=='manual'&&(invAcc(t)?!paired.has(t.id):!paired.has(t.id)||invAcc(partner[t.id]))).map(t=>t.id));
+  const invAmt=t=>invAcc(t)?t.amount:-t.amount;
   // contas
   const accs={};
   for(const t of bank){ const a=accs[t.account]||(accs[t.account]={name:t.account,src:t.src,first:t.date,last:t.date,n:0,bal:null,balKey:'',months:new Set()}); a.n++; if(t.date<a.first)a.first=t.date; if(t.date>a.last)a.last=t.date;
     const k=t.date+String(1e6+(t.order||0)); if(t.balance!=null && k>a.balKey){a.balKey=k;a.bal=t.balance;} }
   for(const b of batchList()){ if(!b.month||!b.account) continue; const ac=accFind(b.account), k=ac?ac.name:b.account; if(accs[k]) accs[k].months.add(b.month); }
   for(const a of Object.values(accs)){ if(a.src==='moey'&&a.months.size){ const ms=[...a.months].sort(); a.first=ms[0]+'-01'; a.last=ms.at(-1)+'-28'; } }
-  CACHE={bank,flow,dg,paired,invIds,accs,inv:investments(dg)};
+  CACHE={bank,flow,dg,paired,invIds,invAmt,accs,inv:investments(dg)};
   // lucro realizado e não realizado dia a dia, com as cotações do Yahoo (quando já chegaram)
   CACHE.tl=S.mkt&&dg.length?Invest.timeline(dg,S.mkt,today(),{by:true}):null;
   CACHE.wallet=buildWallet(CACHE);
@@ -659,8 +667,12 @@ const logAdd=(ok,msg)=>{ S.log.unshift({ok,msg,at:new Date().toLocaleTimeString(
 async function pdfLines(buf){
   const lib=await import(PDF_URL); lib.GlobalWorkerOptions.workerSrc=PDFW_URL;
   const pdf=await lib.getDocument({data:new Uint8Array(buf),useWorkerFetch:false,isEvalSupported:false}).promise, lines=[];
-  for(let p=1;p<=pdf.numPages;p++){ const tc=await (await pdf.getPage(p)).getTextContent(); const rows={};
-    for(const it of tc.items){ if(!it.str.trim()) continue; const y=Math.round(it.transform[5]/2); (rows[y]||(rows[y]=[])).push({x:it.transform[4],s:it.str}); }
+  for(let p=1;p<=pdf.numPages;p++){ const pg=await pdf.getPage(p), tc=await pg.getTextContent(), rows={};
+    // páginas rodadas (a DEGIRO exporta em paisagem com /Rotate 90): coordenadas como aparecem no ecrã
+    const vp=pg.rotate%360?pg.getViewport({scale:1}):null;
+    for(const it of tc.items){ if(!it.str.trim()) continue; let x=it.transform[4], yy=it.transform[5];
+      if(vp){ const t=lib.Util.transform(vp.transform,it.transform); x=t[4]; yy=-t[5]; }
+      const y=Math.round(yy/2); (rows[y]||(rows[y]=[])).push({x,s:it.str}); }
     Object.keys(rows).map(Number).sort((a,b)=>b-a).forEach(y=>lines.push(rows[y].sort((a,b)=>a.x-b.x).map(i=>i.s).join('  '))); }
   return lines;
 }
@@ -673,9 +685,12 @@ async function readTable(f,delim){
   throw new Error('tipo de ficheiro não suportado neste formato (usa .csv ou .xlsx)');
 }
 const accName=k=>(S.settings.accNames&&S.settings.accNames[k])||DEF_ACC[k];
+// Excel (.xls ou .xlsx) exportado pela DEGIRO: Transações ou Extrato de conta, ou null se não for da DEGIRO
+async function degiroXls(f){ await loadXlsx(); const wb=XLSX.read(await readBuf(f),{type:'array',cellDates:true});
+  const aoa=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:null}), T=P.degiroTable(aoa); return T?{...T,aoa}:null; }
 // escolhe o formato: o forçado no ecrã de importação, ou o primeiro que reconhece o ficheiro
 async function importFile(f){
-  const n=f.name.toLowerCase(), ext=extOf(n), pz=S.settings.parsers, forced=S.impFmt||'auto'; let rows, src, account, month=null, extra={}, step='a ler';
+  const n=f.name.toLowerCase(), ext=extOf(n), pz=S.settings.parsers, forced=S.impFmt||'auto'; let rows, src, account, month=null, extra={}, step='a ler', T0=null;
   try{
   const fmts=S.settings.formats||[];
   const custom=forced.startsWith('f:')?fmts.find(x=>x.id===forced.slice(2)):null;
@@ -697,13 +712,22 @@ async function importFile(f){
       src='gen'; account=pick.account||pick.name; }
   }
   if(!rows){ try{
-  if(ext==='csv'&&(forced==='degiro'||forced==='auto')){ step='a ler CSV'; const text=await readText(f); if(!/Produto,ISIN|Product,ISIN/.test(text.slice(0,300))||(!pz.degiro&&forced==='auto')) throw unrec('CSV não reconhecido. Cria um formato para este banco em Importar › Formatos de importação'+(aiOn()?'':' ou liga a IA para o criar sozinho')+'.'); step='a processar CSV'; rows=P.parseDegiro(text); src='degiro'; account=accName('degiro'); }
+  const dgOk=forced==='degiro'||(forced==='auto'&&pz.degiro);
+  if(ext==='csv'&&(forced==='degiro'||forced==='auto')){ step='a ler CSV'; const text=(await readText(f)).replace(/^\uFEFF/,''), aoa=P.splitCSV(text,P.guessDelimiter(text)), T=dgOk&&P.degiroTable(aoa);
+    if(!T) throw unrec('CSV não reconhecido. Cria um formato para este banco em Importar › Formatos de importação'+(aiOn()?'':' ou liga a IA para o criar sozinho')+'.');
+    step='a processar CSV da DEGIRO'; account=accName('degiro');
+    if(T.kind==='tx'){ rows=P.parseDegiro(text); src='degiro'; } else { rows=P.parseDegiroAccount(aoa,account).rows; src='dgacc'; } }
+  else if(ext==='xlsx'&&dgOk&&(step='a ler Excel',T0=await degiroXls(f))){ step='a processar Excel da DEGIRO'; account=accName('degiro');
+    if(T0.kind==='tx'){ rows=P.parseDegiroTable(T0.aoa); src='degiro'; } else { rows=P.parseDegiroAccount(T0.aoa,account).rows; src='dgacc'; } }
   else if(ext==='xlsx'&&(forced==='ca'||forced==='auto')){ step='a carregar biblioteca Excel'; const t=await readTable(f); const aoa=t.aoa;
     if(!aoa.some(r=>r&&r[0]==='Data Movimento')||(!pz.ca&&forced==='auto')) throw unrec('Excel não reconhecido. Cria um formato para este banco em Importar › Formatos de importação'+(aiOn()?'':' ou liga a IA para o criar sozinho')+'.');
     step='a processar Excel'; const acc=(aoa.find(r=>r&&/Número de Conta/.test(r[0]||''))||[])[1]||''; account=accName('ca')+(acc?' ·'+String(acc).slice(-4):''); rows=P.parseCA(aoa,account); src='ca'; }
   else if(ext==='pdf'){ step='a carregar biblioteca PDF'; const buf=await readBuf(f); step='a ler PDF'; const lines=await pdfLines(buf); const isCgd=lines.some(l=>/Consultar saldos e movimentos|Caixa Geral de Dep/i.test(l));
-    if(isCgd&&(pz.cgd||forced==='cgd')&&forced!=='moey'){ step='a processar PDF da CGD'; account=accName('cgd'); const r=P.parseCGDLines(lines,account); rows=r.rows; src='cgd'; extra={chainOk:r.chainOk,final:r.finalBalance}; if(!r.chainOk) logAdd(false,f.name+': a cadeia de saldos não bate — confirma o parsing'); }
-    else{ if(!lines.some(l=>/MOEY/i.test(l))||(!pz.moey&&forced!=='moey')) throw new Error('PDF não reconhecido (formatos PDF suportados: Moey e CGD); linhas lidas: '+lines.length);
+    const isDg=(forced==='degiro'||(forced==='auto'&&pz.degiro))&&lines.some(l=>/DEGIRO/i.test(l)), dg=isDg?P.parseDegiroPdf(lines,accName('degiro')):null;
+    if(dg&&dg.rows.length){ step='a processar PDF da DEGIRO'; account=accName('degiro'); rows=dg.rows; src=dg.kind==='tx'?'degiro':'dgacc'; }
+    else if(forced==='degiro') throw new Error('PDF da DEGIRO sem linhas reconhecidas (Transações ou Extrato de conta); linhas lidas: '+lines.length);
+    else if(isCgd&&(pz.cgd||forced==='cgd')&&forced!=='moey'){ step='a processar PDF da CGD'; account=accName('cgd'); const r=P.parseCGDLines(lines,account); rows=r.rows; src='cgd'; extra={chainOk:r.chainOk,final:r.finalBalance}; if(!r.chainOk) logAdd(false,f.name+': a cadeia de saldos não bate — confirma o parsing'); }
+    else{ if(!lines.some(l=>/MOEY/i.test(l))||(!pz.moey&&forced!=='moey')) throw new Error('PDF não reconhecido (formatos PDF suportados: DEGIRO, Moey e CGD); linhas lidas: '+lines.length);
     step='a processar PDF'; account=accName('moey'); const r=P.parseMoeyLines(lines,account); rows=r.rows; src='moey'; if(r.period){ const m=r.period.match(/de (\S+) de (\d{4})/); if(m&&PTM[m[1].toLowerCase()]) month=m[2]+'-'+String(PTM[m[1].toLowerCase()]).padStart(2,'0'); }
     extra={chainOk:r.chainOk,opening:r.openingBalance,final:r.finalBalance}; if(!r.chainOk) logAdd(false,f.name+': a cadeia de saldos não bate — confirma o parsing'); } }
   else if(!ext) throw new Error('tipo de ficheiro não suportado (usa .csv, .xlsx ou .pdf)');
@@ -715,7 +739,9 @@ async function importFile(f){
     logAdd(true,`Novo formato «${nf.name}» criado pela IA${nf.match?'':' (sem texto de deteção: escolhe-o à mão da próxima vez)'}. Confirma-o em Importar › Formatos de importação.`); } }
   if(!rows||!rows.length) throw new Error('nenhum movimento encontrado no ficheiro');
   step='a guardar';
-  const have=new Set(mergedRows().map(r=>r.id)), fresh=rows.filter(r=>!have.has(r.id));
+  // a mesma ordem da DEGIRO pode chegar por CSV, Excel ou PDF (identificadores diferentes): compara pela chave
+  const all=mergedRows(), have=new Set(all.map(r=>r.id)), dgKeys=src==='degiro'?new Set(all.filter(r=>r.src==='degiro').map(P.degiroKey)):null;
+  const fresh=rows.filter(r=>!have.has(r.id)&&!(dgKeys&&dgKeys.has(P.degiroKey(r))));
   if(!fresh.length) return {name:f.name,added:0,total:rows.length};
   const dates=fresh.map(r=>r.date).sort();
   const bt={id:'b_'+src+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),source:src,account,filename:f.name,month,importedAt:new Date().toISOString(),from:dates[0],to:dates.at(-1),count:fresh.length,rows:fresh,...extra};
@@ -1094,9 +1120,9 @@ function vResumo(D){
   for(const k of keys){ const m=M[k]; for(const [kind,q] of [['income','inc'],['expense','exp']]) m[q]=Object.entries(m.seg[kind]).reduce((x,[sk,v])=>x+(segHidden(kind,sk)?0:v),0); }
   const patVis=D.wallet.filter(w=>!w.a.hidden), patTot=sum(patVis,w=>w.val||0);
   const inv=D.inv, months=monthsBetween(S.from,S.to).length||1;
-  for(const t of D.bank) if(D.invIds.has(t.id)){ const m=M[bucketOf(t.date,g)]; if(m) m.inv+=-t.amount; }
+  for(const t of D.bank) if(D.invIds.has(t.id)){ const m=M[bucketOf(t.date,g)]; if(m) m.inv+=D.invAmt(t); }
   const be=bucketEndBalances(D,keys,ends); for(const k of keys) M[k].bal=be[k];
-  const saved=sum(D.bank.filter(t=>D.invIds.has(t.id)),t=>-t.amount), ps=posSummary(D), netFlow=inv.series.length?inv.series.at(-1).v:0, profit=ps.val-netFlow, totInv=saved+profit;
+  const saved=sum(D.bank.filter(t=>D.invIds.has(t.id)),D.invAmt), ps=posSummary(D), netFlow=inv.series.length?inv.series.at(-1).v:0, profit=ps.val-netFlow, totInv=saved+profit;
   const alerts=[]; const unp=D.bank.filter(t=>t.kind==='transfer'&&!D.paired.has(t.id));
   const unc=D.bank.filter(t=>t.category===OUT&&t.sub===NOCAT&&!t.manual).length;
   if(unc) alerts.push(`${unc} movimentos em "Outros / sem categoria" — revê no separador Movimentos.`);
@@ -1928,7 +1954,7 @@ async function aiOrgAccept(){
   const rules=p.rules.filter((r,i)=>o.selR.has(i)&&r.ok).map(r=>({name:r.name,on:true,match:r.match,conds:r.conds,category:r.category,sub:r.sub,kind:r.kind,ai:true}));
   if(o.place==='replace') st.rules=rules; else if(o.place==='top') st.rules=[...rules,...st.rules]; else st.rules.push(...rules);
   rebuildRules(); let n=0;
-  if(o.apply!=='none') for(const t of mergedRows()){ if(t.src==='degiro') continue;
+  if(o.apply!=='none') for(const t of mergedRows()){ if(t.src==='degiro'||t.hint) continue;
     const cur=st.overrides[t.id], un=!cur||(cur.category===OUT&&cur.sub===NOCAT);
     if(o.apply==='uncat'&&!un) continue; if(o.apply==='auto'&&!un&&!cur.auto) continue;
     const r=RULES.find(x=>x.test(t)); if(!r) continue; const res=ruleRes(r,t);
@@ -1942,7 +1968,7 @@ async function runAiOrg(){ const msg=()=>$('#aomsg');
   catch(e){ S.aiorgBusy=false; render(); if(msg()) msg().innerHTML='<span class="neg">Erro: '+esc(e.message)+'</span>'; else toast('Erro: '+e.message); } }
 // ---------- aplicar regras agora ----------
 function applyRules(mode,i){
-  rebuildRules(); const st=S.settings, rows=mergedRows().filter(r=>r.src!=='degiro'); let n=0;
+  rebuildRules(); const st=S.settings, rows=mergedRows().filter(r=>r.src!=='degiro'&&!r.hint); let n=0;
   for(const t of rows){ const before=classify(t), text=txText(t); let r=null;
     if(mode==='one') r=RULES.find(x=>x.idx===i&&x.test(t)); else r=RULES.find(x=>x.idx>=(mode==='all'?0:i)&&x.test(t));
     if(!r) continue;
@@ -1950,7 +1976,7 @@ function applyRules(mode,i){
     const after=classify(t); if(after.category!==before.category||after.sub!==before.sub||after.kind!==before.kind) n++; }
   return n;
 }
-function ruleCounts(){ const c={}; for(const t of mergedRows()){ if(t.src==='degiro') continue; const r=RULES.find(x=>x.test(t)); if(r) c[r.idx]=(c[r.idx]||0)+1; } return c; }
+function ruleCounts(){ const c={}; for(const t of mergedRows()){ if(t.src==='degiro'||t.hint) continue; const r=RULES.find(x=>x.test(t)); if(r) c[r.idx]=(c[r.idx]||0)+1; } return c; }
 // ---------- divisão de transações ----------
 function openSplit(D,id){
   const t=D.bank.find(x=>x.id===id); if(!t) return;
