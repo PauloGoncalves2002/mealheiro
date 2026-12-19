@@ -10,6 +10,19 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.15.0 — 2026-12-19
+
+- **Todos os ficheiros da DEGIRO.** Importa as Transações e o Extrato de conta em CSV, Excel (.xls) ou PDF, em
+  qualquer língua da DEGIRO (vírgula, ponto ou espaço nos milhares; PDFs em paisagem).
+- O Extrato de conta entra como movimentos da conta da DEGIRO, já classificados: dividendos em Investimentos ›
+  Dividendos, impostos sobre dividendos, comissões, juros, e depósitos e levantamentos como transferências
+  próprias (fazem par com o banco e continuam a contar como dinheiro investido). Compras, vendas, câmbios e
+  reservas ficam como movimentos internos, sem alertas de transferência sem par. Valores em dólares passam para
+  euros com o câmbio da própria DEGIRO, e o saldo em dinheiro conta para o património.
+- A mesma ordem importada de ficheiros diferentes (CSV, Excel e PDF) só entra uma vez.
+- O CSV de transações em inglês (ponto decimal) e no formato antigo passa a ser lido corretamente.
+- O MCP também importa as Transações e o Extrato de conta da DEGIRO (CSV ou Excel).
+
 ## 0.14.0 — 2026-12-18
 
 - **Servidor MCP para assistentes de IA.** Em `/mcp`, um assistente como o Claude lê e muda tudo na app:

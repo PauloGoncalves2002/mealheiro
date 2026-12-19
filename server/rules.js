@@ -53,6 +53,8 @@ function ruleError(r) {
 const ruleRes = (r, t) => ({ category: r.category, sub: r.sub || '', kind: r.kind === 'sign' ? (t.amount > 0 ? 'income' : 'expense') : r.kind });
 const compileAll = st => (st.rules || []).map((r, i) => compile(r, i)).filter(Boolean);
 function byRules(rules, t) {
+  // categoria sugerida pelo leitor (Extrato de conta da DEGIRO): ganha às regras, como na app
+  if (t.hint) return { category: t.hint.category, sub: t.hint.sub || '', kind: t.hint.kind, rule: null };
   const r = rules.find(x => x.test(t));
   return r ? { ...ruleRes(r, t), rule: r.idx } : { category: OUT, sub: NOCAT, kind: t.amount > 0 ? 'income' : 'expense', rule: null };
 }
@@ -77,6 +79,7 @@ function movements(st, batches) {
   const rules = compileAll(st), ov = st.overrides || {}, sp = st.splits || {};
   return mergedRows(batches).filter(r => r.src !== 'degiro').map(r0 => {
     const a = accOfRow(st, r0), r = a ? { ...r0, rawAccount: r0.account, account: a.name, acc: a.id } : { ...r0 };
+    if (r.needFx) { const v = toBase(st, r.amountCcy, r.ccyOrig); if (v != null) r.amount = Math.round(v * 100) / 100; }
     if (a && a.ccy && a.ccy !== baseCcy(st)) { const k = toBase(st, 1, a.ccy) ?? 1; r.ccy = a.ccy; r.amountOrig = r.amount; r.amount = Math.round(r.amount * k * 100) / 100; }
     const o = ov[r.id];
     const c = o ? { category: o.category, sub: o.sub || '', kind: o.kind, how: o.auto ? 'auto' : 'manual' } : { ...byRules(rules, r), how: 'pending' };

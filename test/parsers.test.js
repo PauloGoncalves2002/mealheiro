@@ -86,3 +86,101 @@ test('IA: proposta de organização filtrada (categorias, regras e condições v
   const p = AI.organizePrompt({ request: 'quero separar o cão', groups: [{ t: 'ZOOPLUS', n: 3, dir: '-', avg: -20, cat: 'Outros › Sem categoria' }], cats: [{ name: 'Outros', kind: 'other', sys: true, subs: ['Sem categoria'] }], rules: ['se x → y'], totalGroups: 1, totalRows: 3 });
   assert.ok(p.includes('quero separar o cão') && p.includes('3× saída ~-20€ «ZOOPLUS»') && p.includes('Outros [other, do sistema]'));
 });
+
+// ---------- DEGIRO: Transações e Extrato de conta em CSV, Excel e PDF (dados inventados) ----------
+test('DEGIRO: CSV de transações recente, em inglês (ponto decimal, AutoFX e ID da ordem partido)', () => {
+  const csv = 'Date,Time,Product,ISIN,Reference exchange,Venue,Quantity,Price,,Local value,,Value EUR,Exchange rate,AutoFX Fee,Transaction and/or third party fees EUR,Total EUR,Order ID,\n' +
+    '05-03-2026,15:31,EXAMPLE CORP,US0000000001,NSY,XNYS,10,150.25,USD,-1502.50,USD,-1385.70,1.0843,-3.46,-2.00,-1391.16,aaaa-bbbb-,\n' +
+    ',,,,,,,,,,,,,,,,cccc,\n' +
+    '06-03-2026,09:00,EXEMPLO ETF,IE0000000002,XET,XETA,-2,"1,234.50",EUR,2469.00,EUR,2469.00,,0.00,-1.00,2468.00,dddd,\n';
+  const [a, b] = P.parseDegiro(csv);
+  assert.deepStrictEqual([a.qty, a.price, a.priceCcy, a.localValue, a.valueEur, a.fx, a.autofx, a.fee, a.totalEur, a.orderId], [10, 150.25, 'USD', -1502.5, -1385.7, 1.0843, -3.46, -2, -1391.16, 'aaaa-bbbb-cccc']);
+  assert.deepStrictEqual([b.qty, b.price, b.totalEur, b.exchange, b.refEx], [-2, 1234.5, 2468, 'XETA', 'XET']);
+});
+
+const ACC_CSV = 'Data,Hora,Data Valor,Produto,ISIN,Descrição,Tx.,Variação,,Saldo,,ID da Ordem\n' +
+  '20-03-2026,09:10,20-03-2026,,,Levantamento de divisa,"1,0800",USD,"-10,80",USD,"0,00",\n' +
+  '20-03-2026,09:10,20-03-2026,,,Depósito de divisa,,EUR,"10,00",EUR,"510,00",\n' +
+  '19-03-2026,07:00,18-03-2026,EXAMPLE CORP,US0000000001,Dividendo,,USD,"12,70",USD,"10,80",\n' +
+  '19-03-2026,07:00,18-03-2026,EXAMPLE CORP,US0000000001,Imposto sobre dividendo,,USD,"-1,90",USD,"-1,90",\n' +
+  '10-03-2026,15:00,10-03-2026,EXEMPLO ETF,IE0000000002,"Compra 5 EXEMPLO ETF@100 EUR (IE0000000002)",,EUR,"-500,00",EUR,"500,00",abcd-\n' +
+  ',,,,,,,,,,,ef01\n' +
+  '10-03-2026,15:00,10-03-2026,EXEMPLO ETF,IE0000000002,Comissões de transação DEGIRO e/ou taxas de terceiros,,EUR,"-1,00",EUR,"1.000,00",abcd-ef01\n' +
+  '01-03-2026,08:00,01-03-2026,,,Depósito,,EUR,"1.001,00",EUR,"1.001,00",\n';
+
+test('DEGIRO: Extrato de conta em CSV vira movimentos da conta, com categorias e câmbio', () => {
+  assert.strictEqual(P.degiroTable(P.splitCSV(ACC_CSV)).kind, 'acc');
+  const { rows, home } = P.parseDegiroAccount(P.splitCSV(ACC_CSV), 'DEGIRO');
+  assert.strictEqual(home, 'EUR'); assert.strictEqual(rows.length, 7);
+  const by = d => rows.find(r => r.desc.startsWith(d));
+  const div = by('Dividendo');
+  assert.deepStrictEqual([div.amount, div.amountCcy, div.ccyOrig, div.noBal, div.balance], [11.76, 12.7, 'USD', true, undefined]);
+  assert.deepStrictEqual([div.hint.category, div.hint.sub, div.hint.kind], ['Investimentos', 'Dividendos', 'income']);
+  assert.strictEqual(div.desc, 'Dividendo · EXAMPLE CORP');
+  assert.strictEqual(by('Imposto').hint.sub, 'Impostos e taxas');
+  assert.ok(by('Compra').hint.internal); assert.strictEqual(by('Compra').orderId, 'abcd-ef01');
+  assert.strictEqual(by('Comissões').hint.sub, 'Comissões bancárias');
+  assert.ok(by('Levantamento de divisa').hint.internal && by('Depósito de divisa').hint.internal);
+  const dep = rows.find(r => r.desc === 'Depósito');
+  assert.deepStrictEqual([dep.amount, dep.balance, dep.hint.kind, !!dep.hint.internal], [1001, 1001, 'transfer', false]);
+  assert.ok(rows.every(r => r.src === 'dgacc' && r.account === 'DEGIRO' && r.id.startsWith('da-')));
+  // do mais antigo para o mais recente pela ordem
+  assert.ok(dep.order < by('Depósito de divisa').order);
+});
+
+test('DEGIRO: Excel (datas e números como no SheetJS) igual ao CSV', () => {
+  const aoa = [['Data', 'Hora', 'Data Valor', 'Produto', 'ISIN', 'Descrição', 'Tx.', 'Variação', null, 'Saldo', null, 'ID da Ordem'],
+    [new Date(2026, 2, 1), 8 / 24, new Date(2026, 2, 1), null, null, 'Depósito', null, 'EUR', 1001, 'EUR', 1001, null]];
+  const r = P.parseDegiroAccount(aoa, 'DEGIRO').rows[0];
+  const c = P.parseDegiroAccount(P.splitCSV(ACC_CSV), 'DEGIRO').rows.find(x => x.desc === 'Depósito');
+  assert.deepStrictEqual([r.date, r.time, r.amount, r.balance, r.id], [c.date, c.time, c.amount, c.balance, c.id]);
+  const tx = [['Data', 'Hora', 'Produto', 'ISIN', 'Bolsa de referência', 'Local de execução', 'Quantidade', 'Preços', null, 'Valor local', null, 'Valor EUR', 'Taxa de Câmbio', 'Custo AutoFX', 'Custos de transação', 'Total EUR', 'ID da Ordem'],
+    [new Date(2026, 2, 10), new Date(1899, 11, 30, 15, 0), 'EXEMPLO ETF', 'IE0000000002', 'XET', 'XETA', 5, 100, 'EUR', -500, 'EUR', -500, null, 0, -1, -501, 'abcd-ef01']];
+  const t = P.parseDegiroTable(tx)[0];
+  assert.deepStrictEqual([t.date, t.time, t.qty, t.fee, t.totalEur, t.orderId], ['2026-03-10', '15:00', 5, -1, -501, 'abcd-ef01']);
+});
+
+test('DEGIRO: PDF de Transações e do Extrato de conta (linhas de texto)', () => {
+  const tx = ['Transações de 01-01-2026 para 31-03-2026', 'Data Hora Produto ISIN Bolsa Bolsa Quantidade Preços Valor local Valor',
+    '13-03-2026 14:31 EXAMPLE CORP US0000000001 NSY XNYS 10 150,25 USD -1.502,50 USD -1.385,70 EUR 1,0843 -3,46 EUR -2,00 EUR -1.391,16 EUR',
+    '10-03-2026 15:00 EXEMPLO ETF - (USD) IE0000000002 XET XETA 5 100,00 EUR -500,00 EUR -500,00 EUR -1,00 EUR -501,00 EUR',
+    'ACCUMULATING', 'flatexDEGIRO Bank Dutch Branch www.degiro.pt Página 1 / 1'];
+  const t = P.parseDegiroPdf(tx, 'DEGIRO');
+  assert.strictEqual(t.kind, 'tx'); assert.strictEqual(t.rows.length, 2);
+  assert.deepStrictEqual([t.rows[0].qty, t.rows[0].fx, t.rows[0].autofx, t.rows[0].fee, t.rows[0].totalEur], [10, 1.0843, -3.46, -2, -1391.16]);
+  assert.strictEqual(t.rows[1].product, 'EXEMPLO ETF - (USD) ACCUMULATING');
+  // a mesma ordem no CSV e no PDF tem a mesma chave (para não a importar duas vezes)
+  const csv = P.parseDegiroTable([['Data', 'Hora', 'Produto', 'ISIN', 'Bolsa de referência', 'Local de execução', 'Quantidade', 'Preços', '', 'Valor local', '', 'Valor EUR', 'Taxa de Câmbio', 'Custo AutoFX', 'Custos de transação', 'Total EUR', 'ID da Ordem'],
+    ['10-03-2026', '15:00', 'EXEMPLO ETF', 'IE0000000002', 'XET', 'XETA', '5', '100,00', 'EUR', '-500,00', 'EUR', '-500,00', '', '', '-1,00', '-501,00', 'abcd']]);
+  assert.strictEqual(P.degiroKey(csv[0]), P.degiroKey(t.rows[1]));
+
+  const acc = ['Extrato de conta de 01-03-2026 a 31-03-2026', 'Data Hora Data valor Produto ISIN Descrição Tx. Variação Saldo',
+    '19-03-2026 07:00 18-03-2026 EXAMPLE CORP US0000000001 Dividendo USD 12,70 USD 10,80',
+    '10-03-2026 15:00 10-03-2026 EXEMPLO ETF IE0000000002 Compra 5 EXEMPLO ETF@100 EUR EUR -500,00 EUR 500,00',
+    '(IE0000000002)',
+    '20-03-2026 09:10 20-03-2026 Levantamento de divisa 1,0800 USD -10,80 USD 0,00',
+    '01-03-2026 08:00 01-03-2026 Depósito EUR 1.001,00 EUR 1.001,00', 'www.degiro.pt Página 1 / 1'];
+  const a = P.parseDegiroPdf(acc, 'DEGIRO');
+  assert.strictEqual(a.kind, 'acc'); assert.strictEqual(a.rows.length, 4);
+  assert.strictEqual(a.rows[0].amount, 11.76); assert.strictEqual(a.rows[0].hint.sub, 'Dividendos');
+  assert.strictEqual(a.rows[1].desc, 'Compra 5 EXEMPLO ETF@100 EUR (IE0000000002) · EXEMPLO ETF'); assert.ok(a.rows[1].hint.internal);
+  assert.deepStrictEqual([a.rows[3].amount, a.rows[3].balance], [1001, 1001]);
+});
+
+test('DEGIRO: números com vírgula, ponto, apóstrofo e mistos no mesmo ficheiro', () => {
+  assert.deepStrictEqual(['-2.214,00', '-1,365.14', "1'152.00", '25\u2019208.25', '1,0706', '96,00', '33.90'].map(s => P.dgNum(s, ',')), [-2214, -1365.14, 1152, 25208.25, 1.0706, 96, 33.9]);
+  assert.strictEqual(P.dgNum('1,234', '.'), 1234); assert.strictEqual(P.dgNum('1,234', ','), 1.234);
+});
+
+test('DEGIRO: PDF em paisagem lido pelo pdf.js (pedaços separados por 2 espaços, milhares com espaço)', () => {
+  const lines = ['Data  Hora  Produto  ISIN  Bolsa  Quantidade  Preços  Valor local  Valor EUR  Total EUR',
+    '25-11-2026  21:11  EXAMPLE CORP  US0000000001  NDQ  CDED  -20  147,8600  USD  2 957,20  USD  2 693,28  1,0980  -6,73  -2,00  2 684,54',
+    '20-11-2026  15:33  EXEMPLO CASH 3  IE0000000002  TDG  XGAT  -23  109,9720  EUR  2 529,36  EUR  2 529,36  0,0000  0,00  -1,00  2 528,36',
+    'MONTHS UCITS ETF ACC'];
+  const t = P.parseDegiroPdf(lines, 'DEGIRO');
+  assert.deepStrictEqual(t.rows.map(r => [r.qty, r.localValue, r.fx, r.autofx, r.fee, r.totalEur]), [[-20, 2957.2, 1.098, -6.73, -2, 2684.54], [-23, 2529.36, null, 0, -1, 2528.36]]);
+  assert.strictEqual(t.rows[1].product, 'EXEMPLO CASH 3 MONTHS UCITS ETF ACC');
+  const a = P.parseDegiroPdf(['17-12-2026  09:51  17-12-2026  Depósitos na sua Conta Caixa:  EUR  2 735,10', '18,55 EUR',
+    '17-12-2026  06:53  16-12-2026  Crédito de divisa  EUR  18,55  EUR  2 735,10', '17-12-2026  06:53  16-12-2026  Levantamento de divisa  1,0693  USD  -19,84  USD  0,00'], 'DEGIRO');
+  assert.deepStrictEqual(a.rows.map(r => [r.amount, r.balance]), [[18.55, 2735.1], [-18.55, undefined]]);
+});
