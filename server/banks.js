@@ -1,0 +1,348 @@
+'use strict';
+// Ligação direta aos bancos pelo Enable Banking (agregador PSD2): https://enablebanking.com/docs/api/reference/
+//
+// Cada utilizador regista a sua aplicação no Enable Banking (modo restrito: grátis, só para as contas que ele
+// próprio liga) e guarda aqui o ID da aplicação e a chave privada. A chave nunca volta para o browser.
+// Os dados ficam em DATA_DIR/users/<id>/banks.json:
+//   { appId, key, links: [ { id (session_id), aspsp, validUntil, status, accounts: [ { uid, iban, name, ccy, accId, on, lastSync, … } ] } ],
+//     pending: { state: { aspsp, at } }, lastAuto, notice }
+// Os movimentos entram numa importação por conta bancária (b_eb_…), com identificadores estáveis (eb-…), e são
+// classificados pelas regras como numa importação de ficheiro.
+
+const path = require('node:path');
+const crypto = require('node:crypto');
+const R = require('./rules.js');
+
+const DAY = 864e5;
+const MAX_CONSENT_S = 180 * 86400;   // o máximo que a maioria dos bancos aceita (PSD2)
+const WARN_DAYS = 14;                // avisa quando faltam estes dias para o consentimento acabar
+const OVERLAP_DAYS = 10;             // cada sincronização volta atrás estes dias (movimentos que chegam atrasados)
+
+const b64u = (x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64url');
+const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+const round2 = (v) => Math.round(v * 100) / 100;
+const isoDay = (t) => new Date(t).toISOString().slice(0, 10);
+const addDays = (d, n) => isoDay(Date.parse(d + 'T00:00:00Z') + n * DAY);
+const APP_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+class BankError extends Error { constructor(msg, status, code) { super(msg); this.status = status; this.code = code || ''; } }
+
+// JWT RS256 assinado com a chave privada da aplicação (kid = ID da aplicação), válido 1 hora
+function makeJwt(appId, key, now = Date.now()) {
+  const iat = Math.floor(now / 1000);
+  const head = b64u({ typ: 'JWT', alg: 'RS256', kid: appId }), body = b64u({ iss: 'enablebanking.com', aud: 'api.enablebanking.com', iat, exp: iat + 3600 });
+  const sig = crypto.sign('RSA-SHA256', Buffer.from(head + '.' + body), key).toString('base64url');
+  return head + '.' + body + '.' + sig;
+}
+function checkKey(pem) {
+  let k; try { k = crypto.createPrivateKey(String(pem || '')); } catch (_) { throw new BankError('A chave privada não é válida: usa o ficheiro .pem que o Enable Banking descarregou ao registar a aplicação', 400); }
+  if (k.asymmetricKeyType !== 'rsa') throw new BankError('A chave privada tem de ser RSA (o ficheiro .pem do Enable Banking)', 400);
+  return k.export({ type: 'pkcs8', format: 'pem' });
+}
+
+// uma conta do banco -> o nome curto do banco e a conta do Mealheiro que lhe corresponde à partida
+const KNOWN = [[/caixa geral|\bcgd\b/, 'Caixa Geral de Depósitos'], [/moey/, 'Moey'], [/agricola/, 'Crédito Agrícola']];
+function knownName(aspsp) { const n = R.norm(aspsp); const k = KNOWN.find(([re]) => re.test(n)); return k ? k[1] : null; }
+
+// movimento do Enable Banking -> linha de importação do Mealheiro
+function toRow(tx, acc, mAcc) {
+  const ta = tx.transaction_amount || {}, raw = Math.abs(parseFloat(ta.amount));
+  if (!isFinite(raw)) return null;
+  const amount = round2(tx.credit_debit_indicator === 'DBIT' ? -raw : raw);
+  const date = tx.booking_date || tx.value_date || tx.transaction_date; if (!/^\d{4}-\d{2}-\d{2}/.test(date || '')) return null;
+  const party = amount < 0 ? tx.creditor : tx.debtor, cp = party && party.name ? String(party.name).trim() : '';
+  const ri = (Array.isArray(tx.remittance_information) ? tx.remittance_information : [tx.remittance_information]).filter(Boolean).map(s => String(s).trim()).join(' ').replace(/\s+/g, ' ').trim();
+  const btc = tx.bank_transaction_code && tx.bank_transaction_code.description;
+  const desc = ri || cp || btc || tx.note || 'Movimento';
+  const bal = tx.balance_after_transaction && tx.balance_after_transaction.balance_amount, balance = bal ? parseFloat(bal.amount) : NaN;
+  const key = tx.entry_reference || tx.transaction_id || [date, amount, desc, isFinite(balance) ? balance : ''].join('|');
+  const row = { id: 'eb-' + sha(acc.uid + '|' + key).slice(0, 20), src: 'eb', accId: mAcc.id, account: mAcc.name, date: date.slice(0, 10), desc, amount };
+  if (tx.value_date && tx.value_date !== row.date) row.valueDate = String(tx.value_date).slice(0, 10);
+  if (cp && !R.norm(desc).includes(R.norm(cp))) row.counterparty = cp;
+  if (tx.note && tx.note !== desc) row.memo = String(tx.note);
+  if (isFinite(balance)) row.balance = round2(balance);
+  return row;
+}
+
+function create(ctx) {
+  const env = ctx.env || {};
+  const api = (env.api || 'https://api.enablebanking.com').replace(/\/+$/, '');
+  const file = (uid) => path.join(ctx.userDir(uid), 'banks.json');
+  const settingsFile = (uid) => path.join(ctx.userDir(uid), 'settings.json');
+  const batchFile = (uid, id) => path.join(ctx.userDir(uid), 'batches', id + '.json');
+  const ASPSPS = new Map();   // appId|país -> { at, list }
+  const RUNNING = new Set();  // utilizadores a sincronizar agora
+
+  async function load(uid) { return (await ctx.readJson(file(uid), null)) || {}; }
+  const save = (uid, c) => ctx.writeJson(file(uid), c);
+  // credenciais: as do utilizador, ou as do servidor (ENABLE_BANKING_APP_ID + ENABLE_BANKING_KEY)
+  function creds(c) {
+    if (c.appId && c.key) return { appId: c.appId, key: c.key, from: 'user' };
+    if (env.appId && env.key) return { appId: env.appId, key: env.key, from: 'server' };
+    return null;
+  }
+
+  async function call(cr, method, p, body) {
+    let r;
+    try {
+      r = await fetch(api + p, { method, headers: { Authorization: 'Bearer ' + makeJwt(cr.appId, cr.key), Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(60000) });
+    } catch (e) { throw new BankError('Não consegui falar com o Enable Banking: ' + (e.cause && e.cause.code || e.message), 502); }
+    const txt = await r.text(); let j = null; try { j = txt ? JSON.parse(txt) : null; } catch (_) { j = null; }
+    if (!r.ok) {
+      const code = String((j && (j.error || j.code)) || ''), detail = j && (j.message || j.detail || j.error_description);
+      const msg = (typeof detail === 'string' ? detail : detail ? JSON.stringify(detail) : '') || code || txt.slice(0, 200) || ('HTTP ' + r.status);
+      throw new BankError(`Enable Banking (${r.status}${code && !msg.includes(code) ? ' ' + code : ''}): ${msg}`.slice(0, 400), r.status, code);
+    }
+    return j || {};
+  }
+  const expiredErr = (e) => /EXPIRED|CLOSED|REVOKED|INVALID_SESSION|SESSION_NOT|ACCESS_DENIED/i.test(e.code + ' ' + e.message) || (e.status === 401 && !/jwt|token|kid|signature/i.test(e.message));
+
+  // ---------- vista para a página ----------
+  function pubLink(l, now = Date.now()) {
+    const left = l.validUntil ? Math.floor((Date.parse(l.validUntil) - now) / DAY) : null;
+    const status = l.status === 'expired' || (left != null && left < 0) ? 'expired' : l.status || 'ok';
+    return { id: l.id, aspsp: l.aspsp, validUntil: l.validUntil, daysLeft: left, status, warn: status === 'expired' || (left != null && left <= WARN_DAYS), error: l.error || null, createdAt: l.createdAt,
+      accounts: (l.accounts || []).map(a => ({ uid: a.uid, iban: a.iban ? a.iban.replace(/^(.{4}).*(.{4})$/, '$1 •••• $2') : '', name: a.name || '', ccy: a.ccy || '', accId: a.accId || null, on: a.on !== false,
+        lastSync: a.lastSync || null, lastNew: a.lastNew ?? null, syncedTo: a.syncedTo || null, error: a.error || null })) };
+  }
+  async function status(u, redirectUrl) {
+    const c = await load(u.id), cr = creds(c);
+    const notice = c.notice && Date.now() - Date.parse(c.notice.at) < 30 * 60e3 ? c.notice : null;
+    return { enabled: true, configured: !!cr, from: cr ? cr.from : null, appId: c.appId || (cr && cr.appId) || '', hasKey: !!c.key, serverCreds: !!(env.appId && env.key),
+      redirectUrl, app: c.app || null, syncHour: env.syncHour, lastAuto: c.lastAuto || null, running: RUNNING.has(u.id), notice,
+      links: (c.links || []).map(l => pubLink(l)) };
+  }
+
+  // ---------- configuração ----------
+  async function setConfig(u, b) {
+    const c = await load(u.id);
+    if (b.clear) { delete c.appId; delete c.key; delete c.app; await save(u.id, c); return { ok: true }; }
+    const appId = String(b.appId || c.appId || '').trim();
+    if (!APP_ID_RE.test(appId)) throw new BankError('O ID da aplicação tem o formato 12345678-1234-1234-1234-123456789012 (vê em enablebanking.com › API applications)', 400);
+    const key = b.key ? checkKey(b.key) : c.key;
+    if (!key) throw new BankError('Falta a chave privada (o ficheiro .pem)', 400);
+    let app = null, warn = null;
+    try {
+      const j = await call({ appId, key }, 'GET', '/application');
+      app = { name: j.name || '', active: j.active !== false, environment: j.environment || '', redirectUrls: Array.isArray(j.redirect_urls) ? j.redirect_urls : [], countries: j.countries || [], checkedAt: new Date().toISOString() };
+    } catch (e) {
+      if (e.status === 401 || e.status === 403 || e.status === 404) throw new BankError('O Enable Banking não aceitou este ID e esta chave: ' + e.message, 400);
+      warn = e.message;
+    }
+    c.appId = appId; c.key = key; c.app = app; ASPSPS.clear(); await save(u.id, c);
+    return { ok: true, app, warn };
+  }
+
+  async function aspsps(u, country = 'PT') {
+    const c = await load(u.id), cr = creds(c); if (!cr) throw new BankError('Configura primeiro a aplicação do Enable Banking', 400);
+    country = /^[A-Z]{2}$/.test(country) ? country : 'PT';
+    const k = cr.appId + '|' + country, hit = ASPSPS.get(k); if (hit && Date.now() - hit.at < DAY) return hit.list;
+    const j = await call(cr, 'GET', '/aspsps?' + new URLSearchParams({ country, psu_type: 'personal', service: 'AIS' }));
+    const list = (j.aspsps || []).map(a => ({ name: a.name, country: a.country, logo: a.logo || '', beta: !!a.beta, maxDays: a.maximum_consent_validity ? Math.floor(a.maximum_consent_validity / 86400) : null }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'pt'));
+    ASPSPS.set(k, { at: Date.now(), list }); return list;
+  }
+
+  // ---------- ligar um banco ----------
+  async function connect(u, b, redirectUrl) {
+    const c = await load(u.id), cr = creds(c); if (!cr) throw new BankError('Configura primeiro a aplicação do Enable Banking', 400);
+    const name = String(b.aspsp || '').trim(), country = /^[A-Z]{2}$/.test(b.country || '') ? b.country : 'PT';
+    if (!name) throw new BankError('Escolhe o banco', 400);
+    const info = (await aspsps(u, country).catch(() => [])).find(a => a.name === name);
+    const maxS = Math.min(MAX_CONSENT_S, info && info.maxDays ? info.maxDays * 86400 : MAX_CONSENT_S);
+    const validUntil = new Date(Date.now() + maxS * 1000 - 60e3).toISOString();
+    const state = crypto.randomBytes(18).toString('base64url');
+    const j = await call(cr, 'POST', '/auth', { access: { valid_until: validUntil }, aspsp: { name, country }, state, redirect_url: redirectUrl, psu_type: 'personal', language: 'pt' });
+    if (!j.url) throw new BankError('O Enable Banking não devolveu o endereço do banco', 502);
+    const now = Date.now(); c.pending = Object.fromEntries(Object.entries(c.pending || {}).filter(([, p]) => now - Date.parse(p.at) < 3600e3));
+    c.pending[state] = { aspsp: { name, country }, at: new Date(now).toISOString(), relink: b.relink || null };
+    await save(u.id, c);
+    return { url: j.url };
+  }
+
+  // regresso do banco: troca o código por uma sessão e associa as contas às do Mealheiro
+  async function callback(u, q) {
+    const c = await load(u.id), p = (c.pending || {})[q.state || ''];
+    const fail = async (msg) => { c.notice = { ok: false, text: msg, at: new Date().toISOString() }; await save(u.id, c); return { ok: false, text: msg }; };
+    if (!p) return fail('A ligação ao banco expirou ou já foi usada. Tenta outra vez em Importar › Bancos.');
+    delete c.pending[q.state];
+    if (q.error || !q.code) return fail('O banco não autorizou o acesso' + (q.error_description || q.error ? ': ' + (q.error_description || q.error) : '.'));
+    const cr = creds(c); if (!cr) return fail('Falta a configuração do Enable Banking.');
+    let s; try { s = await call(cr, 'POST', '/sessions', { code: q.code }); } catch (e) { return fail(e.message); }
+    const st = await ctx.readJson(settingsFile(u.id), null);
+    if (!st) return fail('Abre o Mealheiro uma vez antes de ligar um banco.');
+    st.accounts = st.accounts || [];
+    const old = (c.links || []).find(l => l.id === p.relink) || (c.links || []).find(l => l.aspsp && l.aspsp.name === p.aspsp.name && l.aspsp.country === p.aspsp.country);
+    const oldAcc = new Map(((old && old.accounts) || []).map(a => [a.iban || a.uid, a]));
+    const short = knownName(p.aspsp.name), accs = s.accounts || [];
+    let created = 0;
+    const accounts = accs.map(a => {
+      const iban = (a.account_id && a.account_id.iban) || '', prev = oldAcc.get(iban || a.uid);
+      const o = { uid: a.uid, iban, name: a.name || a.product || '', ccy: a.currency || '', on: prev ? prev.on !== false : true, accId: prev ? prev.accId : null };
+      if (prev) for (const k of ['lastSync', 'syncedTo']) if (prev[k]) o[k] = prev[k];
+      if (!o.accId || !st.accounts.some(x => x.id === o.accId)) {
+        // primeiro uma conta com este IBAN; depois, se o banco só tem uma conta, a conta do Mealheiro com o nome do banco
+        let m = iban && st.accounts.find(x => x.iban === iban);
+        if (!m && short && accs.length === 1) m = st.accounts.find(x => x.name === short || (x.aliases || []).includes(short));
+        if (!m) {
+          const base = (short || p.aspsp.name) + (accs.length > 1 ? ' ' + (o.name || iban.slice(-4)) : '');
+          let nm = base; for (let i = 2; st.accounts.some(x => x.name.toLowerCase() === nm.toLowerCase()); i++) nm = base + ' (' + i + ')';
+          m = { id: 'a_' + crypto.randomBytes(5).toString('hex'), name: nm, kind: 'cash', aliases: [], icon: 'banco', color: 'azul', ccy: o.ccy || R.baseCcy(st), open: 0, hidden: false };
+          st.accounts.push(m); created++;
+        }
+        if (iban && !m.iban) m.iban = iban;
+        o.accId = m.id;
+      }
+      return o;
+    });
+    const link = { id: s.session_id, aspsp: p.aspsp, validUntil: (s.access && s.access.valid_until) || null, createdAt: new Date().toISOString(), status: 'ok', accounts };
+    c.links = (c.links || []).filter(l => l !== old); c.links.push(link);
+    // a sessão antiga do mesmo banco deixa de servir: fecha-a no Enable Banking (se ainda estiver aberta)
+    if (old && old.id !== link.id) call(cr, 'DELETE', '/sessions/' + encodeURIComponent(old.id)).catch(() => {});
+    await ctx.writeJson(settingsFile(u.id), st); ctx.touched(u.id);
+    const text = `${p.aspsp.name} ligado: ${accounts.length} conta${accounts.length === 1 ? '' : 's'}${created ? ` (${created} nova${created === 1 ? '' : 's'} no Mealheiro)` : ''}. A ir buscar os movimentos…`;
+    c.notice = { ok: true, text, at: new Date().toISOString() };
+    await save(u.id, c);
+    return { ok: true, text, link: link.id };
+  }
+
+  async function setAccount(u, b) {
+    const c = await load(u.id), st = (await ctx.readJson(settingsFile(u.id), null)) || {};
+    const a = (c.links || []).flatMap(l => l.accounts || []).find(x => x.uid === b.uid); if (!a) throw new BankError('Conta do banco não encontrada', 404);
+    if (b.accId !== undefined) { if (!(st.accounts || []).some(x => x.id === b.accId)) throw new BankError('Conta do Mealheiro não encontrada', 400); a.accId = b.accId; }
+    if (b.on !== undefined) a.on = !!b.on;
+    await save(u.id, c); return { ok: true };
+  }
+  async function unlink(u, id) {
+    const c = await load(u.id), l = (c.links || []).find(x => x.id === id); if (!l) throw new BankError('Ligação não encontrada', 404);
+    const cr = creds(c); if (cr) await call(cr, 'DELETE', '/sessions/' + encodeURIComponent(id)).catch(() => {});
+    c.links = c.links.filter(x => x !== l); await save(u.id, c);
+    return { ok: true };
+  }
+
+  // ---------- sincronização ----------
+  async function fetchTx(cr, uid, q) {
+    const out = []; let key = null;
+    for (let i = 0; i < 200; i++) {
+      const j = await call(cr, 'GET', `/accounts/${encodeURIComponent(uid)}/transactions?` + new URLSearchParams({ ...q, ...(key ? { continuation_key: key } : {}) }));
+      out.push(...(j.transactions || [])); key = j.continuation_key; if (!key) break;
+    }
+    return out;
+  }
+  async function closingBalance(cr, uid) {
+    const j = await call(cr, 'GET', `/accounts/${encodeURIComponent(uid)}/balances`);
+    const L = j.balances || [], pick = ['CLBD', 'ITBD', 'XPCD', 'CLAV', 'ITAV'].map(t => L.find(b => b.balance_type === t)).find(Boolean) || L[0];
+    const v = pick && pick.balance_amount ? parseFloat(pick.balance_amount.amount) : NaN; return isFinite(v) ? round2(v) : null;
+  }
+
+  // uma conta: devolve o número de movimentos novos
+  async function syncAccount(uid, cr, st, batches, acc) {
+    const mAcc = (st.accounts || []).find(x => x.id === acc.accId); if (!mAcc) throw new BankError('A conta do Mealheiro associada já não existe: escolhe outra', 400);
+    // uma importação por conta bancária; pelo IBAN, para continuar a mesma quando o banco é ligado outra vez
+    const bid = 'b_eb_' + sha(acc.iban || acc.uid).slice(0, 16);
+    let bt = batches.find(b => b.id === bid);
+    const all = R.mergedRows(batches), have = new Set(all.map(r => r.id));
+    // movimentos da mesma conta que vieram de ficheiros importados: o banco devolve-os outra vez, com outros
+    // identificadores. Até à data do último desses, um movimento do banco só entra se não houver lá um igual
+    // (mesma data e valor), contando repetições.
+    const fileRows = all.filter(r => r.src !== 'eb' && r.src !== 'degiro' && R.accOfRow(st, r) === mAcc);
+    const fileTo = fileRows.reduce((m, r) => r.date > m ? r.date : m, '');
+    const pool = new Map(); for (const r of fileRows) { const k = r.date + '|' + round2(r.amount); pool.set(k, (pool.get(k) || 0) + 1); }
+    const mine = bt ? bt.rows || [] : [];
+    const last = [acc.syncedTo, ...mine.map(r => r.date)].filter(Boolean).sort().at(-1) || fileTo;
+    const q = { transaction_status: 'BOOK' };
+    if (last) q.date_from = addDays(last, -OVERLAP_DAYS); else q.strategy = 'longest';
+    let txs;
+    try { txs = await fetchTx(cr, acc.uid, q); }
+    catch (e) { if (q.date_from && /WRONG_TRANSACTIONS_PERIOD|period/i.test(e.code + ' ' + e.message)) { delete q.date_from; q.strategy = 'longest'; txs = await fetchTx(cr, acc.uid, q); } else throw e; }
+    const fresh = [];
+    for (const tx of txs.filter(t => !t.status || t.status === 'BOOK').reverse()) {
+      const r = toRow(tx, acc, mAcc); if (!r || have.has(r.id)) continue;
+      if (r.date <= fileTo) { const k = r.date + '|' + r.amount, n = pool.get(k) || 0; if (n > 0) { pool.set(k, n - 1); continue; } }
+      have.add(r.id); fresh.push(r);
+    }
+    const maxDate = txs.map(t => t.booking_date || t.value_date).filter(Boolean).sort().at(-1);
+    if (maxDate) acc.syncedTo = String(maxDate).slice(0, 10);
+    if (!fresh.length) return { added: 0 };
+    fresh.sort((a, b) => a.date.localeCompare(b.date));
+    // sem saldo depois de cada movimento: o saldo atual do banco fica no mais recente, para o saldo da conta bater certo
+    if (!fresh.some(r => r.balance != null)) { try { const b = await closingBalance(cr, acc.uid); if (b != null) fresh.at(-1).balance = b; } catch (_) { /* fica sem saldo */ } }
+    if (!bt) { bt = { id: bid, source: 'eb', account: mAcc.name, filename: 'Enable Banking · ' + (acc.name || mAcc.name) + (acc.iban ? ' (…' + acc.iban.slice(-4) + ')' : ''), month: null, importedAt: new Date().toISOString(), rows: [] }; batches.push(bt); }
+    let order = bt.rows.reduce((m, r) => Math.max(m, r.order || 0), 0);
+    for (const r of fresh) { r.order = ++order; bt.rows.push(r); }
+    const ds = bt.rows.map(r => r.date).sort(); bt.from = ds[0]; bt.to = ds.at(-1); bt.count = bt.rows.length; bt.account = mAcc.name; bt.syncedAt = new Date().toISOString();
+    await ctx.writeJson(batchFile(uid, bt.id), ctx.checkBatch(bt, bt.id));
+    return { added: fresh.length, ids: fresh.map(r => r.id), batch: bt };
+  }
+
+  async function sync(u, opts = {}) {
+    if (RUNNING.has(u.id)) throw new BankError('Já está a sincronizar: espera uns segundos', 409);
+    RUNNING.add(u.id);
+    try {
+      const c = await load(u.id), cr = creds(c); if (!cr) throw new BankError('Configura primeiro a aplicação do Enable Banking', 400);
+      const state = await ctx.loadState(u), st = state.settings; if (!st) throw new BankError('Abre o Mealheiro uma vez antes de sincronizar', 400);
+      const batches = state.batches, res = { added: 0, accounts: [], errors: [] }, newIds = new Set();
+      for (const l of (c.links || [])) {
+        if (opts.link && l.id !== opts.link) continue;
+        const left = l.validUntil ? Date.parse(l.validUntil) - Date.now() : 1;
+        if (l.status === 'expired' || left < 0) { l.status = 'expired'; res.errors.push(`${l.aspsp.name}: o acesso expirou, volta a ligar o banco`); continue; }
+        for (const a of (l.accounts || [])) {
+          if (a.on === false || !a.accId) continue;
+          const label = l.aspsp.name + (a.name ? ' · ' + a.name : '');
+          try {
+            const r = await syncAccount(u.id, cr, st, batches, a);
+            a.lastSync = new Date().toISOString(); a.lastNew = r.added; a.error = null; l.error = null; l.status = 'ok';
+            res.added += r.added; res.accounts.push({ conta: label, novos: r.added }); for (const id of (r.ids || [])) newIds.add(id);
+          } catch (e) {
+            a.error = e.message; res.errors.push(label + ': ' + e.message);
+            if (expiredErr(e)) { l.status = 'expired'; l.error = e.message; break; }
+            if (/RATE_LIMIT/i.test(e.code + ' ' + e.message) || e.status === 429) { l.error = 'O banco limita os pedidos (normalmente 4 por dia sem ti presente). Tenta mais tarde.'; break; }
+          }
+        }
+      }
+      if (newIds.size) {
+        // classifica os novos com as regras, como numa importação de ficheiro
+        const rules = R.compileAll(st); st.overrides = st.overrides || {};
+        for (const t of R.movements(st, batches)) if (newIds.has(t.id) && !st.overrides[t.id]) { const r = R.byRules(rules, t); st.overrides[t.id] = { category: r.category, sub: r.sub, kind: r.kind, auto: true }; }
+        await ctx.writeJson(settingsFile(u.id), st);
+        ctx.touched(u.id);
+      }
+      if (opts.auto) c.lastAuto = new Date().toISOString();
+      const fresh = await load(u.id); fresh.links = c.links; if (opts.auto) fresh.lastAuto = c.lastAuto;
+      if (opts.notice) fresh.notice = { ok: !res.errors.length, text: `${res.added} movimento${res.added === 1 ? '' : 's'} novo${res.added === 1 ? '' : 's'}${res.errors.length ? '. ' + res.errors.join('; ') : '.'}`, at: new Date().toISOString() };
+      await save(u.id, fresh);
+      return res;
+    } finally { RUNNING.delete(u.id); }
+  }
+
+  // aviso de consentimento a acabar ou expirado (para mostrar no Resumo)
+  async function warnings(u) {
+    const c = await load(u.id);
+    return (c.links || []).map(l => pubLink(l)).filter(l => l.warn).map(l => ({ aspsp: l.aspsp.name, daysLeft: l.daysLeft, status: l.status }));
+  }
+
+  // ---------- sincronização diária ----------
+  const localDay = (t) => new Date(t).toLocaleDateString('sv');
+  async function tick(users) {
+    const now = Date.now(); if (new Date(now).getHours() < env.syncHour) return;
+    for (const u of users()) {
+      try {
+        const c = await load(u.id); if (!(c.links || []).length || !creds(c)) continue;
+        if (c.lastAuto && localDay(c.lastAuto) === localDay(now)) continue;
+        const r = await sync(u, { auto: true });
+        if (r.added || r.errors.length) console.log(`[bancos] ${u.username}: ${r.added} movimentos novos${r.errors.length ? '; ' + r.errors.join('; ') : ''}`);
+      } catch (e) { if (e.status !== 409) console.error('[bancos]', u.username, e.message); }
+    }
+  }
+  let timer = null;
+  function start(users) {
+    if (timer) return;
+    setTimeout(() => tick(users).catch(e => console.error('[bancos]', e)), 60e3).unref();
+    timer = setInterval(() => tick(users).catch(e => console.error('[bancos]', e)), 30 * 60e3); timer.unref();
+  }
+
+  return { status, setConfig, aspsps, connect, callback, setAccount, unlink, sync, warnings, tick, start };
+}
+
+module.exports = { create, makeJwt, toRow, knownName, BankError };

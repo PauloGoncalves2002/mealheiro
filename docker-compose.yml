@@ -33,6 +33,8 @@ services:
       COOKIE_SECURE: "false"
       # Põe true atrás de um proxy reverso, para o limite de tentativas de login usar o IP real.
       TRUST_PROXY: "false"
+      # Ligação direta aos bancos (Importar › Bancos): endereço HTTPS público da app, para o regresso do banco
+      # PUBLIC_URL: https://mealheiro.exemplo.pt
     # Para chegar a um Ollama/LM Studio que corre no próprio anfitrião (Linux) por host.docker.internal:
     # extra_hosts:
     #   - "host.docker.internal:host-gateway"

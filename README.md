@@ -12,6 +12,7 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 - **Regras automáticas:** cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data, dia do mês) e aplica-se quando todas ou qualquer uma se cumprem. As regras correm ao importar ou quando carregas num botão, por isso nunca mudam movimentos já classificados sem pedires.
 - **Categorias configuráveis:** as categorias e as regras de partida são genéricas. Podes mudá-las, apagá-las, repor as predefinidas e exportá-las ou importá-las em JSON.
 - **Importação de qualquer banco:** há formatos incluídos e podes criar o teu para qualquer CSV ou Excel, com pré-visualização.
+- **Ligação direta aos bancos:** liga a CGD, o Crédito Agrícola, a Moey e outros bancos europeus pelo Enable Banking (PSD2) e os movimentos novos chegam sozinhos todos os dias, sem extratos.
 - **Assistentes de IA (MCP):** liga o Claude (ou outro assistente) ao Mealheiro e pergunta, classifica, cria regras ou importa extratos por conversa.
 - **IA opcional, local ou na nuvem:** ao importar um extrato de um banco desconhecido, a IA descobre as colunas e cria o formato sozinha. Se o banco mudar o ficheiro, adapta o formato. Também organiza: descreves como queres as tuas categorias e a IA propõe categorias, subcategorias e regras a partir dos teus movimentos.
 - **Contas e património:** cada conta tem um tipo: **Dinheiro** (saldo dos movimentos), **Investimento** (títulos, cripto e metais pelas operações de compra e venda × cotação, mais o dinheiro parado), **Bem** (casa, carro… pelo valor que registas em datas) ou **Dívida**: o cartão de crédito vive dos movimentos do extrato e os empréstimos (habitação, pessoal, automóvel) do capital em dívida que registas, e podem ficar ligados a um bem para veres quanto é teu. Cada conta tem o ícone e a cor que escolheres, e há várias moedas, com o euro como base por omissão. O Resumo mostra o património líquido e há um gráfico da sua evolução por liquidez, investimentos, bens e dívidas.
@@ -85,6 +86,21 @@ O que o assistente pode fazer (cada coisa é uma ferramenta):
 
 Cada chave dá acesso total aos dados do utilizador que a criou (e só aos dele). Apaga-a quando deixares de a usar. Com a chave no URL, ela fica no endereço: trata o URL como uma palavra-passe. Se a app estiver aberta no browser enquanto o assistente muda dados, a página recarrega-os sozinha (ao voltar a ela ou de 30 em 30 segundos) e não os sobrepõe. PDFs não se importam por MCP: o assistente lê o PDF e usa `adicionar_movimentos`, ou importas na app. `MCP=off` desliga o servidor MCP.
 
+### Ligação direta aos bancos (Enable Banking)
+
+Em vez de importar extratos, o Mealheiro pode ir buscar os movimentos diretamente ao banco pelo [Enable Banking](https://enablebanking.com/docs/api/linked-accounts/), um agregador autorizado ao abrigo da diretiva europeia PSD2. O acesso é só de leitura e autorizado por ti no banco. Em modo restrito (sem contrato), o Enable Banking deixa uma aplicação ler apenas as contas que o próprio dono liga, o que serve para uso pessoal.
+
+1. Cria uma conta em [enablebanking.com](https://enablebanking.com/sign-in/) e confirma o email.
+2. Em [API applications](https://enablebanking.com/cp/applications), regista uma aplicação em **Production**, deixa a chave ser gerada no browser e põe como endereço de regresso (*Allowed redirect URLs*) o que a app mostra em **Importar › Bancos**: `https://<o-teu-endereço>/bancos/retorno`. O endereço tem de ser HTTPS (por exemplo pelo Cloudflare Tunnel).
+3. O browser descarrega a chave privada (`<id>.pem`). Guarda-a: não volta a ser mostrada.
+4. Na aplicação, carrega em **Activate by linking accounts** e liga as contas dos teus bancos. A aplicação fica ativa em modo restrito.
+5. No Mealheiro, em **Importar › Bancos**, cola o *Application ID*, escolhe o ficheiro `.pem` e carrega em **Guardar e testar**.
+6. Escolhe o banco e carrega em **Ligar banco**. Autorizas no site ou na app do banco e voltas ao Mealheiro, que associa cada conta do banco a uma conta tua (pelo IBAN ou pelo nome do banco; podes mudar) e vai logo buscar os movimentos.
+
+Depois, os movimentos novos chegam uma vez por dia (a partir da hora em `BANK_SYNC_HOUR`), sem duplicados: cada movimento tem o identificador do banco e, no período que já tinhas importado por extrato, um movimento só entra se não houver lá outro com a mesma data e valor. São classificados pelas tuas regras, como numa importação. O acesso dura até 180 dias (alguns bancos dão menos); a partir de 14 dias do fim aparece um aviso no Resumo e renovas com **Renovar o acesso**. Muitos bancos só deixam ir buscar os dados 4 vezes por dia sem estares presente, por isso o botão **Sincronizar agora** é para usar com conta.
+
+A chave privada fica no servidor (`DATA_DIR/users/<id>/banks.json`) e nunca volta ao browser nem entra nas cópias de segurança. Cada utilizador pode ter a sua aplicação; o administrador também pode definir uma para todos com `ENABLE_BANKING_APP_ID` e `ENABLE_BANKING_KEY_FILE`. `BANKS=off` desliga tudo isto.
+
 ## Instalação
 
 ### Unraid
@@ -140,6 +156,10 @@ O botão no cabeçalho muda entre **claro**, **automático** (segue o sistema) e
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | vazias | Endereço, modelo e chave dessa IA |
 | `AI_TIMEOUT_S` | `180` | Tempo máximo de espera pela resposta da IA |
 | `MCP` | ligado | `off` desliga o servidor MCP em `/mcp` (assistentes de IA) |
+| `BANKS` | ligado | `off` desliga a ligação direta aos bancos (Enable Banking) |
+| `PUBLIC_URL` | vazia | Endereço público da app (ex.: `https://mealheiro.exemplo.pt`), para o regresso do banco. Vazia: usa o endereço do pedido (com `TRUST_PROXY=true`, o que o proxy indica) |
+| `BANK_SYNC_HOUR` | `7` | Hora a partir da qual os bancos são sincronizados, uma vez por dia (hora do contentor: põe `TZ=Europe/Lisbon`) |
+| `ENABLE_BANKING_APP_ID`, `ENABLE_BANKING_KEY_FILE` | vazias | Aplicação do Enable Banking para quem não puser a sua: o ID e o caminho do ficheiro `.pem` dentro do contentor (ou a chave em `ENABLE_BANKING_KEY`, com `\n` nas mudanças de linha) |
 | `COOKIE_SECURE` | `false` | `true` quando acedes por HTTPS |
 | `TRUST_PROXY` | `false` | `true` atrás de um proxy reverso, para o limite de tentativas de login usar o IP real |
 | `SESSION_DAYS` | `30` | Duração da sessão |
@@ -177,7 +197,7 @@ DATA_DIR=./data npm start
 
 - `server/server.js`: servidor HTTP sem dependências (login, sessões, API, ficheiros).
 - `server/ai.js`: ligação aos modelos de IA (compatíveis com OpenAI e Anthropic) e proposta de formatos.
-- `server/mcp.js`: servidor MCP (ferramentas para assistentes de IA); `server/rules.js`: regras e classificação do lado do servidor (cópia da lógica de `public/app.js`).
+- `server/banks.js`: ligação direta aos bancos (Enable Banking: JWT, autorização, sincronização diária). `server/mcp.js`: servidor MCP (ferramentas para assistentes de IA); `server/rules.js`: regras e classificação do lado do servidor (cópia da lógica de `public/app.js`).
 - `public/parsers.js`: leitores dos extratos, também usados pelos testes em Node.
 - `public/app.js`: a interface.
 - `unraid/mealheiro.xml`: template do Unraid.
@@ -208,6 +228,7 @@ Ideias para próximas versões, sem ordem fixa.
 
 ### Importação e movimentos
 
+- [x] Ligação direta aos bancos (Enable Banking, PSD2) com sincronização diária
 - [ ] Importação automática (pasta no Unraid ou emails do banco)
 - [ ] Deteção de duplicados ao importar
 - [ ] Afixar recibos a movimentos para subcategorizar melhor cada item
@@ -258,4 +279,4 @@ Ideias para próximas versões, sem ordem fixa.
 
 ## English summary
 
-Mealheiro ("piggy bank") is a self-hosted personal finance web app (UI in European Portuguese). It imports bank and broker statements (DEGIRO transactions and account statements as CSV, XLS or PDF, Crédito Agrícola Excel, Moey and CGD PDFs, plus user-defined CSV/Excel formats for any bank; an optional AI model, local such as Ollama or LM Studio, or cloud through any OpenAI-compatible API or Anthropic, can create these formats from an unknown statement and repair them when a bank changes its export), categorises transactions with condition-based rules, tracks every account (banks, brokers, cash, crypto wallets, real estate, gold) as part of a net-worth view, and shows interactive summaries and investment performance. An MCP server at `/mcp` (per-user access keys) lets AI assistants such as Claude read and change everything in the app. It runs as a single Docker container with username/password login, multiple users and JSON-file storage in `/data`. See the Unraid template in `unraid/`. MIT licensed.
+Mealheiro ("piggy bank") is a self-hosted personal finance web app (UI in European Portuguese). It imports bank and broker statements (DEGIRO transactions and account statements as CSV, XLS or PDF, Crédito Agrícola Excel, Moey and CGD PDFs, plus user-defined CSV/Excel formats for any bank; an optional AI model, local such as Ollama or LM Studio, or cloud through any OpenAI-compatible API or Anthropic, can create these formats from an unknown statement and repair them when a bank changes its export), categorises transactions with condition-based rules, tracks every account (banks, brokers, cash, crypto wallets, real estate, gold) as part of a net-worth view, and shows interactive summaries and investment performance. Bank accounts can also be linked directly through Enable Banking (PSD2 aggregator, free restricted mode for your own accounts), with a daily sync of new transactions. An MCP server at `/mcp` (per-user access keys) lets AI assistants such as Claude read and change everything in the app. It runs as a single Docker container with username/password login, multiple users and JSON-file storage in `/data`. See the Unraid template in `unraid/`. MIT licensed.

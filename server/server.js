@@ -10,6 +10,7 @@ const crypto = require('node:crypto');
 const AI = require('./ai.js');
 const Market = require('./market.js');
 const MCP = require('./mcp.js');
+const Banks = require('./banks.js');
 
 const ROOT = path.resolve(__dirname, '..');
 // versão da app (fonte única: package.json; antes da 1.0 é 0.MENOR.CORREÇÃO)
@@ -38,7 +39,17 @@ const CFG = {
   adminPass: process.env.ADMIN_PASSWORD || '',
   // servidor MCP em /mcp (assistentes de IA): MCP=off desliga
   mcp: !/^(0|off|false|no)$/i.test(process.env.MCP || ''),
+  // ligação direta aos bancos (Enable Banking): BANKS=off desliga
+  banks: !/^(0|off|false|no)$/i.test(process.env.BANKS || ''),
+  // endereço público da app (ex.: https://mealheiro.exemplo.pt), para o regresso do banco; sem ele usa o do pedido
+  publicUrl: String(process.env.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
 };
+// aplicação do Enable Banking partilhada por todos os utilizadores (opcional: cada um pode pôr a sua)
+function ebKey() {
+  if (process.env.ENABLE_BANKING_KEY) return process.env.ENABLE_BANKING_KEY.replace(/\\n/g, '\n');
+  if (process.env.ENABLE_BANKING_KEY_FILE) { try { return fs.readFileSync(process.env.ENABLE_BANKING_KEY_FILE, 'utf8'); } catch (e) { console.error('ENABLE_BANKING_KEY_FILE:', e.message); } }
+  return '';
+}
 const COOKIE = 'mealheiro_sid';
 
 // ---------- armazenamento ----------
@@ -55,6 +66,7 @@ const usersFile = () => path.join(CFG.dataDir, 'users.json');
 const sessionsFile = () => path.join(CFG.dataDir, 'sessions.json');
 const userDir = (uid) => path.join(CFG.dataDir, 'users', uid);
 const aiFile = (uid) => path.join(userDir(uid), 'ai.json');
+const banksFile = (uid) => path.join(userDir(uid), 'banks.json');
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 
 // Alterações feitas fora da página (pelo MCP). A página guarda as definições inteiras de cada vez, por isso,
@@ -162,10 +174,11 @@ async function loadState(u) {
   return { settings, batches };
 }
 async function wipeUser(uid) {
-  // a configuração da IA não é um dado financeiro: fica, como a ligação a um serviço
-  const ai = await readJson(aiFile(uid), null);
+  // a configuração da IA e as ligações aos bancos não são dados financeiros: ficam, como a ligação a um serviço
+  const ai = await readJson(aiFile(uid), null), bk = await readJson(banksFile(uid), null);
   await fsp.rm(userDir(uid), { recursive: true, force: true }); await fsp.mkdir(path.join(userDir(uid), 'batches'), { recursive: true });
   if (ai) await writeJson(aiFile(uid), ai);
+  if (bk) { for (const l of (bk.links || [])) for (const a of (l.accounts || [])) { delete a.syncedTo; delete a.lastNew; } await writeJson(banksFile(uid), bk); }
 }
 function checkBatch(b, id) {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw httpErr(400, 'Importação inválida');
@@ -269,6 +282,45 @@ async function quotes(u, body) {
   return out;
 }
 
+// ---------- bancos (Enable Banking) ----------
+let BANKS = null;
+const banks = () => BANKS || (BANKS = Banks.create({ readJson, writeJson, userDir, loadState, checkBatch, touched,
+  env: { appId: process.env.ENABLE_BANKING_APP_ID || '', key: ebKey(), api: process.env.ENABLE_BANKING_API || '', syncHour: Math.min(23, Math.max(0, +(process.env.BANK_SYNC_HOUR ?? 7) || 0)) } }));
+// para onde o banco devolve o utilizador: tem de estar registado, igual, na aplicação do Enable Banking
+function bankRedirect(req) {
+  if (CFG.publicUrl) return CFG.publicUrl + '/bancos/retorno';
+  const fh = (h) => CFG.trustProxy ? String(req.headers[h] || '').split(',')[0].trim() : '';
+  const proto = fh('x-forwarded-proto') || (CFG.cookieSecure ? 'https' : 'http'), host = fh('x-forwarded-host') || req.headers.host || 'localhost';
+  return proto + '://' + host + '/bancos/retorno';
+}
+async function handleBanks(req, res, u, p, m) {
+  if (!CFG.banks) throw httpErr(404, 'A ligação aos bancos está desligada neste servidor (BANKS=off)');
+  const B = banks(), q = new URL(req.url, 'http://x').searchParams;
+  try {
+    if (p === 'banks' && m === 'GET') return send(res, 200, await B.status(u, bankRedirect(req)));
+    if (p === 'banks/warnings' && m === 'GET') return send(res, 200, { warnings: await B.warnings(u) });
+    if (p === 'banks/config' && m === 'PUT') return send(res, 200, await B.setConfig(u, await readBody(req, 64 * 1024)));
+    if (p === 'banks/aspsps' && m === 'GET') return send(res, 200, { aspsps: await B.aspsps(u, q.get('country') || 'PT') });
+    if (p === 'banks/connect' && m === 'POST') return send(res, 200, await B.connect(u, await readBody(req, 4096), bankRedirect(req)));
+    if (p === 'banks/sync' && m === 'POST') { const b = await readBody(req, 4096); return send(res, 200, await B.sync(u, { link: b.link || null })); }
+    if (p === 'banks/account' && m === 'PUT') return send(res, 200, await B.setAccount(u, await readBody(req, 4096)));
+    const mm = p.match(/^banks\/links\/(.+)$/);
+    if (mm && m === 'DELETE') return send(res, 200, await B.unlink(u, decodeURIComponent(mm[1])));
+  } catch (e) { if (e instanceof Banks.BankError) throw httpErr(e.status && e.status < 500 && e.status !== 401 && e.status !== 403 ? e.status : 502, e.message); throw e; }
+  throw httpErr(404, 'Rota desconhecida');
+}
+// regresso do banco depois de o utilizador autorizar (GET /bancos/retorno?code=…&state=…)
+async function bankReturn(req, res, url) {
+  const u = currentUser(req);
+  if (!u) { res.writeHead(302, { Location: 'login', 'Cache-Control': 'no-store' }); return res.end(); }
+  if (CFG.banks) {
+    const q = Object.fromEntries(url.searchParams), r = await banks().callback(u, q);
+    // os movimentos vêm a seguir, sem fazer esperar a página (ela recarrega-se sozinha quando chegarem)
+    if (r.ok) banks().sync(u, { link: r.link, notice: true }).catch(e => console.error('[bancos]', e.message));
+  }
+  res.writeHead(302, { Location: '../#/importar/bancos', 'Cache-Control': 'no-store' }); return res.end();
+}
+
 let MARKET = null;
 const market = () => MARKET || (MARKET = Market.create({ dataDir: CFG.dataDir, base: CFG.yahooBase, ttlHours: CFG.yahooTtl }));
 
@@ -360,6 +412,7 @@ async function handleApi(req, res, url) {
     if (p === 'ai/organize') return send(res, 200, await AI.organize(cfg, b));
     return send(res, 200, { format: await AI.suggestFormat(cfg, b) });
   }
+  if (p === 'banks' || p.startsWith('banks/')) return handleBanks(req, res, u, p, m);
   // chaves de acesso do servidor MCP (cada utilizador gere as suas)
   if (p === 'mcp/tokens' && m === 'GET') return send(res, 200, { enabled: CFG.mcp, tokens: (u.mcpTokens || []).map(pubToken) });
   if (p === 'mcp/tokens' && m === 'POST') {
@@ -404,6 +457,7 @@ async function handle(req, res) {
       if (!currentUser(req)) { res.writeHead(302, { Location: 'login', 'Cache-Control': 'no-store' }); return res.end(); }
       return serveFile(res, path.join(CFG.publicDir, 'index.html'), { 'Cache-Control': 'no-store' });
     }
+    if (pth === '/bancos/retorno') return await bankReturn(req, res, url);
     if (pth === '/login' || pth === '/login.html') return serveFile(res, path.join(CFG.publicDir, 'login.html'));
     const vm = pth.match(/^\/vendor\/(pdfjs|xlsx)\/(.+)$/);
     if (vm) { const f = safeJoin(CFG.vendorDirs[vm[1]], vm[2]); return f ? serveFile(res, f, { 'Cache-Control': 'public, max-age=86400' }) : send(res, 404, 'Não encontrado'); }
@@ -454,6 +508,7 @@ if (require.main === module) {
       console.log(`Mealheiro a correr em http://${CFG.host}:${CFG.port} (dados em ${CFG.dataDir})`);
       if (!USERS.length) console.log('Ainda não há utilizadores: abre a página para criar a conta de administrador.');
     });
+    if (CFG.banks) banks().start(() => USERS);
     const stop = () => { srv.close(); writeJson(sessionsFile(), SESSIONS).finally(() => process.exit(0)); };
     process.on('SIGTERM', stop); process.on('SIGINT', stop);
   }).catch(e => {

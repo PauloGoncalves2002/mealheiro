@@ -10,6 +10,16 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.16.0 — 2026-12-19
+
+- **Ligação direta aos bancos.** Em Importar › Bancos ligas a CGD, o Crédito Agrícola, a Moey e outros bancos
+  europeus pelo Enable Banking (PSD2, só leitura) e os movimentos novos chegam sozinhos uma vez por dia, sem
+  extratos. Cada conta do banco fica associada a uma conta do Mealheiro (pelo IBAN ou pelo nome do banco), os
+  movimentos não se repetem (nem os que já tinhas importado por extrato) e são classificados pelas regras.
+- O acesso ao banco dura até 180 dias: a partir de 14 dias do fim aparece um aviso no Resumo, e renova-se com um
+  clique.
+- Variáveis novas: `PUBLIC_URL`, `BANK_SYNC_HOUR`, `BANKS`, `ENABLE_BANKING_APP_ID` e `ENABLE_BANKING_KEY_FILE`.
+
 ## 0.15.0 — 2026-12-19
 
 - **Todos os ficheiros da DEGIRO.** Importa as Transações e o Extrato de conta em CSV, Excel (.xls) ou PDF, em
