@@ -43,6 +43,21 @@ function checkKey(pem) {
 // uma conta do banco -> o nome curto do banco e a conta do Mealheiro que lhe corresponde à partida
 const KNOWN = [[/caixa geral|\bcgd\b/, 'Caixa Geral de Depósitos'], [/moey/, 'Moey'], [/agricola/, 'Crédito Agrícola']];
 function knownName(aspsp) { const n = R.norm(aspsp); const k = KNOWN.find(([re]) => re.test(n)); return k ? k[1] : null; }
+// A conta do Mealheiro de uma conta do banco: pelo IBAN guardado; pelo fim do número de conta no nome («Crédito
+// Agrícola ·1630»: num IBAN português, o número de conta acaba antes dos 2 dígitos de controlo); ou, quando o banco
+// só tem uma conta, pelo nome do banco (igual, ou a única que começa por ele).
+function matchAccount(list, iban, short) {
+  const L = list || [], digits = String(iban || '').replace(/\s/g, '').slice(0, -2);
+  let m = iban && L.find(x => x.iban === iban); if (m) return m;
+  if (digits.length > 8) {
+    const hit = L.filter(x => [x.name, ...(x.aliases || [])].some(n => { const d = (String(n).match(/[·.\-#\s](\d{4,})\s*$/) || [])[1]; return d && digits.endsWith(d); }));
+    if (hit.length === 1) return hit[0];
+  }
+  if (!short) return null;
+  m = L.find(x => x.name === short || (x.aliases || []).includes(short)); if (m) return m;
+  const pre = L.filter(x => (x.kind || 'cash') === 'cash' && R.norm(x.name).startsWith(R.norm(short)));
+  return pre.length === 1 ? pre[0] : null;
+}
 
 // movimento do Enable Banking -> linha de importação do Mealheiro
 function toRow(tx, acc, mAcc) {
@@ -71,7 +86,15 @@ function create(ctx) {
   const settingsFile = (uid) => path.join(ctx.userDir(uid), 'settings.json');
   const batchFile = (uid, id) => path.join(ctx.userDir(uid), 'batches', id + '.json');
   const ASPSPS = new Map();   // appId|país -> { at, list }
-  const RUNNING = new Set();  // utilizadores a sincronizar agora
+  const RUNNING = new Map();  // utilizador -> sincronização em curso (as seguintes esperam por ela)
+  // Escritas no banks.json uma de cada vez por utilizador: o regresso do banco, a sincronização e a página não
+  // podem apagar as alterações umas das outras.
+  const LOCKS = new Map();
+  function locked(uid, fn) {
+    const prev = LOCKS.get(uid) || Promise.resolve(), run = prev.catch(() => {}).then(fn);
+    const tail = run.catch(() => {}); LOCKS.set(uid, tail); tail.then(() => { if (LOCKS.get(uid) === tail) LOCKS.delete(uid); });
+    return run;
+  }
 
   async function load(uid) { return (await ctx.readJson(file(uid), null)) || {}; }
   const save = (uid, c) => ctx.writeJson(file(uid), c);
@@ -115,7 +138,8 @@ function create(ctx) {
   }
 
   // ---------- configuração ----------
-  async function setConfig(u, b) {
+  async function setConfig(u, b) { return locked(u.id, () => setConfig0(u, b)); }
+  async function setConfig0(u, b) {
     const c = await load(u.id);
     if (b.clear) { delete c.appId; delete c.key; delete c.app; await save(u.id, c); return { ok: true }; }
     const appId = String(b.appId || c.appId || '').trim();
@@ -155,14 +179,17 @@ function create(ctx) {
     const state = crypto.randomBytes(18).toString('base64url');
     const j = await call(cr, 'POST', '/auth', { access: { valid_until: validUntil }, aspsp: { name, country }, state, redirect_url: redirectUrl, psu_type: 'personal', language: 'pt' });
     if (!j.url) throw new BankError('O Enable Banking não devolveu o endereço do banco', 502);
-    const now = Date.now(); c.pending = Object.fromEntries(Object.entries(c.pending || {}).filter(([, p]) => now - Date.parse(p.at) < 3600e3));
-    c.pending[state] = { aspsp: { name, country }, at: new Date(now).toISOString(), relink: b.relink || null };
-    await save(u.id, c);
+    await locked(u.id, async () => {
+      const c2 = await load(u.id), now = Date.now(); c2.pending = Object.fromEntries(Object.entries(c2.pending || {}).filter(([, p]) => now - Date.parse(p.at) < 3600e3));
+      c2.pending[state] = { aspsp: { name, country }, at: new Date(now).toISOString(), relink: b.relink || null };
+      await save(u.id, c2);
+    });
     return { url: j.url };
   }
 
   // regresso do banco: troca o código por uma sessão e associa as contas às do Mealheiro
-  async function callback(u, q) {
+  async function callback(u, q) { return locked(u.id, () => callback0(u, q)); }
+  async function callback0(u, q) {
     const c = await load(u.id), p = (c.pending || {})[q.state || ''];
     const fail = async (msg) => { c.notice = { ok: false, text: msg, at: new Date().toISOString() }; await save(u.id, c); return { ok: false, text: msg }; };
     if (!p) return fail('A ligação ao banco expirou ou já foi usada. Tenta outra vez em Importar › Bancos.');
@@ -173,9 +200,17 @@ function create(ctx) {
     const st = await ctx.readJson(settingsFile(u.id), null);
     if (!st) return fail('Abre o Mealheiro uma vez antes de ligar um banco.');
     st.accounts = st.accounts || [];
-    const old = (c.links || []).find(l => l.id === p.relink) || (c.links || []).find(l => l.aspsp && l.aspsp.name === p.aspsp.name && l.aspsp.country === p.aspsp.country);
-    const oldAcc = new Map(((old && old.accounts) || []).map(a => [a.iban || a.uid, a]));
     const short = knownName(p.aspsp.name), accs = s.accounts || [];
+    if (!accs.length) {
+      call(cr, 'DELETE', '/sessions/' + encodeURIComponent(s.session_id)).catch(() => {});
+      return fail(`O ${p.aspsp.name} autorizou, mas não devolveu nenhuma conta. Em modo restrito, o Enable Banking só mostra as contas que ligaste no site dele: em enablebanking.com › API applications › a tua aplicação, liga esta conta (no Crédito Agrícola, escolhe aí também o separador da Moey, se for essa) e depois volta a carregar em «Ligar banco».`);
+    }
+    // Renovação: a ligação escolhida em «Renovar o acesso», ou outra do mesmo banco com as mesmas contas. Uma
+    // ligação do mesmo banco com outras contas (outro titular, ou a Moey pelo Crédito Agrícola) fica ao lado.
+    const ibans = new Set(accs.map(a => a.account_id && a.account_id.iban).filter(Boolean));
+    const old = (c.links || []).find(l => l.id === p.relink) || (c.links || []).find(l => l.aspsp && l.aspsp.name === p.aspsp.name && l.aspsp.country === p.aspsp.country
+      && (l.accounts || []).some(a => a.iban && ibans.has(a.iban)));
+    const oldAcc = new Map((c.links || []).flatMap(l => l.accounts || []).map(a => [a.iban || a.uid, a]));
     let created = 0;
     const accounts = accs.map(a => {
       const iban = (a.account_id && a.account_id.iban) || '', prev = oldAcc.get(iban || a.uid);
@@ -183,12 +218,11 @@ function create(ctx) {
       if (prev) for (const k of ['lastSync', 'syncedTo']) if (prev[k]) o[k] = prev[k];
       if (!o.accId || !st.accounts.some(x => x.id === o.accId)) {
         // primeiro uma conta com este IBAN; depois, se o banco só tem uma conta, a conta do Mealheiro com o nome do banco
-        let m = iban && st.accounts.find(x => x.iban === iban);
-        if (!m && short && accs.length === 1) m = st.accounts.find(x => x.name === short || (x.aliases || []).includes(short));
+        let m = matchAccount(st.accounts, iban, accs.length === 1 ? short : null);
         if (!m) {
           const base = (short || p.aspsp.name) + (accs.length > 1 ? ' ' + (o.name || iban.slice(-4)) : '');
           let nm = base; for (let i = 2; st.accounts.some(x => x.name.toLowerCase() === nm.toLowerCase()); i++) nm = base + ' (' + i + ')';
-          m = { id: 'a_' + crypto.randomBytes(5).toString('hex'), name: nm, kind: 'cash', aliases: [], icon: 'banco', color: 'azul', ccy: o.ccy || R.baseCcy(st), open: 0, hidden: false };
+          m = { id: 'a_' + crypto.randomBytes(5).toString('hex'), name: nm, kind: 'cash', aliases: [], icon: 'banco', color: 'azul', ccy: o.ccy || R.baseCcy(st), open: 0, hidden: false, fromBank: true };
           st.accounts.push(m); created++;
         }
         if (iban && !m.iban) m.iban = iban;
@@ -197,24 +231,37 @@ function create(ctx) {
       return o;
     });
     const link = { id: s.session_id, aspsp: p.aspsp, validUntil: (s.access && s.access.valid_until) || null, createdAt: new Date().toISOString(), status: 'ok', accounts };
-    c.links = (c.links || []).filter(l => l !== old); c.links.push(link);
+    // a mesma conta do banco não fica em duas ligações
+    c.links = (c.links || []).filter(l => l !== old).map(l => ({ ...l, accounts: (l.accounts || []).filter(a => !(a.iban && ibans.has(a.iban))) })).filter(l => l.accounts.length || !(l.aspsp && l.aspsp.name === p.aspsp.name));
+    c.links.push(link);
     // a sessão antiga do mesmo banco deixa de servir: fecha-a no Enable Banking (se ainda estiver aberta)
     if (old && old.id !== link.id) call(cr, 'DELETE', '/sessions/' + encodeURIComponent(old.id)).catch(() => {});
     await ctx.writeJson(settingsFile(u.id), st); ctx.touched(u.id);
-    const text = `${p.aspsp.name} ligado: ${accounts.length} conta${accounts.length === 1 ? '' : 's'}${created ? ` (${created} nova${created === 1 ? '' : 's'} no Mealheiro)` : ''}. A ir buscar os movimentos…`;
+    const text = `${p.aspsp.name} ligado${old ? ' outra vez' : ''}: ${accounts.length} conta${accounts.length === 1 ? '' : 's'}${created ? ` (${created} nova${created === 1 ? '' : 's'} no Mealheiro)` : ''}. A ir buscar os movimentos…`;
     c.notice = { ok: true, text, at: new Date().toISOString() };
     await save(u.id, c);
     return { ok: true, text, link: link.id };
   }
 
-  async function setAccount(u, b) {
-    const c = await load(u.id), st = (await ctx.readJson(settingsFile(u.id), null)) || {};
+  async function setAccount(u, b) { return locked(u.id, () => setAccount0(u, b)); }
+  async function setAccount0(u, b) {
+    const c = await load(u.id), state = await ctx.loadState(u), st = state.settings || {};
     const a = (c.links || []).flatMap(l => l.accounts || []).find(x => x.uid === b.uid); if (!a) throw new BankError('Conta do banco não encontrada', 404);
-    if (b.accId !== undefined) { if (!(st.accounts || []).some(x => x.id === b.accId)) throw new BankError('Conta do Mealheiro não encontrada', 400); a.accId = b.accId; }
     if (b.on !== undefined) a.on = !!b.on;
-    await save(u.id, c); return { ok: true };
+    let moved = null;
+    if (b.accId !== undefined) {
+      const mAcc = (st.accounts || []).find(x => x.id === b.accId); if (!mAcc) throw new BankError('Conta do Mealheiro não encontrada', 400);
+      if (a.iban) for (const x of (st.accounts || [])) if (x.iban === a.iban && x.id !== mAcc.id) delete x.iban;
+      if (a.iban) mAcc.iban = a.iban;
+      a.accId = b.accId;
+      // os movimentos que já vieram do banco passam para a conta escolhida (sem repetir os dos extratos dela)
+      moved = await reconcile(u.id, st, state.batches, a, mAcc);
+      await ctx.writeJson(settingsFile(u.id), st); if (moved.changed) ctx.touched(u.id);
+    }
+    await save(u.id, c); return { ok: true, ...(moved ? { movidos: moved.moved, repetidos: moved.dropped } : {}) };
   }
-  async function unlink(u, id) {
+  async function unlink(u, id) { return locked(u.id, () => unlink0(u, id)); }
+  async function unlink0(u, id) {
     const c = await load(u.id), l = (c.links || []).find(x => x.id === id); if (!l) throw new BankError('Ligação não encontrada', 404);
     const cr = creds(c); if (cr) await call(cr, 'DELETE', '/sessions/' + encodeURIComponent(id)).catch(() => {});
     c.links = c.links.filter(x => x !== l); await save(u.id, c);
@@ -236,19 +283,46 @@ function create(ctx) {
     const v = pick && pick.balance_amount ? parseFloat(pick.balance_amount.amount) : NaN; return isFinite(v) ? round2(v) : null;
   }
 
+  // uma importação por conta bancária; pelo IBAN, para continuar a mesma quando o banco é ligado outra vez
+  const batchId = (acc) => 'b_eb_' + sha(acc.iban || acc.uid).slice(0, 16);
+  // movimentos da mesma conta que vieram de ficheiros importados: o banco devolve-os outra vez, com outros
+  // identificadores. Até à data do último desses, um movimento do banco só entra se não houver lá um igual
+  // (mesma data e valor), contando repetições.
+  function filePool(st, batches, mAcc) {
+    const fileRows = R.mergedRows(batches).filter(r => r.src !== 'eb' && r.src !== 'degiro' && R.accOfRow(st, r) === mAcc);
+    const fileTo = fileRows.reduce((m, r) => r.date > m ? r.date : m, '');
+    const pool = new Map(); for (const r of fileRows) { const k = r.date + '|' + round2(r.amount); pool.set(k, (pool.get(k) || 0) + 1); }
+    return { fileTo, dup: (r) => { if (r.date > fileTo) return false; const k = r.date + '|' + round2(r.amount), n = pool.get(k) || 0; if (n > 0) { pool.set(k, n - 1); return true; } return false; } };
+  }
+  // Movimentos do banco que estão noutra conta do Mealheiro (a associação mudou): passam para a conta certa e
+  // saem os que repetem os extratos dela. Uma conta criada pela ligação que fica vazia desaparece.
+  async function reconcile(uid, st, batches, acc, mAcc) {
+    const bt = batches.find(b => b.id === batchId(acc)), out = { moved: 0, dropped: 0, changed: false };
+    if (!bt || !(bt.rows || []).some(r => r.accId !== mAcc.id)) return out;
+    const others = batches.filter(b => b !== bt), fp = filePool(st, others, mAcc), olds = new Set(), keep = [];
+    for (const r of bt.rows.slice().sort((x, y) => x.date.localeCompare(y.date))) {
+      if (r.accId === mAcc.id) { keep.push(r); continue; }
+      olds.add(r.accId);
+      if (fp.dup(r)) { out.dropped++; if (st.overrides) delete st.overrides[r.id]; if (st.splits) delete st.splits[r.id]; continue; }
+      r.accId = mAcc.id; r.account = mAcc.name; out.moved++; keep.push(r);
+    }
+    bt.rows = keep.sort((x, y) => (x.order || 0) - (y.order || 0)); bt.account = mAcc.name; out.changed = true;
+    if (bt.rows.length) { const ds = bt.rows.map(r => r.date).sort(); bt.from = ds[0]; bt.to = ds.at(-1); bt.count = bt.rows.length; await ctx.writeJson(batchFile(uid, bt.id), ctx.checkBatch(bt, bt.id)); }
+    else { await require('node:fs/promises').rm(batchFile(uid, bt.id), { force: true }); batches.splice(batches.indexOf(bt), 1); }
+    const used = new Set(R.mergedRows(batches).map(r => r.accId).filter(Boolean));
+    st.accounts = (st.accounts || []).filter(a => !(olds.has(a.id) && a.fromBank && !used.has(a.id)
+      && !R.mergedRows(batches).some(r => R.accOfRow(st, r) === a) && !(st.trades || []).some(t => t.acc === a.id) && !(st.vals || []).some(v => v.acc === a.id)));
+    return out;
+  }
+
   // uma conta: devolve o número de movimentos novos
   async function syncAccount(uid, cr, st, batches, acc) {
     const mAcc = (st.accounts || []).find(x => x.id === acc.accId); if (!mAcc) throw new BankError('A conta do Mealheiro associada já não existe: escolhe outra', 400);
-    // uma importação por conta bancária; pelo IBAN, para continuar a mesma quando o banco é ligado outra vez
-    const bid = 'b_eb_' + sha(acc.iban || acc.uid).slice(0, 16);
+    const rec = await reconcile(uid, st, batches, acc, mAcc);
+    const bid = batchId(acc);
     let bt = batches.find(b => b.id === bid);
     const all = R.mergedRows(batches), have = new Set(all.map(r => r.id));
-    // movimentos da mesma conta que vieram de ficheiros importados: o banco devolve-os outra vez, com outros
-    // identificadores. Até à data do último desses, um movimento do banco só entra se não houver lá um igual
-    // (mesma data e valor), contando repetições.
-    const fileRows = all.filter(r => r.src !== 'eb' && r.src !== 'degiro' && R.accOfRow(st, r) === mAcc);
-    const fileTo = fileRows.reduce((m, r) => r.date > m ? r.date : m, '');
-    const pool = new Map(); for (const r of fileRows) { const k = r.date + '|' + round2(r.amount); pool.set(k, (pool.get(k) || 0) + 1); }
+    const { fileTo, dup } = filePool(st, batches.filter(b => b !== bt), mAcc);
     const mine = bt ? bt.rows || [] : [];
     const last = [acc.syncedTo, ...mine.map(r => r.date)].filter(Boolean).sort().at(-1) || fileTo;
     const q = { transaction_status: 'BOOK' };
@@ -259,12 +333,12 @@ function create(ctx) {
     const fresh = [];
     for (const tx of txs.filter(t => !t.status || t.status === 'BOOK').reverse()) {
       const r = toRow(tx, acc, mAcc); if (!r || have.has(r.id)) continue;
-      if (r.date <= fileTo) { const k = r.date + '|' + r.amount, n = pool.get(k) || 0; if (n > 0) { pool.set(k, n - 1); continue; } }
+      if (dup(r)) continue;
       have.add(r.id); fresh.push(r);
     }
     const maxDate = txs.map(t => t.booking_date || t.value_date).filter(Boolean).sort().at(-1);
     if (maxDate) acc.syncedTo = String(maxDate).slice(0, 10);
-    if (!fresh.length) return { added: 0 };
+    if (!fresh.length) return { added: 0, changed: rec.changed };
     fresh.sort((a, b) => a.date.localeCompare(b.date));
     // sem saldo depois de cada movimento: o saldo atual do banco fica no mais recente, para o saldo da conta bater certo
     if (!fresh.some(r => r.balance != null)) { try { const b = await closingBalance(cr, acc.uid); if (b != null) fresh.at(-1).balance = b; } catch (_) { /* fica sem saldo */ } }
@@ -273,16 +347,20 @@ function create(ctx) {
     for (const r of fresh) { r.order = ++order; bt.rows.push(r); }
     const ds = bt.rows.map(r => r.date).sort(); bt.from = ds[0]; bt.to = ds.at(-1); bt.count = bt.rows.length; bt.account = mAcc.name; bt.syncedAt = new Date().toISOString();
     await ctx.writeJson(batchFile(uid, bt.id), ctx.checkBatch(bt, bt.id));
-    return { added: fresh.length, ids: fresh.map(r => r.id), batch: bt };
+    return { added: fresh.length, ids: fresh.map(r => r.id), batch: bt, changed: true };
   }
 
-  async function sync(u, opts = {}) {
-    if (RUNNING.has(u.id)) throw new BankError('Já está a sincronizar: espera uns segundos', 409);
-    RUNNING.add(u.id);
-    try {
+  // uma sincronização de cada vez por utilizador: as seguintes esperam pela que está a correr
+  function sync(u, opts = {}) {
+    const prev = RUNNING.get(u.id) || Promise.resolve(), run = prev.catch(() => {}).then(() => sync0(u, opts));
+    const tail = run.catch(() => {}); RUNNING.set(u.id, tail); tail.then(() => { if (RUNNING.get(u.id) === tail) RUNNING.delete(u.id); });
+    return run;
+  }
+  async function sync0(u, opts) {
+    {
       const c = await load(u.id), cr = creds(c); if (!cr) throw new BankError('Configura primeiro a aplicação do Enable Banking', 400);
       const state = await ctx.loadState(u), st = state.settings; if (!st) throw new BankError('Abre o Mealheiro uma vez antes de sincronizar', 400);
-      const batches = state.batches, res = { added: 0, accounts: [], errors: [] }, newIds = new Set();
+      const batches = state.batches, res = { added: 0, accounts: [], errors: [] }, newIds = new Set(); let dirty = false;
       for (const l of (c.links || [])) {
         if (opts.link && l.id !== opts.link) continue;
         const left = l.validUntil ? Date.parse(l.validUntil) - Date.now() : 1;
@@ -293,6 +371,7 @@ function create(ctx) {
           try {
             const r = await syncAccount(u.id, cr, st, batches, a);
             a.lastSync = new Date().toISOString(); a.lastNew = r.added; a.error = null; l.error = null; l.status = 'ok';
+            if (r.changed) dirty = true;
             res.added += r.added; res.accounts.push({ conta: label, novos: r.added }); for (const id of (r.ids || [])) newIds.add(id);
           } catch (e) {
             a.error = e.message; res.errors.push(label + ': ' + e.message);
@@ -301,19 +380,27 @@ function create(ctx) {
           }
         }
       }
-      if (newIds.size) {
+      if (newIds.size || dirty) {
         // classifica os novos com as regras, como numa importação de ficheiro
         const rules = R.compileAll(st); st.overrides = st.overrides || {};
         for (const t of R.movements(st, batches)) if (newIds.has(t.id) && !st.overrides[t.id]) { const r = R.byRules(rules, t); st.overrides[t.id] = { category: r.category, sub: r.sub, kind: r.kind, auto: true }; }
         await ctx.writeJson(settingsFile(u.id), st);
         ctx.touched(u.id);
       }
-      if (opts.auto) c.lastAuto = new Date().toISOString();
-      const fresh = await load(u.id); fresh.links = c.links; if (opts.auto) fresh.lastAuto = c.lastAuto;
-      if (opts.notice) fresh.notice = { ok: !res.errors.length, text: `${res.added} movimento${res.added === 1 ? '' : 's'} novo${res.added === 1 ? '' : 's'}${res.errors.length ? '. ' + res.errors.join('; ') : '.'}`, at: new Date().toISOString() };
-      await save(u.id, fresh);
+      // guarda só o estado da sincronização, por cima do que estiver gravado agora (ligações novas ou apagadas entretanto ficam)
+      await locked(u.id, async () => {
+        const fresh = await load(u.id);
+        for (const l of (c.links || [])) {
+          const fl = (fresh.links || []).find(x => x.id === l.id); if (!fl) continue;
+          fl.status = l.status; fl.error = l.error || null;
+          for (const a of (l.accounts || [])) { const fa = (fl.accounts || []).find(x => x.uid === a.uid); if (fa) for (const k of ['lastSync', 'lastNew', 'error', 'syncedTo']) fa[k] = a[k] ?? null; }
+        }
+        if (opts.auto) fresh.lastAuto = new Date().toISOString();
+        if (opts.notice) fresh.notice = { ok: !res.errors.length, text: `${res.added} movimento${res.added === 1 ? '' : 's'} novo${res.added === 1 ? '' : 's'}${res.errors.length ? '. ' + res.errors.join('; ') : '.'}`, at: new Date().toISOString() };
+        await save(u.id, fresh);
+      });
       return res;
-    } finally { RUNNING.delete(u.id); }
+    }
   }
 
   // aviso de consentimento a acabar ou expirado (para mostrar no Resumo)
@@ -345,4 +432,4 @@ function create(ctx) {
   return { status, setConfig, aspsps, connect, callback, setAccount, unlink, sync, warnings, tick, start };
 }
 
-module.exports = { create, makeJwt, toRow, knownName, BankError };
+module.exports = { create, makeJwt, toRow, knownName, matchAccount, BankError };

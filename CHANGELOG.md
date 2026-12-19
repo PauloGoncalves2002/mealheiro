@@ -10,6 +10,17 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.16.2 — 2026-12-19
+
+- Bancos: ligar outra vez o mesmo banco com outras contas (por exemplo a Moey, que entra pelo Crédito Agrícola) junta
+  uma ligação nova em vez de substituir a anterior. Só «Renovar o acesso», ou as mesmas contas, substitui.
+- Bancos: a sincronização e o regresso do banco ao mesmo tempo já não apagam ligações.
+- Bancos: quando o banco não devolve contas (contas por ligar no site do Enable Banking), não fica uma ligação vazia e
+  a página explica o que fazer.
+- Bancos: a conta do Mealheiro é reconhecida também pelo número de conta no nome (ex.: «Crédito Agrícola ·1630»).
+- Bancos: mudar a conta do Mealheiro associada passa para lá os movimentos que já vieram do banco, sem repetir os dos
+  extratos, e apaga a conta criada pela ligação se ficar vazia.
+
 ## 0.16.1 — 2026-12-19
 
 - O endereço de regresso dos bancos passa a sair com `https://` atrás do Cloudflare Tunnel ou de outro proxy, mesmo

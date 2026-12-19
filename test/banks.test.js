@@ -14,7 +14,7 @@ const PEM = privateKey.export({ type: 'pkcs8', format: 'pem' });
 const APP = '12345678-1234-1234-1234-123456789012';
 
 // ---------- Enable Banking a fingir ----------
-const EB = { calls: [], tx: [], balances: [], validDays: 180, fail: null };
+const EB = { calls: [], tx: [], balances: [], validDays: 180, fail: null, accounts: null, byAcc: {} };
 function verify(auth) {
   const [h, b, s] = String(auth || '').replace(/^Bearer /, '').split('.');
   if (!s) return false;
@@ -32,7 +32,7 @@ const ebServer = http.createServer(async (req, res) => {
   if (u.pathname === '/aspsps') return j(200, { aspsps: [{ name: 'Caixa Geral de Depositos', country: 'PT', maximum_consent_validity: 15552000 }, { name: 'Banco Teste', country: 'PT', maximum_consent_validity: 7776000 }] });
   if (u.pathname === '/auth') { const b = JSON.parse(body); return j(200, { url: 'https://banco.example/auth?state=' + b.state, authorization_id: 'x' }); }
   if (u.pathname === '/sessions' && req.method === 'POST') return j(200, { session_id: 'sess-' + EB.calls.length, access: { valid_until: new Date(Date.now() + EB.validDays * 864e5).toISOString() },
-    aspsp: { name: 'Caixa Geral de Depositos', country: 'PT' }, accounts: [{ uid: 'acc-1', account_id: { iban: 'PT50000000000000000000001' }, name: 'Conta à ordem', currency: 'EUR' }] });
+    aspsp: { name: 'Caixa Geral de Depositos', country: 'PT' }, accounts: EB.accounts || [{ uid: 'acc-1', account_id: { iban: 'PT50000000000000000000001' }, name: 'Conta à ordem', currency: 'EUR' }] });
   if (u.pathname.startsWith('/sessions/') && req.method === 'DELETE') return j(200, { message: 'OK' });
   if (u.pathname === '/accounts/acc-1/transactions') {
     // duas páginas: a primeira devolve uma chave de continuação
@@ -41,6 +41,7 @@ const ebServer = http.createServer(async (req, res) => {
     if (!u.searchParams.get('continuation_key') && L.length > 2) return j(200, { transactions: L.slice(0, 2), continuation_key: 'k2' });
     return j(200, { transactions: u.searchParams.get('continuation_key') ? L.slice(2) : L });
   }
+  if (/^\/accounts\/(ca|moey)\/transactions$/.test(u.pathname)) return j(200, { transactions: EB.byAcc[u.pathname.split('/')[2]] || [] });
   if (u.pathname === '/accounts/acc-1/balances') return j(200, { balances: EB.balances });
   j(404, { error: 'NOT_FOUND' });
 });
@@ -185,6 +186,65 @@ test('Enable Banking: configurar, ligar, sincronizar sem duplicados', async () =
   assert.strictEqual((await a('GET', 'api/banks')).body.links[0].accounts[0].on, false);
   assert.strictEqual((await a('DELETE', 'api/banks/links/' + encodeURIComponent(st.body.links[0].id))).status, 200);
   assert.strictEqual((await a('GET', 'api/banks')).body.links.length, 0);
+});
+
+const stateOf = (q) => new URL(q).searchParams.get('state');
+async function waitIdle(a) { for (let i = 0; i < 100; i++) { const r = await a('GET', 'api/banks'); if (!r.body.running) return r.body; await new Promise(x => setTimeout(x, 30)); } throw new Error('não acabou'); }
+
+test('Enable Banking: dois logins no mesmo banco, conta sem contas e mudança de conta', async () => {
+  const a = client();
+  assert.strictEqual((await a('POST', 'api/auth/login', { username: 'ana', password: 'palavra-passe-1' })).status, 200);
+  const st0 = (await a('GET', 'api/state')).body.settings;
+  st0.accounts.push({ id: 'a_ca', name: 'Crédito Agrícola ·1630', kind: 'cash', aliases: ['Crédito Agrícola ·1630'], ccy: 'EUR', open: 0 },
+    { id: 'a_moey', name: 'Moey', kind: 'cash', aliases: ['Moey'], ccy: 'EUR', open: 0 });
+  assert.strictEqual((await a('PUT', 'api/settings', st0)).status, 200);
+  assert.strictEqual((await a('PUT', 'api/batches/b_ca_1', { rows: [{ id: 'ca-1', src: 'ca', account: 'Crédito Agrícola ·1630', date: '2026-11-10', desc: 'COMPRA', amount: -5 }] })).status, 200);
+  EB.byAcc = { ca: [tx('c2', '2026-12-01', 9, 'DBIT', 'LIDL'), tx('c1', '2026-11-10', 5, 'DBIT', 'COMPRA')], moey: [tx('m1', '2026-12-03', 20, 'CRDT', 'MBWAY')] };
+
+  // login sem contas ligadas no site do Enable Banking: não cria ligação e explica porquê
+  EB.accounts = [];
+  let c = await a('POST', 'api/banks/connect', { aspsp: 'Banco Teste' });
+  await a('GET', 'bancos/retorno?code=x&state=' + stateOf(c.body.url));
+  let st = await waitIdle(a);
+  assert.strictEqual(st.links.length, 0); assert.match(st.notice.text, /não devolveu nenhuma conta/);
+
+  // Crédito Agrícola: a conta «·1630» é reconhecida pelo número de conta dentro do IBAN (…1630 + 2 dígitos de controlo)
+  EB.accounts = [{ uid: 'ca', account_id: { iban: 'PT50004500000000000163006' }, name: 'PAULO', currency: 'EUR' }];
+  c = await a('POST', 'api/banks/connect', { aspsp: 'Banco Teste' });
+  await a('GET', 'bancos/retorno?code=x&state=' + stateOf(c.body.url));
+  // logo a seguir, o segundo login no mesmo banco (a Moey), enquanto a primeira sincronização corre
+  EB.accounts = [{ uid: 'moey', account_id: { iban: 'PT50004500000000000999901' }, name: 'MOEY', currency: 'EUR' }];
+  c = await a('POST', 'api/banks/connect', { aspsp: 'Banco Teste' });
+  await a('GET', 'bancos/retorno?code=y&state=' + stateOf(c.body.url));
+  st = await waitIdle(a);
+  const ts = st.links.filter(l => l.aspsp.name === 'Banco Teste');
+  assert.strictEqual(ts.length, 2, 'as duas ligações do mesmo banco ficam');
+  const ca = ts.flatMap(l => l.accounts).find(x => x.uid === 'ca'), mo = ts.flatMap(l => l.accounts).find(x => x.uid === 'moey');
+  assert.strictEqual(ca.accId, 'a_ca'); assert.ok(ca.lastSync, 'a sincronização da primeira não se perdeu');
+  assert.ok(mo.lastSync);
+  let state = (await a('GET', 'api/state')).body;
+  const bCa = state.batches.find(b => b.rows.some(r => r.src === 'eb' && r.accId === 'a_ca'));
+  assert.deepStrictEqual(bCa.rows.map(r => r.desc), ['LIDL'], 'o movimento do extrato não se repete');
+
+  // a Moey foi para uma conta nova; ao escolher a conta «Moey», os movimentos passam para lá e a conta nova desaparece
+  assert.notStrictEqual(mo.accId, 'a_moey');
+  const tmp = mo.accId;
+  const r = await a('PUT', 'api/banks/account', { uid: 'moey', accId: 'a_moey' });
+  assert.strictEqual(r.status, 200); assert.strictEqual(r.body.movidos, 1);
+  state = (await a('GET', 'api/state')).body;
+  assert.ok(state.batches.some(b => b.rows.some(x => x.src === 'eb' && x.accId === 'a_moey' && x.account === 'Moey')));
+  assert.ok(!state.settings.accounts.some(x => x.id === tmp), 'a conta criada pela ligação, vazia, sai');
+  for (const l of ts) assert.strictEqual((await a('DELETE', 'api/banks/links/' + encodeURIComponent(l.id))).status, 200);
+});
+
+test('Enable Banking: conta do Mealheiro pelo IBAN, número de conta ou nome do banco', () => {
+  const B = require('../server/banks.js');
+  const L = [{ id: '1', name: 'Crédito Agrícola ·1630' }, { id: '2', name: 'Moey', iban: 'PT50X' }, { id: '3', name: 'Caixa Geral de Depósitos' }];
+  assert.strictEqual(B.matchAccount(L, 'PT50X', null).id, '2');
+  assert.strictEqual(B.matchAccount(L, 'PT50 0045 0000 0000 0001 6300 6', null).id, '1');
+  assert.strictEqual(B.matchAccount(L, 'PT50000000000000000000099', 'Caixa Geral de Depósitos').id, '3');
+  assert.strictEqual(B.matchAccount(L, 'PT50000000000000000000099', 'Crédito Agrícola').id, '1');
+  assert.strictEqual(B.matchAccount(L, 'PT50000000000000000000099', null), null);
 });
 
 test('Enable Banking: conversão de um movimento', () => {
