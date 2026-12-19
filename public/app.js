@@ -1417,7 +1417,7 @@ function vBanks(D){
       <td>${esc(fmtWhen(a.lastSync))}${a.lastNew!=null?`<div class="mut" style="font-size:12px">${a.lastNew} novos</div>`:''}${a.error?`<div class="neg" style="font-size:12px">${esc(a.error)}</div>`:''}</td></tr>`).join('');
     return `<div class="card" data-link="${esc(l.id)}"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(l.aspsp.name)}</h2><span>${st}</span></div>
       ${l.error?`<div class="warn" style="margin:8px 0">${esc(l.error)}</div>`:''}
-      <div class="tw"><table><thead><tr><th></th><th>Conta no banco</th><th>Conta no Mealheiro</th><th>Última sincronização</th></tr></thead><tbody>${rows||'<tr><td colspan="4" class="mut">O banco não devolveu contas.</td></tr>'}</tbody></table></div>
+      <div class="tw"><table><thead><tr><th></th><th>Conta no banco</th><th>Conta no Mealheiro</th><th>Última sincronização</th></tr></thead><tbody>${rows||'<tr><td colspan="4" class="mut">O banco não devolveu contas. Em modo restrito, liga-as primeiro no site do Enable Banking (a tua aplicação › Activate by linking accounts), depois carrega em «Renovar o acesso».</td></tr>'}</tbody></table></div>
       <div class="row" style="margin-top:8px"><button class="b pri ebsync" ${B.running||l.status==='expired'?'disabled':''}>${ico('redo')} Sincronizar agora</button><button class="b ebrenew">${l.status==='expired'?'Voltar a ligar':'Renovar o acesso'}</button><button class="b ebdel">Desligar</button></div></div>`;
   }).join('');
   const run=B.running?'<div class="mut" style="margin:8px 0">A ir buscar os movimentos ao banco…</div>':'';
