@@ -629,13 +629,14 @@ async function initDb(){
     // a aparência guardada na conta passa a valer também neste browser
     if(S.settings.ui&&window.MealheiroUI) MealheiroUI.set(S.settings.ui,true);
     try{ S.ai=await api('ai'); }catch(_){ S.ai=null; }
+    loadBanks();
   }catch(e){ console.warn('servidor indisponível',e); S.dbOk=false; throw e; }
 }
 // Dados alterados fora da página (servidor MCP): volta a ler tudo do servidor e redesenha.
 let reloading=null;
-function reloadData(){ return reloading||(reloading=(async()=>{
+function reloadData(quiet){ return reloading||(reloading=(async()=>{
   try{ S.batches={}; S.settings={rules:[],overrides:{},prices:{},eurusd:null,cats:null,splits:{},catAlias:{},subAlias:{},catDel:[],tickers:{},quotes:{}}; CACHE=null;
-    await initDb(); rebuildRules(); CACHE=null; closeModal(); render(); toast('Os dados foram alterados fora desta página (por exemplo, por um assistente via MCP). A página foi atualizada.'); }
+    await initDb(); rebuildRules(); CACHE=null; closeModal(); render(); if(!quiet) toast('Os dados foram alterados fora desta página (por exemplo, por um assistente via MCP ou a sincronização com os bancos). A página foi atualizada.'); }
   catch(e){ console.warn('recarregar',e); } finally{ reloading=null; } })()); }
 async function checkExternal(){ if(!S.dbOk||!S.rev||document.hidden||S.busy||document.querySelector('.modal')) return; try{ const r=await api('rev'); if(r&&r.rev>S.rev) await reloadData(); }catch(_){} }
 document.addEventListener('visibilitychange',checkExternal); window.addEventListener('focus',checkExternal); setInterval(checkExternal,30000);
@@ -1127,6 +1128,7 @@ function vResumo(D){
   const unc=D.bank.filter(t=>t.category===OUT&&t.sub===NOCAT&&!t.manual).length;
   if(unc) alerts.push(`${unc} movimentos em "Outros / sem categoria" — revê no separador Movimentos.`);
   if(unp.length) alerts.push(`${unp.length} transferências próprias sem par entre contas importadas (provavelmente para/da corretora ou de extratos em falta).`);
+  for(const l of bankWarn()) alerts.push(l.status==='expired'?`O acesso ao banco ${l.aspsp} expirou: volta a ligá-lo em Importar › Bancos para continuar a receber os movimentos.`:`O acesso ao banco ${l.aspsp} acaba ${l.daysLeft<=0?'hoje':l.daysLeft===1?'amanhã':'daqui a '+l.daysLeft+' dias'}: renova-o em Importar › Bancos.`);
   for(const mo of Object.values(D.accs)){ if(mo.src!=='moey'||!mo.months.size) continue; const ms=[...mo.months].sort(), miss=monthsBetween(ms[0],ms.at(-1)).filter(m=>!mo.months.has(m)); if(miss.length) alerts.push('Meses em falta em '+mo.name+': '+miss.map(mLabel).join(', ')); }
   return `${alerts.length?`<div class="warn">${alerts.map(esc).join('<br>')}</div>`:''}
   ${periodBar(D)}
@@ -1353,6 +1355,7 @@ function vPatAcc(D,a){
 }
 function vImp(D){
   if(S.sec.imp==='fmt') return subnav('imp')+vFormats(D);
+  if(S.sec.imp==='bank') return subnav('imp')+vBanks(D);
   const bl=batchList().filter(b=>b.id!==MANUAL_BATCH).reverse();
   const accs=Object.values(D.accs);
   const pz=S.settings.parsers, fm=S.settings.formats||[], cur=S.impFmt||'auto';
@@ -1368,6 +1371,77 @@ function vImp(D){
   <div class="card"><h2>Importações</h2><div class="tw"><table><thead><tr><th>Ficheiro</th><th>Origem</th><th>Período</th><th class="n">Linhas</th><th></th></tr></thead><tbody>
    ${bl.map(b=>`<tr><td>${esc(b.filename)}</td><td>${esc(b.account||b.source)}</td><td>${b.from}→${b.to}</td><td class="n">${b.count}</td><td><button class="b del" data-id="${esc(b.id)}">Remover</button></td></tr>`).join('')||'<tr><td colspan="5" class="mut">Nada importado.</td></tr>'}</tbody></table></div></div>
   ${(!bl.length)?emptyState():''}`;
+}
+// ---------- bancos ligados diretamente (Enable Banking) ----------
+const bankWarn=()=>((S.banks&&S.banks.links)||[]).filter(l=>l.warn).map(l=>({aspsp:l.aspsp.name,daysLeft:l.daysLeft,status:l.status}));
+let bankPoll=null;
+async function loadBanks(){ try{ S.banks=await api('banks'); }catch(e){ S.banks={error:e.message}; }
+  clearTimeout(bankPoll); if(S.banks&&S.banks.running) bankPoll=setTimeout(async()=>{ await loadBanks(); if(!S.banks.running) await reloadData(true); if(S.tab==='imp'||S.tab==='resumo') render(); },4000);
+  if((S.tab==='imp'&&S.sec.imp==='bank')||(S.tab==='resumo'&&bankWarn().length)) render(); }
+async function loadAspsps(){ S.aspsps='loading'; try{ S.aspsps=(await api('banks/aspsps?country=PT')).aspsps; }catch(e){ S.aspsps={error:e.message}; } render(); }
+const fmtWhen=iso=>{ if(!iso) return 'nunca'; try{ return new Date(iso).toLocaleString('pt-PT',{dateStyle:'short',timeStyle:'short'}); }catch(_){ return iso; } };
+function vBanks(D){
+  const B=S.banks;
+  if(!B){ setTimeout(loadBanks,0); return '<div class="card">A carregar…</div>'; }
+  if(B.error) return `<div class="card"><h2>Bancos</h2><div class="warn">${esc(B.error)}</div></div>`;
+  const accs=(S.settings.accounts||[]).filter(a=>accKind(a)==='cash');
+  const regOk=B.app&&B.app.redirectUrls&&B.app.redirectUrls.includes(B.redirectUrl);
+  const intro=`<div class="mut" style="margin-bottom:8px">O Mealheiro vai buscar os movimentos diretamente ao banco, pelo <a href="https://enablebanking.com" target="_blank" rel="noopener">Enable Banking</a> (um serviço autorizado ao abrigo da diretiva europeia PSD2), em vez de importares extratos. O acesso é só de leitura, autorizado por ti no site ou na app do banco, e dura até 180 dias; depois renova-se com um clique. Os movimentos novos chegam uma vez por dia (depois das ${B.syncHour} h) e são classificados pelas tuas regras.</div>`;
+  const notice=B.notice?`<div class="${B.notice.ok?'mut':'warn'}" style="margin:8px 0">${esc(B.notice.text)}</div>`:'';
+  const cfgForm=`<div class="row" style="margin-top:8px"><input id="ebapp" placeholder="ID da aplicação (Application ID)" value="${esc(B.from==='user'?B.appId:'')}" autocomplete="off" style="min-width:320px"></div>
+   <div class="row"><label class="b" style="cursor:pointer">Escolher a chave privada (.pem)…<input type="file" id="ebpemf" accept=".pem,.key,.txt" style="display:none"></label><span class="mut" id="ebpemn">${B.hasKey?'Chave guardada (escolhe outra para a trocar)':'Nenhuma chave escolhida'}</span></div>
+   <details><summary class="mut">Ou cola o conteúdo da chave</summary><textarea id="ebpem" rows="4" style="width:100%;margin-top:6px;font:12px monospace;background:var(--surface);color:var(--t1);border:1px solid var(--line);border-radius:8px" placeholder="-----BEGIN PRIVATE KEY-----"></textarea></details>
+   <div class="row" style="margin-top:8px"><button class="b pri" id="ebsave">Guardar e testar</button>${B.hasKey?'<button class="b" id="ebclear">Apagar a configuração</button>':''}</div><div class="mut" id="ebmsg"></div>`;
+  const steps=`<ol class="mut" style="margin:6px 0 8px 18px;padding:0">
+    <li>Cria uma conta em <a href="https://enablebanking.com/sign-in/" target="_blank" rel="noopener">enablebanking.com</a> e confirma o email.</li>
+    <li>Em <a href="https://enablebanking.com/cp/applications" target="_blank" rel="noopener">API applications</a>, regista uma aplicação nova em <b>Production</b>, com a geração de chave no browser, e com este endereço de regresso (Allowed redirect URLs):<br><code style="word-break:break-all;user-select:all">${esc(B.redirectUrl)}</code></li>
+    <li>O browser descarrega a chave privada (ficheiro <code>.pem</code>). Guarda-a bem: não volta a ser mostrada.</li>
+    <li>Na aplicação, carrega em <b>Activate by linking accounts</b> e liga as tuas contas do banco (fica ativa em modo restrito, grátis para uso pessoal).</li>
+    <li>Copia aqui o <b>Application ID</b> e escolhe o ficheiro <code>.pem</code>.</li></ol>`;
+  let cfg;
+  if(!B.configured||S.ebEdit) cfg=`<div class="card"><h2>Ligação aos bancos</h2>${intro}${steps}${cfgForm}</div>`;
+  else cfg=`<div class="card"><h2>Ligação aos bancos</h2>${intro}
+    <div>${B.from==='server'?'A usar a aplicação do Enable Banking configurada no servidor.':`Aplicação <b>${esc(B.app&&B.app.name||B.appId)}</b>${B.app?` · ${esc(B.app.environment||'')}${B.app.active===false?' · <span class="neg">inativa (liga as contas no Enable Banking)</span>':''}`:''}`}</div>
+    <div class="mut" style="margin-top:4px">Endereço de regresso: <code style="word-break:break-all;user-select:all">${esc(B.redirectUrl)}</code>${B.app&&B.app.redirectUrls?(regOk?' <span class="pos">registado</span>':' <span class="neg">não está registado na aplicação do Enable Banking: acrescenta-o lá, tal e qual</span>'):''}</div>
+    <div class="row" style="margin-top:8px"><button class="b" id="ebedit">${B.from==='server'?'Usar a minha aplicação':'Mudar o ID ou a chave'}</button></div></div>`;
+  if(!B.configured||S.ebEdit) return cfg+notice;
+  const A=S.aspsps;
+  if(A===undefined) setTimeout(loadAspsps,0);
+  const pick=Array.isArray(A)?`<select id="ebbank"><option value="">Escolhe o banco…</option>${A.map(a=>`<option value="${esc(a.name)}">${esc(a.name)}${a.beta?' (beta)':''}</option>`).join('')}</select><button class="b pri" id="ebgo">Ligar banco</button>`
+    :A&&A.error?`<span class="neg">${esc(A.error)}</span> <button class="b" id="ebaspr">Tentar de novo</button>`:'<span class="mut">A carregar a lista de bancos…</span>';
+  const connect=`<div class="card"><h2>Ligar um banco</h2><div class="mut" style="margin-bottom:8px">Vais para o site do banco para autorizar o acesso (com a app do banco ou o código por SMS) e voltas aqui. Em modo restrito, o Enable Banking só deixa ler as contas que ligaste na aplicação.</div><div class="row">${pick}</div></div>`;
+  const links=(B.links||[]).map(l=>{
+    const st=l.status==='expired'?'<span class="neg">acesso expirado</span>':l.warn?`<span class="neg">acaba daqui a ${Math.max(0,l.daysLeft)} dias</span>`:`<span class="pos">ativo</span> · até ${esc((l.validUntil||'').slice(0,10))} (${l.daysLeft} dias)`;
+    const rows=l.accounts.map(a=>`<tr data-uid="${esc(a.uid)}"><td><input type="checkbox" class="ebon" ${a.on?'checked':''} title="Sincronizar esta conta"></td><td>${esc(a.name||'Conta')}<div class="mut" style="font-size:12px">${esc(a.iban)}${a.ccy?' · '+esc(a.ccy):''}</div></td>
+      <td><select class="ebacc">${accs.map(x=>`<option value="${esc(x.id)}" ${x.id===a.accId?'selected':''}>${esc(x.name)}</option>`).join('')}</select></td>
+      <td>${esc(fmtWhen(a.lastSync))}${a.lastNew!=null?`<div class="mut" style="font-size:12px">${a.lastNew} novos</div>`:''}${a.error?`<div class="neg" style="font-size:12px">${esc(a.error)}</div>`:''}</td></tr>`).join('');
+    return `<div class="card" data-link="${esc(l.id)}"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(l.aspsp.name)}</h2><span>${st}</span></div>
+      ${l.error?`<div class="warn" style="margin:8px 0">${esc(l.error)}</div>`:''}
+      <div class="tw"><table><thead><tr><th></th><th>Conta no banco</th><th>Conta no Mealheiro</th><th>Última sincronização</th></tr></thead><tbody>${rows||'<tr><td colspan="4" class="mut">O banco não devolveu contas.</td></tr>'}</tbody></table></div>
+      <div class="row" style="margin-top:8px"><button class="b pri ebsync" ${B.running||l.status==='expired'?'disabled':''}>${ico('redo')} Sincronizar agora</button><button class="b ebrenew">${l.status==='expired'?'Voltar a ligar':'Renovar o acesso'}</button><button class="b ebdel">Desligar</button></div></div>`;
+  }).join('');
+  const run=B.running?'<div class="mut" style="margin:8px 0">A ir buscar os movimentos ao banco…</div>':'';
+  return cfg+notice+run+connect+(links||'')+(B.links&&B.links.length?`<div class="mut" style="margin:4px 2px">Sincronização automática: todos os dias depois das ${B.syncHour} h${B.lastAuto?` (última: ${esc(fmtWhen(B.lastAuto))})`:''}. Muitos bancos só deixam ir buscar os dados 4 vezes por dia sem estares presente, por isso não abuses do «Sincronizar agora».</div>`:'');
+}
+function bindBanks(on){
+  on('#ebpemf','change',async e=>{ const f=e.target.files[0]; if(!f) return; S.ebPem=await f.text(); const n=$('#ebpemn'); if(n) n.textContent=f.name; });
+  on('#ebsave','click',async()=>{ const msg=$('#ebmsg'); const key=S.ebPem||($('#ebpem')&&$('#ebpem').value.trim())||undefined; msg.textContent='A testar com o Enable Banking…';
+    try{ const r=await api('banks/config',{method:'PUT',body:{appId:$('#ebapp').value.trim(),key}}); S.ebPem=null; S.ebEdit=false; S.aspsps=undefined; await loadBanks(); render();
+      toast(r.warn?'Guardado, mas não consegui confirmar com o Enable Banking: '+r.warn:'Ligação ao Enable Banking confirmada'+(r.app&&r.app.name?': '+r.app.name:'')); }catch(e){ $('#ebmsg').textContent='Erro: '+e.message; } });
+  on('#ebclear','click',async()=>{ if(!confirmBox('Apagar o ID e a chave do Enable Banking? Os bancos ligados deixam de sincronizar.')) return; await api('banks/config',{method:'PUT',body:{clear:true}}); S.ebEdit=false; S.aspsps=undefined; await loadBanks(); render(); });
+  on('#ebedit','click',()=>{ S.ebEdit=true; render(); });
+  on('#ebaspr','click',loadAspsps);
+  const goBank=async(name,relink)=>{ try{ const r=await api('banks/connect',{method:'POST',body:{aspsp:name,country:'PT',relink}}); location.href=r.url; }catch(e){ toast('Erro: '+e.message); } };
+  on('#ebgo','click',()=>{ const v=$('#ebbank').value; if(!v) return toast('Escolhe o banco'); goBank(v); });
+  const linkOf=e=>(S.banks.links||[]).find(l=>l.id===e.currentTarget.closest('[data-link]').dataset.link);
+  on('.ebrenew','click',e=>{ const l=linkOf(e); goBank(l.aspsp.name,l.id); });
+  on('.ebdel','click',async e=>{ const l=linkOf(e); if(!confirmBox('Desligar '+l.aspsp.name+'? Os movimentos já recebidos ficam no Mealheiro.')) return; try{ await api('banks/links/'+encodeURIComponent(l.id),{method:'DELETE'}); await loadBanks(); render(); }catch(err){ toast('Erro: '+err.message); } });
+  on('.ebsync','click',async e=>{ const l=linkOf(e); S.banks.running=true; render();
+    try{ const r=await api('banks/sync',{method:'POST',body:{link:l.id}}); toast(r.added+(r.added===1?' movimento novo':' movimentos novos')+(r.errors.length?'. '+r.errors.join('; '):'')); if(r.added) await reloadData(true); }
+    catch(err){ toast('Erro: '+err.message); } await loadBanks(); render(); });
+  const accPut=async(e,body)=>{ const uid=e.target.closest('tr').dataset.uid; try{ await api('banks/account',{method:'PUT',body:{uid,...body}}); await loadBanks(); }catch(err){ toast('Erro: '+err.message); } };
+  on('.ebacc','change',e=>accPut(e,{accId:e.target.value}));
+  on('.ebon','change',e=>accPut(e,{on:e.target.checked}));
 }
 function catCard(c,idx){
   return `<div class="card" data-ci="${idx}"><div class="row" style="margin-bottom:6px"><input class="cn" value="${esc(c.name)}" ${c.sys?'disabled':''} style="font-weight:600;max-width:200px">
@@ -1813,6 +1887,7 @@ function bindExtra(D,on){
   on('.fexp','click',e=>{ const f=S.settings.formats[fI(e)]; download('formato-'+(f.name||'banco').replace(/[^\w-]+/g,'_')+'.json',JSON.stringify({mealheiroFormato:1,...f},null,1),'application/json'); });
   on('.fdel','click',async e=>{ const b=e.currentTarget; if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Confirmar?'; return; } S.settings.formats.splice(fI(e),1); await saveSettings(); render(); });
   on('#ffile','change',async e=>{ const file=e.target.files[0]; if(!file) return; try{ const j=JSON.parse(await readText(file)); const list=Array.isArray(j)?j:[j]; for(const x of list){ const f={...FMT_NEW(),...x,id:Math.random().toString(36).slice(2,9)}; delete f.mealheiroFormato; if(!f.name||!f.date) throw new Error('ficheiro sem nome ou coluna da data'); S.settings.formats.push(f); } await saveSettings(); render(); toast(list.length+' formato(s) importado(s)'); }catch(err){ toast('Não consegui importar: '+err.message); } });
+  bindBanks(on);
   // inteligência artificial
   on('.aif','change',e=>{ const k=e.target.dataset.k, v=e.target.type==='checkbox'?e.target.checked:e.target.value; S.aiEdit[k]=v; if(k==='provider'){ S.aiEdit.baseUrl=''; S.aiEdit.model=''; render(); } });
   on('.aif','input',e=>{ if(e.target.type!=='checkbox'&&e.target.tagName!=='SELECT') S.aiEdit[e.target.dataset.k]=e.target.value; });
@@ -2056,7 +2131,7 @@ const NAV_R=[['mov','Movimentos'],['imp','Importar'],['def','Definições']];
 // endereços antigos que continuam a abrir a página certa
 const OLD_PATH={gastos:'gastos',investimentos:'inv'};
 const SUBS={mov:[['lista','Lista'],['cat','Categorias'],['rules','Regras']],
-  imp:[['imp','Importar ficheiros'],['fmt','Formatos de importação']],
+  imp:[['imp','Importar ficheiros'],['bank','Bancos'],['fmt','Formatos de importação']],
   def:[['look','Aparência'],['ai','Inteligência artificial'],['data','Dados e cópias'],['acct','Conta'],['users','Utilizadores'],['mkt','Cotações'],['about','Sobre']]};
 const PATH={resumo:'resumo',rend:'rendimentos',gastos:'despesas',inv:'patrimonio',mov:'movimentos',imp:'importar',def:'definicoes'};
 // projeto no GitHub: código, novidades, problemas e licença
@@ -2075,7 +2150,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={lista:'lista',contas:'contas',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',ai:'ia',data:'dados',acct:'conta',users:'utilizadores',mkt:'cotacoes',about:'sobre'};
+const SUBPATH={bank:'bancos',lista:'lista',contas:'contas',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',ai:'ia',data:'dados',acct:'conta',users:'utilizadores',mkt:'cotacoes',about:'sobre'};
 const TITLE=Object.fromEntries([...NAV_L,...NAV_R]);
 // Património: a visão geral e uma sub-aba por conta de investimento e por bem
 const patAccs=()=>{ const L=(S.settings.accounts||[]).filter(a=>!a.hidden&&['invest','asset'].includes(accKind(a))); return [...L.filter(a=>accKind(a)==='invest'),...L.filter(a=>accKind(a)==='asset')]; };
