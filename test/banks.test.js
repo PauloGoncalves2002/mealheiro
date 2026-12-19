@@ -63,8 +63,8 @@ test.after(() => { server.close(); ebServer.close(); fs.rmSync(dir, { recursive:
 
 function client() {
   let cookie = '';
-  return async (method, p, body) => {
-    const r = await fetch(base + p, { method, redirect: 'manual', headers: { ...(cookie ? { cookie } : {}), 'content-type': 'application/json', 'x-requested-with': 'mealheiro' }, body: body !== undefined ? JSON.stringify(body) : undefined });
+  return async (method, p, body, extra = {}) => {
+    const r = await fetch(base + p, { method, redirect: 'manual', headers: { ...(cookie ? { cookie } : {}), 'content-type': 'application/json', 'x-requested-with': 'mealheiro', ...extra }, body: body !== undefined ? JSON.stringify(body) : undefined });
     const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
     const ct = r.headers.get('content-type') || '';
     return { status: r.status, headers: r.headers, body: ct.includes('json') ? await r.json() : await r.text() };
@@ -91,6 +91,13 @@ test('Enable Banking: configurar, ligar, sincronizar sem duplicados', async () =
   assert.strictEqual(st.body.configured, false);
   assert.strictEqual(st.body.redirectUrl, 'https://mealheiro.exemplo.pt/bancos/retorno');
   assert.strictEqual((await a('POST', 'api/banks/connect', { aspsp: 'Banco Teste' })).status, 400);
+  // sem PUBLIC_URL: o esquema vem do proxy (Cloudflare Tunnel), mesmo sem TRUST_PROXY
+  const pub = srv.CFG.publicUrl; srv.CFG.publicUrl = '';
+  assert.match((await a('GET', 'api/banks', undefined, { 'x-forwarded-proto': 'https' })).body.redirectUrl, /^https:\/\/127\.0\.0\.1:\d+\/bancos\/retorno$/);
+  assert.match((await a('GET', 'api/banks', undefined, { 'cf-visitor': '{"scheme":"https"}' })).body.redirectUrl, /^https:\/\//);
+  assert.match((await a('GET', 'api/banks', undefined, { 'x-forwarded-proto': 'javascript' })).body.redirectUrl, /^http:\/\//);
+  assert.match((await a('GET', 'api/banks')).body.redirectUrl, /^http:\/\//);
+  srv.CFG.publicUrl = pub;
   // configuração: ID e chave inválidos, depois os certos
   assert.strictEqual((await a('PUT', 'api/banks/config', { appId: 'x', key: PEM })).status, 400);
   assert.strictEqual((await a('PUT', 'api/banks/config', { appId: APP, key: 'lixo' })).status, 400);

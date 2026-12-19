@@ -289,8 +289,13 @@ const banks = () => BANKS || (BANKS = Banks.create({ readJson, writeJson, userDi
 // para onde o banco devolve o utilizador: tem de estar registado, igual, na aplicação do Enable Banking
 function bankRedirect(req) {
   if (CFG.publicUrl) return CFG.publicUrl + '/bancos/retorno';
-  const fh = (h) => CFG.trustProxy ? String(req.headers[h] || '').split(',')[0].trim() : '';
-  const proto = fh('x-forwarded-proto') || (CFG.cookieSecure ? 'https' : 'http'), host = fh('x-forwarded-host') || req.headers.host || 'localhost';
+  const fh = (h) => String(req.headers[h] || '').split(',')[0].trim();
+  // O esquema vem do proxy mesmo sem TRUST_PROXY (o Cloudflare Tunnel liga ao contentor por HTTP mas o browser usa HTTPS):
+  // este endereço só serve para o próprio pedido e tem de estar registado no Enable Banking, por isso não há o que falsificar.
+  let cf = ''; try { cf = JSON.parse(fh('cf-visitor') || '{}').scheme || ''; } catch (_) { cf = ''; }
+  const p0 = (fh('x-forwarded-proto') || cf).toLowerCase();
+  const proto = p0 === 'https' || p0 === 'http' ? p0 : (CFG.cookieSecure ? 'https' : 'http');
+  const host = (CFG.trustProxy && fh('x-forwarded-host')) || req.headers.host || 'localhost';
   return proto + '://' + host + '/bancos/retorno';
 }
 async function handleBanks(req, res, u, p, m) {

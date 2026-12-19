@@ -10,6 +10,11 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.16.1 — 2026-12-19
+
+- O endereço de regresso dos bancos passa a sair com `https://` atrás do Cloudflare Tunnel ou de outro proxy, mesmo
+  sem `TRUST_PROXY` nem `PUBLIC_URL`.
+
 ## 0.16.0 — 2026-12-19
 
 - **Ligação direta aos bancos.** Em Importar › Bancos ligas a CGD, o Crédito Agrícola, a Moey e outros bancos
