@@ -10,13 +10,27 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
-## 0.17.0 — 2026-12-21
+## 0.19.0 — 2026-12-21
 
 - Património › Watchlist: segue ações, ETF, índices, cripto ou câmbios que não tens. Procura por símbolo, ISIN ou nome
   (Yahoo Finance) e vê o preço, a variação no dia, num mês, no ano e num ano, um gráfico pequeno do último ano e,
   ao tocar na linha, o gráfico do preço até 5 anos. Cada ativo pode ter um preço alvo (marcado quando o preço desce
   até lá) e uma nota, e mostra quanto variou desde que o acrescentaste. Não conta para o património.
 - MCP: ferramentas `watchlist` (preços e variações) e `gerir_watchlist` (procurar, acrescentar, editar e remover).
+
+## 0.18.0 — 2026-12-21
+
+- Aparência: modo largo. Um botão novo ao lado do modo de cor (e em Definições › Aparência) faz o conteúdo
+  ocupar a largura toda do ecrã, para ver mais em monitores grandes. Fica guardado na conta.
+
+## 0.17.0 — 2026-12-21
+
+- Sai a IA antiga da app (Definições › Inteligência artificial, «Organizar com IA» nas Regras e Categorias, «Preencher com
+  IA» no editor de formatos e a criação ou correção automática de formatos ao importar). O servidor MCP faz o mesmo a
+  partir de um assistente como o Claude: importar extratos, criar regras e categorias, classificar.
+- As variáveis `AI_PROVIDER`, `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` e `AI_TIMEOUT_S` deixam de ter efeito e saem do
+  docker-compose e do modelo do Unraid. Os ficheiros `users/<id>/ai.json` que já existam deixam de ser lidos e podem ser
+  apagados (guardam a chave da API, se a puseste). Os formatos e as regras criados pela IA continuam a funcionar.
 
 ## 0.16.2 — 2026-12-19
 

@@ -7,7 +7,6 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const AI = require('./ai.js');
 const Market = require('./market.js');
 const MCP = require('./mcp.js');
 const Banks = require('./banks.js');
@@ -65,7 +64,6 @@ async function writeJson(file, data) {
 const usersFile = () => path.join(CFG.dataDir, 'users.json');
 const sessionsFile = () => path.join(CFG.dataDir, 'sessions.json');
 const userDir = (uid) => path.join(CFG.dataDir, 'users', uid);
-const aiFile = (uid) => path.join(userDir(uid), 'ai.json');
 const banksFile = (uid) => path.join(userDir(uid), 'banks.json');
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 
@@ -174,10 +172,9 @@ async function loadState(u) {
   return { settings, batches };
 }
 async function wipeUser(uid) {
-  // a configuração da IA e as ligações aos bancos não são dados financeiros: ficam, como a ligação a um serviço
-  const ai = await readJson(aiFile(uid), null), bk = await readJson(banksFile(uid), null);
+  // as ligações aos bancos não são dados financeiros: ficam, como a ligação a um serviço
+  const bk = await readJson(banksFile(uid), null);
   await fsp.rm(userDir(uid), { recursive: true, force: true }); await fsp.mkdir(path.join(userDir(uid), 'batches'), { recursive: true });
-  if (ai) await writeJson(aiFile(uid), ai);
   if (bk) { for (const l of (bk.links || [])) for (const a of (l.accounts || [])) { delete a.syncedTo; delete a.lastNew; } await writeJson(banksFile(uid), bk); }
 }
 function checkBatch(b, id) {
@@ -404,29 +401,6 @@ async function handleApi(req, res, url) {
   // diagnóstico das cotações (só administradores: o registo mostra os símbolos de todos os utilizadores)
   if (p === 'market/log' && m === 'GET') { if (!u.admin) throw httpErr(403, 'Só um administrador vê o registo'); return send(res, 200, { enabled: CFG.yahoo, ...market().status() }); }
   if (p === 'market/test' && m === 'POST') { if (!u.admin) throw httpErr(403, 'Só um administrador pode testar'); return send(res, 200, await market().diagnose()); }
-  // inteligência artificial (a chave nunca volta para o browser)
-  if (p === 'ai' && m === 'GET') {
-    const c = await readJson(aiFile(u.id), {}) || {}, env = AI.envConfig();
-    return send(res, 200, { provider: c.provider || '', baseUrl: c.baseUrl || '', model: c.model || '', hasKey: !!c.apiKey,
-      auto: c.auto !== false, anonymize: c.anonymize !== false,
-      server: env ? { provider: env.provider, model: env.model } : null, defaults: AI.DEFAULTS });
-  }
-  if (p === 'ai' && m === 'PUT') {
-    const b = await readBody(req, 64 * 1024), c = await readJson(aiFile(u.id), {}) || {};
-    const provider = ['', 'off', ...AI.PROVIDERS].includes(b.provider) ? b.provider : '';
-    const out = { provider, baseUrl: b.baseUrl ? AI.cleanUrl(b.baseUrl) : '', model: String(b.model || '').trim().slice(0, 120),
-      apiKey: b.apiKey === undefined ? (c.apiKey || '') : String(b.apiKey || '').trim().slice(0, 400), auto: b.auto !== false, anonymize: b.anonymize !== false };
-    await writeJson(aiFile(u.id), out); return send(res, 200, { ok: true, hasKey: !!out.apiKey });
-  }
-  if ((p === 'ai/test' || p === 'ai/format' || p === 'ai/organize') && m === 'POST') {
-    const b = await readBody(req, 1024 * 1024), cfg = AI.effective(await readJson(aiFile(u.id), {}));
-    if (p === 'ai/test') {
-      const t0 = Date.now(), txt = await AI.chat(cfg, 'Responde só com a palavra OK.', 'Teste de ligação.', 20);
-      return send(res, 200, { ok: true, reply: String(txt).trim().slice(0, 80), ms: Date.now() - t0, provider: cfg.provider, model: cfg.model });
-    }
-    if (p === 'ai/organize') return send(res, 200, await AI.organize(cfg, b));
-    return send(res, 200, { format: await AI.suggestFormat(cfg, b) });
-  }
   if (p === 'banks' || p.startsWith('banks/')) return handleBanks(req, res, u, p, m);
   // chaves de acesso do servidor MCP (cada utilizador gere as suas)
   if (p === 'mcp/tokens' && m === 'GET') return send(res, 200, { enabled: CFG.mcp, tokens: (u.mcpTokens || []).map(pubToken) });

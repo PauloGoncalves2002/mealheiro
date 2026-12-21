@@ -85,6 +85,9 @@ header.top nav{border-bottom:0}
 .modesw button[aria-checked="true"]{background:var(--surface);color:var(--s1);box-shadow:var(--shadow)}
 .modesw svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .modesw svg .fill{fill:currentColor;stroke:none}
+.modesw button[aria-pressed="true"]{background:var(--surface);color:var(--s1);box-shadow:var(--shadow)}
+/* modo largo: o conteúdo usa a largura toda do ecrã em vez de parar nos 1100px */
+html[data-wide] main,html[data-wide] header.top .in{max-width:none;padding-left:24px;padding-right:24px}
 .card,.kpi{box-shadow:var(--shadow)}
 nav button{transition:background-color .15s,color .15s}nav button:hover:not(.on){background:color-mix(in srgb,var(--s1) 14%,var(--chip))}
 nav button.on{background:var(--s1);color:var(--on-acc)}
@@ -144,6 +147,8 @@ header.top .pg{display:none;font-size:17px}
  nav .tabb .ic{display:block;width:22px;height:22px}nav .tabb .lb{display:none}
  nav .tabb.on,nav .tabb.gear.on{background:color-mix(in srgb,var(--s1) 16%,var(--surface));color:var(--s1)}
  main{padding-bottom:90px}#ver{bottom:70px}
+ html[data-wide] main,html[data-wide] header.top .in{padding-left:16px;padding-right:16px}
+ .widesw{display:none}
 }
 #ver{position:fixed;right:8px;bottom:6px;font-size:10px;color:var(--t2);opacity:.55;z-index:1;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:5px;transition:opacity .15s}
 #ver:hover,#ver:focus-within{opacity:1}#ver:empty{display:none}
@@ -156,7 +161,7 @@ header.top .pg{display:none;font-size:17px}
 h2 .aic{width:18px;height:18px}
 /* ícones da interface */
 .sv{width:1.05em;height:1.05em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.17em;flex:none}
-.sv.aic2{color:var(--s1)}.sv.warnc{color:var(--s2)}
+.sv.warnc{color:var(--s2)}
 .pos .sv,.neg .sv{color:inherit}
 /* contas: ícone escolhido, cor e seletores */
 .aic.big{width:19px;height:19px;margin:0;vertical-align:middle}
