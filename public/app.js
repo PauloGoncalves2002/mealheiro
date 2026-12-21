@@ -1690,6 +1690,8 @@ function vLook(){
    ${custom?`<div class="warn" style="margin:12px 0 0">Tens cores personalizadas nos gráficos (Resumo › gráfico › Cores), que se sobrepõem às do tema. <button class="b pp" id="lcolreset">Usar as cores do tema</button></div>`:''}</div>
   <div class="card"><div class="tgl"><div><h2 style="margin:0 0 4px">Preto OLED</h2><div class="mut">No modo escuro, usa preto puro no fundo. Poupa bateria em ecrãs OLED e dá mais contraste.${dark?'':' <b>Só se nota quando o modo escuro está ativo.</b>'}</div></div>
    <label class="switch"><input type="checkbox" id="loled" ${p.oled?'checked':''} aria-label="Preto OLED"><span></span></label></div></div>
+  <div class="card"><div class="tgl"><div><h2 style="margin:0 0 4px">Modo largo</h2><div class="mut">Usa a largura toda do ecrã em vez de uma coluna central, para caberem mais colunas e gráficos maiores em monitores grandes. Também o ligas no botão ao lado do modo de cor, no cabeçalho.</div></div>
+   <label class="switch"><input type="checkbox" id="lwide" ${p.wide?'checked':''} aria-label="Modo largo"><span></span></label></div></div>
   <div class="mut" style="margin:-4px 2px 14px;font-size:12px">A aparência fica guardada na tua conta, por isso é igual em todos os dispositivos onde entras.</div>`;
 }
 // ---------- definições: formatos, cotações, dados, conta, utilizadores ----------
@@ -1795,6 +1797,7 @@ function bindExtra(D,on){
   on('.lmode','click',e=>MealheiroUI.set({mode:e.currentTarget.dataset.m}));
   on('.lthm','click',e=>MealheiroUI.set({theme:e.currentTarget.dataset.t}));
   on('#loled','change',e=>MealheiroUI.set({oled:e.target.checked}));
+  on('#lwide','change',e=>MealheiroUI.set({wide:e.target.checked}));
   on('#lcolreset','click',async()=>{ S.settings.colors={}; await saveSettings(); render(); toast('Os gráficos voltaram às cores do tema'); });
   on('.who-out,#logout2','click',async()=>{ try{ await api('auth/logout',{method:'POST',body:{}}); }catch(_){} location.href='login'; });
   // formatos

@@ -10,6 +10,11 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.18.0 — 2026-12-21
+
+- Aparência: modo largo. Um botão novo ao lado do modo de cor (e em Definições › Aparência) faz o conteúdo
+  ocupar a largura toda do ecrã, para ver mais em monitores grandes. Fica guardado na conta.
+
 ## 0.17.0 — 2026-12-21
 
 - Sai a IA antiga da app (Definições › Inteligência artificial, «Organizar com IA» nas Regras e Categorias, «Preencher com
