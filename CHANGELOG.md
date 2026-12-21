@@ -10,6 +10,14 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.19.0 — 2026-12-21
+
+- Património › Watchlist: segue ações, ETF, índices, cripto ou câmbios que não tens. Procura por símbolo, ISIN ou nome
+  (Yahoo Finance) e vê o preço, a variação no dia, num mês, no ano e num ano, um gráfico pequeno do último ano e,
+  ao tocar na linha, o gráfico do preço até 5 anos. Cada ativo pode ter um preço alvo (marcado quando o preço desce
+  até lá) e uma nota, e mostra quanto variou desde que o acrescentaste. Não conta para o património.
+- MCP: ferramentas `watchlist` (preços e variações) e `gerir_watchlist` (procurar, acrescentar, editar e remover).
+
 ## 0.18.0 — 2026-12-21
 
 - Aparência: modo largo. Um botão novo ao lado do modo de cor (e em Definições › Aparência) faz o conteúdo

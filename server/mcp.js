@@ -9,10 +9,11 @@ const fsp = require('node:fs/promises');
 const crypto = require('node:crypto');
 const P = require('../public/parsers.js');
 const R = require('./rules.js');
+const Invest = require('../public/invest.js');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MANUAL_BATCH = 'b_manual';
-const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd'];
+const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist'];
 
 class ToolError extends Error {}
 const fail = (msg) => { throw new ToolError(msg); };
@@ -85,6 +86,13 @@ const TOOLS = [
     description: 'Lê as definições guardadas, inteiras ou só uma parte. Chaves principais: ' + SETTINGS_ROOT_KEYS.join(', ') +
       '. accounts = contas; assets/trades/vals = ativos, operações e valores registados (investimentos, bens, dívidas); fx = câmbios; prices/quotes = cotações; formats = formatos de importação; overrides = classificação de cada movimento por id; splits = divisões; offsets = abates. A chave da Alpha Vantage nunca é mostrada.',
     inputSchema: S.obj({ caminho: S.str('Caminho separado por pontos, ex.: "accounts", "accounts.0", "rules.3.conds". Vazio = tudo.') }) },
+  { name: 'watchlist', ro: true, title: 'Ver a watchlist de investimentos',
+    description: 'Ativos que o utilizador segue sem os ter (ações, ETF, índices, cripto, câmbios), com o último preço do Yahoo Finance na moeda do ativo e a variação no dia, num mês, no ano (YTD), num ano e em 5 anos, o mínimo e máximo de 52 semanas, o preço alvo e a variação desde que foi acrescentado.',
+    inputSchema: S.obj({ atualizar: S.bool('Pedir preços novos ao Yahoo em vez de usar a cache (no máximo a cada 10 minutos).') }) },
+  { name: 'gerir_watchlist', title: 'Gerir a watchlist de investimentos',
+    description: 'Acrescenta, edita ou remove um ativo da watchlist. O símbolo é o do Yahoo Finance (ex.: AAPL, VWCE.DE, BTC-EUR, ^GSPC); com acao=pesquisar procura um símbolo a partir de um nome ou ISIN e não muda nada.',
+    inputSchema: S.obj({ acao: S.str('adicionar, editar, remover ou pesquisar'), simbolo: S.str('Símbolo do Yahoo (ou o texto a pesquisar).'), nome: S.str('Nome a mostrar (por omissão, o do Yahoo).'),
+      nota: S.str('Nota livre (porque o segues, por exemplo).'), alvo: S.num('Preço alvo na moeda do ativo (0 apaga).') }, ['acao', 'simbolo']) },
   { name: 'exportar_dados', ro: true, title: 'Exportar cópia de segurança',
     description: 'Cópia completa dos dados do utilizador (definições + importações), no mesmo formato que Definições › Dados e cópias › Descarregar cópia. Pode ser grande.',
     inputSchema: S.obj({}) },
@@ -339,6 +347,41 @@ function create(ctx) {
     const keys = splitPath(a.caminho), st = cleanSettings(d.raw), v = keys.length ? getAt(st, keys) : st;
     if (v === undefined) fail(`Nada em «${a.caminho}». Chaves principais: ${Object.keys(st).join(', ')}.`);
     return { caminho: keys.join('.'), valor: v };
+  };
+  const watchMarket = () => { const M = ctx.market && ctx.market(); if (!M) fail('As cotações do Yahoo estão desligadas neste servidor (YAHOO=off)'); return M; };
+  H.watchlist = async (u, a) => {
+    const d = await load(u), L = Array.isArray(d.st.watchlist) ? d.st.watchlist : [];
+    if (!L.length) return { ativos: [], nota: 'A watchlist está vazia: acrescenta com gerir_watchlist.' };
+    const r = await watchMarket().watch({ items: L.map(w => ({ symbol: w.sym })), refresh: !!a.atualizar });
+    const pc = x => x == null ? null : Math.round(x * 10000) / 100;
+    return { ativos: L.map(w => {
+      const it = r.items[w.sym] || {}, st = Invest.watchStats(it.prices), px = st && st.last;
+      return { simbolo: w.sym, nome: w.name || it.name || '', moeda: it.currency || w.ccy || '', preco: px ?? null, data: st ? st.date : null,
+        variacao_pct: st ? { dia: pc(st.day), '1m': pc(st.m1), ytd: pc(st.ytd), '1a': pc(st.y1), '5a': pc(st.y5) } : null,
+        minimo_52s: st ? st.lo : null, maximo_52s: st ? st.hi : null, alvo: w.target || null, distancia_alvo_pct: w.target && px ? pc(w.target / px - 1) : null,
+        acrescentado: w.added || null, desde_que_acrescentado_pct: w.addedPx && px ? pc(px / w.addedPx - 1) : null, nota: w.note || '', erro: it.error || (st ? undefined : 'sem preços') };
+    }) };
+  };
+  H.gerir_watchlist = async (u, a) => {
+    const act = String(a.acao || '').toLowerCase(), q = String(a.simbolo || '').trim();
+    if (act === 'pesquisar') return { resultados: await watchMarket().find(q) };
+    const d = await load(u); need(d);
+    const st = clone(d.raw), L = st.watchlist = Array.isArray(st.watchlist) ? st.watchlist : [];
+    const i = L.findIndex(w => w.sym.toUpperCase() === q.toUpperCase());
+    const setOpt = (w) => { if (typeof a.nome === 'string' && a.nome.trim()) w.name = a.nome.trim().slice(0, 80); if (typeof a.nota === 'string') w.note = a.nota.slice(0, 300);
+      if (a.alvo !== undefined) { if (+a.alvo > 0) w.target = +a.alvo; else delete w.target; } };
+    if (act === 'adicionar') {
+      if (!/^[A-Za-z0-9.\-=^&]{1,25}$/.test(q)) fail('Símbolo inválido: usa o símbolo do Yahoo (ex.: AAPL, VWCE.DE) ou pesquisa primeiro');
+      if (i >= 0) fail('Já está na watchlist');
+      const r = await watchMarket().watch({ items: [{ symbol: q }] }), it = r.items[q] || {};
+      if (!it.prices || !it.prices.length) fail('O Yahoo não tem cotações para ' + q + (it.error ? ' (' + it.error + ')' : '') + '. Pesquisa o símbolo com acao=pesquisar.');
+      const w = { sym: q, name: it.name || q, ccy: it.currency || '', added: new Date().toISOString().slice(0, 10), addedPx: it.prices.at(-1)[1] };
+      setOpt(w); L.push(w); await saveSettings(u, st); return { ok: true, ativo: w };
+    }
+    if (i < 0) fail('Não está na watchlist: ' + q);
+    if (act === 'editar') { setOpt(L[i]); await saveSettings(u, st); return { ok: true, ativo: L[i] }; }
+    if (act === 'remover') { const [w] = L.splice(i, 1); await saveSettings(u, st); return { ok: true, removido: w }; }
+    fail('Ação: adicionar, editar, remover ou pesquisar');
   };
   H.exportar_dados = async (u) => { const st = await ctx.loadState(u); if (st.settings) delete st.settings.avKey; return { app: 'mealheiro', version: 1, exportedAt: new Date().toISOString(), ...st }; };
 

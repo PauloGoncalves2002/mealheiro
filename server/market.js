@@ -279,7 +279,32 @@ function create(opts) {
     }
     return out;
   }
-  return { load, search, history, series, pick, diagnose, status };
+  // pesquisa livre (símbolo, ISIN ou nome) para acrescentar à watchlist
+  async function find(q, force) {
+    q = String(q || '').trim();
+    if (q.length < 1 || q.length > 40 || /[\u0000-\u001f]/.test(q)) throw new Error('Pesquisa inválida');
+    return search(ISIN_RE.test(q.toUpperCase()) ? q.toUpperCase() : q, force);
+  }
+  // watchlist: [{symbol, from?}] → histórico diário por símbolo (na moeda principal, sem câmbios)
+  async function watch(body) {
+    const refresh = !!(body && body.refresh), out = { items: {} };
+    const def = new Date(Date.now() - 5 * 366 * DAY).toISOString().slice(0, 10);
+    const seen = new Set(), items = (Array.isArray(body && body.items) ? body.items : []).filter(it => {
+      const s = String(it && it.symbol || '').trim(); if (!SYM_RE.test(s) || seen.has(s)) return false; seen.add(s); return true; }).slice(0, 80);
+    const one = async (it) => {
+      const sym = String(it.symbol).trim(), from = /^\d{4}-\d{2}-\d{2}$/.test(it.from) ? it.from : def;
+      const r = out.items[sym] = { symbol: sym };
+      try {
+        const h = await history(sym, from, refresh), s = series(h);
+        Object.assign(r, { name: h.name || '', currency: s.currency, prices: s.prices, fetched: h.fetched, stale: !!h.stale });
+        if (h.error) r.error = h.error;
+      } catch (e) { r.error = e.message; }
+    };
+    const queue = items.slice();
+    await Promise.all([0, 1].map(async () => { while (queue.length) await one(queue.shift()); }));
+    return out;
+  }
+  return { load, watch, find, search, history, series, pick, diagnose, status };
 }
 
 module.exports = { create, ISIN_RE, SYM_RE };
