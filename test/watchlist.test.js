@@ -1,0 +1,101 @@
+'use strict';
+// Watchlist de investimentos: resumo das variações, rotas da app e ferramentas MCP (com um Yahoo falso).
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const Invest = require('../public/invest.js');
+
+const ts = d => Date.parse(d + 'T15:00:00Z') / 1000;
+const yahoo = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x');
+  res.setHeader('content-type', 'application/json');
+  if (u.pathname === '/v1/finance/search') {
+    const q = u.searchParams.get('q');
+    return res.end(JSON.stringify({ quotes: q === 'nada' ? [] : [{ symbol: 'ACME', exchDisp: 'NASDAQ', shortname: 'Acme Corp', quoteType: 'EQUITY' }, { symbol: 'ACME.DE', exchDisp: 'XETRA', shortname: 'Acme Corp', quoteType: 'EQUITY' }] }));
+  }
+  const m = u.pathname.match(/^\/v8\/finance\/chart\/(.+)$/);
+  if (m && decodeURIComponent(m[1]) === 'ACME') {
+    return res.end(JSON.stringify({ chart: { result: [{ meta: { currency: 'USD', gmtoffset: 0, longName: 'Acme Corp' },
+      timestamp: [ts('2025-12-01'), ts('2025-12-31'), ts('2026-11-20'), ts('2026-12-18')], indicators: { quote: [{ close: [80, 100, 110, 120] }] } }] } }));
+  }
+  res.writeHead(404); res.end(JSON.stringify({ chart: { result: null, error: { code: 'Not Found', description: 'No data found, symbol may be delisted' } } }));
+});
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mealheiro-watch-'));
+let base, server, srv;
+test.before(async () => {
+  await new Promise(r => yahoo.listen(0, '127.0.0.1', r));
+  Object.assign(process.env, { DATA_DIR: dir, YAHOO_BASE: `http://127.0.0.1:${yahoo.address().port}` });
+  delete process.env.ADMIN_USERNAME; delete process.env.ADMIN_PASSWORD; delete process.env.MCP; delete process.env.YAHOO;
+  srv = require('../server/server.js');
+  await srv.init();
+  server = http.createServer(srv.handle);
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}/`;
+});
+test.after(() => { server.close(); yahoo.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+
+test('variações da watchlist: dia, mês, ano, 52 semanas', () => {
+  const P = [['2021-12-01', 50], ['2025-12-01', 80], ['2025-12-31', 100], ['2026-11-20', 110], ['2026-12-18', 120]];
+  const s = Invest.watchStats(P, '2026-12-21');
+  const r = x => Math.round(x * 1e4) / 1e4;
+  assert.strictEqual(s.last, 120); assert.strictEqual(s.date, '2026-12-18');
+  assert.strictEqual(r(s.day), r(120 / 110 - 1));
+  assert.strictEqual(r(s.m1), r(120 / 110 - 1));   // a 21/11 o último fecho era o de 20/11
+  assert.strictEqual(r(s.ytd), 0.2);               // desde o fecho de 31/12/2025
+  assert.strictEqual(r(s.y1), 0.5);                // a 21/12/2025 o último fecho era 80
+  assert.strictEqual(r(s.y5), 1.4);
+  assert.strictEqual(s.lo, 100); assert.strictEqual(s.hi, 120);
+  // série curta: sem o que não chega lá atrás
+  const c = Invest.watchStats([['2026-12-01', 10], ['2026-12-18', 11]], '2026-12-21');
+  assert.strictEqual(c.y1, null); assert.strictEqual(c.ytd, null); assert.strictEqual(c.m1, null); assert.ok(c.day > 0);
+  assert.strictEqual(Invest.watchStats([]), null);
+});
+
+test('rotas da app e ferramentas MCP da watchlist', async () => {
+  let cookie = '';
+  const a = async (method, p, body) => {
+    const r = await fetch(base + p, { method, headers: { ...(cookie ? { cookie } : {}), 'content-type': 'application/json', 'x-requested-with': 'mealheiro' }, body: body !== undefined ? JSON.stringify(body) : undefined });
+    const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
+    return { status: r.status, body: await r.json() };
+  };
+  assert.strictEqual((await a('POST', 'api/auth/setup', { username: 'ana', password: 'palavra-passe-1' })).status, 200);
+  // pesquisa
+  let r = await a('GET', 'api/market/search?q=acme');
+  assert.strictEqual(r.status, 200); assert.deepStrictEqual(r.body.quotes.map(q => q.symbol), ['ACME', 'ACME.DE']);
+  assert.strictEqual((await a('GET', 'api/market/search?q=')).status, 400);
+  // histórico por símbolo (o inválido é ignorado, o que o Yahoo não conhece leva erro)
+  r = await a('POST', 'api/market/watch', { items: [{ symbol: 'ACME' }, { symbol: 'NAO.EXISTE' }, { symbol: 'mau símbolo' }] });
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.body.items.ACME.currency, 'USD'); assert.strictEqual(r.body.items.ACME.prices.at(-1)[1], 120);
+  assert.match(r.body.items['NAO.EXISTE'].error, /404|delisted/); assert.strictEqual(r.body.items['mau símbolo'], undefined);
+
+  // a página guarda as definições (como ao abrir a app pela primeira vez)
+  assert.strictEqual((await a('PUT', 'api/settings', { cats: [{ name: 'Outros', kind: 'other', subs: [] }] })).status, 200);
+  // MCP
+  const tok = (await a('POST', 'api/mcp/tokens', { name: 'Claude' })).body.token;
+  let N = 0;
+  const T = async (name, args = {}) => {
+    const x = await fetch(base + 'mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tok }, body: JSON.stringify({ jsonrpc: '2.0', id: ++N, method: 'tools/call', params: { name, arguments: args } }) });
+    const res = (await x.json()).result; return res.isError ? { error: res.content[0].text } : JSON.parse(res.content[0].text);
+  };
+  assert.deepStrictEqual((await T('watchlist')).ativos, []);
+  assert.strictEqual((await T('gerir_watchlist', { acao: 'pesquisar', simbolo: 'Acme' })).resultados[0].symbol, 'ACME');
+  assert.match((await T('gerir_watchlist', { acao: 'adicionar', simbolo: 'NAO.EXISTE' })).error, /não tem cotações/);
+  let w = await T('gerir_watchlist', { acao: 'adicionar', simbolo: 'ACME', alvo: 100, nota: 'esperar correção' });
+  assert.strictEqual(w.ativo.name, 'Acme Corp'); assert.strictEqual(w.ativo.addedPx, 120); assert.strictEqual(w.ativo.target, 100);
+  assert.match((await T('gerir_watchlist', { acao: 'adicionar', simbolo: 'ACME' })).error, /Já está/);
+  const L = await T('watchlist');
+  assert.strictEqual(L.ativos.length, 1);
+  assert.strictEqual(L.ativos[0].preco, 120); assert.strictEqual(L.ativos[0].moeda, 'USD'); assert.strictEqual(L.ativos[0].variacao_pct.ytd, 20);
+  assert.strictEqual(L.ativos[0].distancia_alvo_pct, -16.67); assert.strictEqual(L.ativos[0].desde_que_acrescentado_pct, 0);
+  // a app vê o mesmo nas definições
+  const st = await a('GET', 'api/state'); assert.strictEqual(st.body.settings.watchlist[0].sym, 'ACME');
+  w = await T('gerir_watchlist', { acao: 'editar', simbolo: 'acme', alvo: 0 });
+  assert.strictEqual(w.ativo.target, undefined); assert.strictEqual(w.ativo.note, 'esperar correção');
+  assert.strictEqual((await T('gerir_watchlist', { acao: 'remover', simbolo: 'ACME' })).removido.sym, 'ACME');
+  assert.match((await T('gerir_watchlist', { acao: 'remover', simbolo: 'ACME' })).error, /Não está/);
+});

@@ -60,6 +60,22 @@
     const a = toEur(it.currency), b = toEur(ccy);
     return a != null && b ? { date: d, price: p * a / b } : null;
   };
+  // Resumo de um ativo da watchlist a partir da série diária [[data, preço], ...] ordenada:
+  // último preço, variação no dia (face ao fecho anterior), num mês, no ano (desde o fecho de 31/12), num ano
+  // e em 5 anos (null quando a série não chega lá atrás).
+  I.watchStats = function (prices, today) {
+    if (!Array.isArray(prices) || !prices.length) return null;
+    const [d, last] = prices[prices.length - 1], t = new Date((today || d) + 'T12:00:00Z');
+    const back = (y, m, dd) => { const x = new Date(t); x.setUTCFullYear(x.getUTCFullYear() - y, x.getUTCMonth() - m, x.getUTCDate() - (dd || 0)); return x.toISOString().slice(0, 10); };
+    const at = day => { let v = null; for (const p of prices) { if (p[0] <= day) v = p[1]; else break; } return v; };
+    const ch = ref => ref > 0 ? last / ref - 1 : null;
+    const prev = prices.length > 1 ? prices[prices.length - 2][1] : null;
+    const first = prices[0][0], has = day => first <= day;
+    const ys = (+d.slice(0, 4) - 1) + '-12-31', m1 = back(0, 1), y1 = back(1, 0), y5 = back(5, 0);
+    const win = prices.filter(p => p[0] >= y1).map(p => p[1]);
+    return { date: d, last, day: ch(prev), m1: has(m1) ? ch(at(m1)) : null, ytd: has(ys) ? ch(at(ys)) : null, y1: has(y1) ? ch(at(y1)) : null, y5: has(y5) ? ch(at(y5)) : null,
+      lo: win.length ? Math.min(...win) : null, hi: win.length ? Math.max(...win) : null };
+  };
   root.Invest = I;
   if (typeof module !== 'undefined') module.exports = I;
 })(typeof window !== 'undefined' ? window : globalThis);

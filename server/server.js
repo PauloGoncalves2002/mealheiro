@@ -223,7 +223,7 @@ function mcpUser(tok) {
 }
 let MCPS = null;
 const loadXlsx = () => { try { return require('xlsx'); } catch (_) { try { return require(path.join(CFG.vendorDirs.xlsx, 'xlsx.full.min.js')); } catch (__) { return null; } } };
-const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx }));
+const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx, market: () => (CFG.yahoo ? market() : null) }));
 // POST /mcp (chave em «Authorization: Bearer …») ou POST /mcp/<chave> (para clientes que só aceitam um URL)
 async function handleMcp(req, res, pth) {
   const mh = { 'Cache-Control': 'no-store' };
@@ -390,6 +390,16 @@ async function handleApi(req, res, url) {
   if (p === 'market/history' && m === 'POST') {
     if (!CFG.yahoo) throw httpErr(503, 'As cotações do Yahoo estão desligadas neste servidor (YAHOO=off)');
     return send(res, 200, await market().load(await readBody(req, 256 * 1024)));
+  }
+  // watchlist: ativos que o utilizador segue sem os ter (por símbolo do Yahoo)
+  if (p === 'market/watch' && m === 'POST') {
+    if (!CFG.yahoo) throw httpErr(503, 'As cotações do Yahoo estão desligadas neste servidor (YAHOO=off)');
+    return send(res, 200, await market().watch(await readBody(req, 64 * 1024)));
+  }
+  if (p === 'market/search' && m === 'GET') {
+    if (!CFG.yahoo) throw httpErr(503, 'As cotações do Yahoo estão desligadas neste servidor (YAHOO=off)');
+    try { return send(res, 200, { quotes: await market().find(url.searchParams.get('q')) }); }
+    catch (e) { throw httpErr(/inválida/.test(e.message) ? 400 : 502, e.message); }
   }
   // diagnóstico das cotações (só administradores: o registo mostra os símbolos de todos os utilizadores)
   if (p === 'market/log' && m === 'GET') { if (!u.admin) throw httpErr(403, 'Só um administrador vê o registo'); return send(res, 200, { enabled: CFG.yahoo, ...market().status() }); }
