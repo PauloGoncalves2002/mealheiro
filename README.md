@@ -1,6 +1,6 @@
 # 🐷 Mealheiro
 
-Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corretoras num só sítio, categoriza os movimentos com regras ao estilo dos filtros de email e mostra para onde vai o dinheiro. Corre num contentor Docker (por exemplo no Unraid), tem login e guarda tudo numa pasta tua. Nada sai do teu servidor (a não ser que ligues uma IA na nuvem: ver abaixo).
+Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corretoras num só sítio, categoriza os movimentos com regras ao estilo dos filtros de email e mostra para onde vai o dinheiro. Corre num contentor Docker (por exemplo no Unraid), tem login e guarda tudo numa pasta tua. Nada sai do teu servidor.
 
 *English summary at the end.*
 
@@ -13,8 +13,7 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 - **Categorias configuráveis:** as categorias e as regras de partida são genéricas. Podes mudá-las, apagá-las, repor as predefinidas e exportá-las ou importá-las em JSON.
 - **Importação de qualquer banco:** há formatos incluídos e podes criar o teu para qualquer CSV ou Excel, com pré-visualização.
 - **Ligação direta aos bancos:** liga a CGD, o Crédito Agrícola, a Moey e outros bancos europeus pelo Enable Banking (PSD2) e os movimentos novos chegam sozinhos todos os dias, sem extratos.
-- **Assistentes de IA (MCP):** liga o Claude (ou outro assistente) ao Mealheiro e pergunta, classifica, cria regras ou importa extratos por conversa.
-- **IA opcional, local ou na nuvem:** ao importar um extrato de um banco desconhecido, a IA descobre as colunas e cria o formato sozinha. Se o banco mudar o ficheiro, adapta o formato. Também organiza: descreves como queres as tuas categorias e a IA propõe categorias, subcategorias e regras a partir dos teus movimentos.
+- **Assistentes de IA (MCP):** liga o Claude (ou outro assistente) ao Mealheiro e pergunta, classifica, cria regras, organiza categorias ou importa extratos por conversa.
 - **Contas e património:** cada conta tem um tipo: **Dinheiro** (saldo dos movimentos), **Investimento** (títulos, cripto e metais pelas operações de compra e venda × cotação, mais o dinheiro parado), **Bem** (casa, carro… pelo valor que registas em datas) ou **Dívida**: o cartão de crédito vive dos movimentos do extrato e os empréstimos (habitação, pessoal, automóvel) do capital em dívida que registas, e podem ficar ligados a um bem para veres quanto é teu. Cada conta tem o ícone e a cor que escolheres, e há várias moedas, com o euro como base por omissão. O Resumo mostra o património líquido e há um gráfico da sua evolução por liquidez, investimentos, bens e dívidas.
 - **Património:** a visão geral (património líquido, evolução, investimentos e bens) e uma sub-aba por conta de investimento e por bem, com as posições, os valores registados e a evolução do valor. Na conta da DEGIRO: posições, custo médio, mais-valias realizadas (FIFO) e comissões. As cotações das posições da DEGIRO vêm sozinhas do Yahoo Finance (sem chave): o símbolo é encontrado pelo ISIN e podes corrigi-lo. Com o histórico diário de preços, o gráfico mostra o lucro **realizado**, o **não realizado** e o total dia a dia. Para outros ativos há cotações opcionais via Alpha Vantage.
 - **Vários utilizadores:** cada um com os seus dados. O primeiro é o administrador.
@@ -33,41 +32,6 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 Para criar um formato: **Importar › Formatos de importação › + Novo formato**. Escolhe um ficheiro de exemplo, escreve o título das colunas (ou o número da coluna) e vês logo os movimentos lidos. Se puseres um *texto de deteção* (por exemplo o nome do banco), o formato é escolhido sozinho ao importar. Os formatos exportam-se em JSON, por isso podes partilhá-los. Se criares um para o teu banco, abre um pull request para o pôr em `formats/`.
 
 Os duplicados são ignorados, por isso podes importar extratos que se sobrepõem.
-
-### Formatos criados pela IA
-
-Em **Definições › Inteligência artificial** ligas um modelo de IA. A partir daí:
-
-- **Banco novo:** se nenhum formato reconhece um CSV ou Excel, a IA olha para as primeiras linhas, diz onde estão a data, a descrição, o valor (ou débito e crédito), o saldo e o texto de deteção, e o formato fica criado. A app confirma a proposta no ficheiro inteiro antes de a usar e, se ler poucos movimentos, pede uma correção à IA.
-- **O banco mudou o ficheiro:** se um formato que já existia deixar de ler o extrato (colunas com outro nome, linhas novas no início…), a IA corrige-o e mantém o nome e a conta.
-- **No editor de formatos:** o botão **✨ Preencher com IA** preenche os campos a partir do ficheiro de exemplo.
-
-Os formatos feitos pela IA ficam marcados com ✨ IA em Formatos de importação, onde os podes rever. Os movimentos são sempre lidos pela app, nunca pela IA, por isso o resultado é o mesmo que com um formato feito à mão.
-
-Serve qualquer serviço compatível com a API da OpenAI e a API da Anthropic:
-
-| Serviço | Tipo | Endereço |
-|---|---|---|
-| Ollama (local) | Compatível com OpenAI | `http://IP-DO-SERVIDOR:11434/v1` |
-| LM Studio, llama.cpp, vLLM (local) | Compatível com OpenAI | `http://IP-DO-SERVIDOR:1234/v1` (a porta do teu servidor) |
-| OpenAI, OpenRouter, Groq, Mistral… | Compatível com OpenAI | o endereço `/v1` do serviço |
-| Google Gemini | Compatível com OpenAI | `https://generativelanguage.googleapis.com/v1beta/openai` |
-| Anthropic (Claude) | Anthropic | `https://api.anthropic.com` |
-
-### Organizar com IA
-
-Em **Movimentos › Regras** (ou **Categorias**), no cartão **✨ Organizar com IA**, escreve como queres organizar o dinheiro, por exemplo «separa supermercado de restaurantes e cria uma categoria para o cão». A IA vê os teus movimentos agrupados por descrição (os 200 grupos mais frequentes, ou só os que estão sem categoria), as categorias e as regras que já tens, e propõe:
-
-- categorias novas e subcategorias novas em categorias que já existem;
-- regras com condições, como as que fazes à mão.
-
-Antes de aceitar vês cada regra com quantos movimentos apanha e exemplos, e escolhes o que fica. Depois escolhes onde pôr as regras (no início da lista, no fim, ou no lugar das atuais) e se as aplicas já: aos movimentos sem categoria, ou a todos menos os que classificaste à mão. As regras da IA ficam marcadas com ✨ IA e editam-se como as outras.
-
-Aqui as descrições dos movimentos têm de ir para a IA. Com **Anonimizar** ligado, não vão os valores e os números longos (cartões, contas) são escondidos. Para não enviar nada para fora, usa um modelo local. Com 200 grupos o pedido é grande: num modelo local, aumenta a janela de contexto (no Ollama, por exemplo, `OLLAMA_CONTEXT_LENGTH=16384`).
-
-O Mealheiro corre num contentor, por isso `localhost` é o próprio contentor: usa o IP do servidor ou `host.docker.internal` (no Linux, junta `extra_hosts: ["host.docker.internal:host-gateway"]` ao serviço no docker-compose).
-
-**Privacidade:** só vão as primeiras 50 linhas do ficheiro. Com **Anonimizar** ligado (por omissão), os textos dos movimentos vão como `xxxx` e os números de conta como `#`; ficam os títulos das colunas, as datas e os valores. Com um modelo local nada sai da tua rede. A chave da API fica no servidor, não volta ao browser e não entra nas cópias de segurança.
 
 ### Assistentes de IA (MCP)
 
@@ -152,9 +116,6 @@ O botão no cabeçalho muda entre **claro**, **automático** (segue o sistema) e
 | `ALPHA_VANTAGE_KEY` | vazia | Chave para cotações de outros ativos (cripto, metais, câmbios), usada quando o utilizador não tem a sua |
 | `YAHOO` | ligado | `off` desliga as cotações do Yahoo Finance (as posições da DEGIRO ficam com os preços escritos à mão) |
 | `YAHOO_TTL_HOURS` | `6` | De quantas em quantas horas o servidor volta a perguntar ao Yahoo. O histórico fica em cache em `DATA_DIR/cache/yahoo`, partilhado por todos os utilizadores (são só cotações públicas) |
-| `AI_PROVIDER` | vazia | IA para quem não configurar a sua: `openai` (qualquer serviço compatível, incluindo Ollama) ou `anthropic` |
-| `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | vazias | Endereço, modelo e chave dessa IA |
-| `AI_TIMEOUT_S` | `180` | Tempo máximo de espera pela resposta da IA |
 | `MCP` | ligado | `off` desliga o servidor MCP em `/mcp` (assistentes de IA) |
 | `BANKS` | ligado | `off` desliga a ligação direta aos bancos (Enable Banking) |
 | `PUBLIC_URL` | vazia | Endereço público da app (ex.: `https://mealheiro.exemplo.pt`), para o regresso do banco. Vazia: usa o endereço do pedido (com `TRUST_PROXY=true`, o que o proxy indica) |
@@ -179,13 +140,12 @@ data/
   sessions.json       sessões ativas
   users/<id>/
     settings.json     categorias, regras, formatos, classificações
-    ai.json           configuração da IA (com a chave, se houver)
     batches/*.json    cada ficheiro importado, já convertido em movimentos
 ```
 
 Faz cópia desta pasta (no Unraid, por exemplo com o plugin *Appdata Backup*) ou usa **Definições › Dados e cópias** para descarregar um JSON.
 
-Os extratos são lidos no browser. O servidor só recebe os movimentos já convertidos (e, se usares a IA, as primeiras linhas do ficheiro para as enviar ao modelo).
+Os extratos são lidos no browser. O servidor só recebe os movimentos já convertidos.
 
 ## Desenvolvimento
 
@@ -196,7 +156,6 @@ DATA_DIR=./data npm start
 ```
 
 - `server/server.js`: servidor HTTP sem dependências (login, sessões, API, ficheiros).
-- `server/ai.js`: ligação aos modelos de IA (compatíveis com OpenAI e Anthropic) e proposta de formatos.
 - `server/banks.js`: ligação direta aos bancos (Enable Banking: JWT, autorização, sincronização diária). `server/mcp.js`: servidor MCP (ferramentas para assistentes de IA); `server/rules.js`: regras e classificação do lado do servidor (cópia da lógica de `public/app.js`).
 - `public/parsers.js`: leitores dos extratos, também usados pelos testes em Node.
 - `public/app.js`: a interface.
@@ -279,4 +238,4 @@ Ideias para próximas versões, sem ordem fixa.
 
 ## English summary
 
-Mealheiro ("piggy bank") is a self-hosted personal finance web app (UI in European Portuguese). It imports bank and broker statements (DEGIRO transactions and account statements as CSV, XLS or PDF, Crédito Agrícola Excel, Moey and CGD PDFs, plus user-defined CSV/Excel formats for any bank; an optional AI model, local such as Ollama or LM Studio, or cloud through any OpenAI-compatible API or Anthropic, can create these formats from an unknown statement and repair them when a bank changes its export), categorises transactions with condition-based rules, tracks every account (banks, brokers, cash, crypto wallets, real estate, gold) as part of a net-worth view, and shows interactive summaries and investment performance. Bank accounts can also be linked directly through Enable Banking (PSD2 aggregator, free restricted mode for your own accounts), with a daily sync of new transactions. An MCP server at `/mcp` (per-user access keys) lets AI assistants such as Claude read and change everything in the app. It runs as a single Docker container with username/password login, multiple users and JSON-file storage in `/data`. See the Unraid template in `unraid/`. MIT licensed.
+Mealheiro ("piggy bank") is a self-hosted personal finance web app (UI in European Portuguese). It imports bank and broker statements (DEGIRO transactions and account statements as CSV, XLS or PDF, Crédito Agrícola Excel, Moey and CGD PDFs, plus user-defined CSV/Excel formats for any bank), categorises transactions with condition-based rules, tracks every account (banks, brokers, cash, crypto wallets, real estate, gold) as part of a net-worth view, and shows interactive summaries and investment performance. Bank accounts can also be linked directly through Enable Banking (PSD2 aggregator, free restricted mode for your own accounts), with a daily sync of new transactions. An MCP server at `/mcp` (per-user access keys) lets AI assistants such as Claude read and change everything in the app. It runs as a single Docker container with username/password login, multiple users and JSON-file storage in `/data`. See the Unraid template in `unraid/`. MIT licensed.
