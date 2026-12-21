@@ -1,4 +1,4 @@
-// Aparência: modo (claro, escuro ou automático), tema de cores e preto OLED.
+// Aparência: modo (claro, escuro ou automático), tema de cores, preto OLED e modo largo.
 // Corre no <head>, antes de a página ser desenhada, para não haver um "flash" com as cores erradas.
 // A escolha fica neste browser (localStorage) e a app também a guarda na conta (settings.ui).
 (function () {
@@ -12,7 +12,7 @@
     ['ambar', 'Âmbar', ['#c77d0a', '#3f73c4', '#2f9a8a'], ['#f0a73a', '#6e9ef0', '#4fc4b2']],
     ['grafite', 'Grafite', ['#4b5563', '#c2410c', '#0f766e'], ['#b8c0cc', '#f08a55', '#3fc0b0']],
   ];
-  var DEF = { mode: 'auto', theme: 'oceano', oled: false };
+  var DEF = { mode: 'auto', theme: 'oceano', oled: false, wide: false };
   var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
   function clean(p) {
@@ -21,6 +21,7 @@
       mode: ['auto', 'light', 'dark'].indexOf(p.mode) >= 0 ? p.mode : DEF.mode,
       theme: THEMES.some(function (t) { return t[0] === p.theme; }) ? p.theme : DEF.theme,
       oled: !!p.oled,
+      wide: !!p.wide,
     };
   }
   function get() { try { return clean(JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { return clean(); } }
@@ -32,9 +33,11 @@
     h.setAttribute('data-mode', dark ? 'dark' : 'light');
     h.setAttribute('data-theme', p.theme);
     if (dark && p.oled) h.setAttribute('data-oled', '1'); else h.removeAttribute('data-oled');
+    if (p.wide) h.setAttribute('data-wide', '1'); else h.removeAttribute('data-wide');
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', dark ? (p.oled ? '#000000' : '#131417') : '#f5f6f8');
     paintSwitch(p);
+    paintWide(p);
     return p;
   }
 
@@ -67,6 +70,24 @@
       }
       var bs = el.querySelectorAll('button[data-m]');
       for (var j = 0; j < bs.length; j++) bs[j].setAttribute('aria-checked', String(bs[j].getAttribute('data-m') === p.mode));
+    }
+  }
+
+  // botão do modo largo, ao lado do botão do modo de cor: o conteúdo ocupa a largura toda do ecrã
+  var WIDE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6v12M21 6v12M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3"/></svg>';
+  function paintWide(p) {
+    var els = document.querySelectorAll('[data-widesw]');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (!el.getAttribute('data-ready')) {
+        el.className = (el.className + ' modesw widesw').trim();
+        el.innerHTML = '<button type="button" aria-pressed="false">' + WIDE_ICON + '</button>';
+        el.addEventListener('click', function () { set({ wide: !get().wide }); });
+        el.setAttribute('data-ready', '1');
+      }
+      var b = el.querySelector('button');
+      var t = p.wide ? 'Modo largo ligado: voltar à largura normal' : 'Modo largo: usar a largura toda do ecrã';
+      b.setAttribute('aria-pressed', String(p.wide)); b.setAttribute('title', t); b.setAttribute('aria-label', t);
     }
   }
 
