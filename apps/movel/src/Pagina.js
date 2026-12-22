@@ -14,7 +14,8 @@ const Pagina = forwardRef(function Pagina({ servidor, onTema, onDefinicoes, onSa
   const [vez, setVez] = useState(0), [falha, setFalha] = useState(''), [carregada, setCarregada] = useState(false);
 
   const entrar = useCallback(() => {
-    const agora = Date.now(); if (agora - entrada.current < 8000) return setFalha('O servidor não aceitou a sessão. Tenta de novo daqui a pouco.');
+    const agora = Date.now(), passou = agora - entrada.current; if (passou < 1500) return;   // o mesmo desvio pode chegar por dois lados
+    if (passou < 8000) return setFalha('O servidor não aceitou a sessão. Tenta de novo daqui a pouco.');
     entrada.current = agora; pronta.current = false; setCarregada(false); setFalha(''); setVez(v => v + 1);
   }, []);
   const tentar = () => { entrada.current = 0; entrar(); };
