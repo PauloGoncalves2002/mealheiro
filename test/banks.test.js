@@ -11,7 +11,7 @@ const crypto = require('node:crypto');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mealheiro-banks-'));
 const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 const PEM = privateKey.export({ type: 'pkcs8', format: 'pem' });
-const APP = '12345678-1234-1234-1234-123456789012';
+const APP = '12345678-1234-1234-1234-123456789012', APP2 = '22222222-1234-1234-1234-123456789012';
 
 // ---------- Enable Banking a fingir ----------
 const EB = { calls: [], tx: [], balances: [], validDays: 180, fail: null, accounts: null, byAcc: {} };
@@ -19,7 +19,7 @@ function verify(auth) {
   const [h, b, s] = String(auth || '').replace(/^Bearer /, '').split('.');
   if (!s) return false;
   const head = JSON.parse(Buffer.from(h, 'base64url')), body = JSON.parse(Buffer.from(b, 'base64url'));
-  return head.alg === 'RS256' && head.kid === APP && body.iss === 'enablebanking.com' && body.aud === 'api.enablebanking.com' && body.exp - body.iat <= 86400
+  return head.alg === 'RS256' && (head.kid === APP || head.kid === APP2) && body.iss === 'enablebanking.com' && body.aud === 'api.enablebanking.com' && body.exp - body.iat <= 86400
     && crypto.verify('RSA-SHA256', Buffer.from(h + '.' + b), publicKey, Buffer.from(s, 'base64url'));
 }
 const ebServer = http.createServer(async (req, res) => {
@@ -235,6 +235,49 @@ test('Enable Banking: dois logins no mesmo banco, conta sem contas e mudança de
   assert.ok(state.batches.some(b => b.rows.some(x => x.src === 'eb' && x.accId === 'a_moey' && x.account === 'Moey')));
   assert.ok(!state.settings.accounts.some(x => x.id === tmp), 'a conta criada pela ligação, vazia, sai');
   for (const l of ts) assert.strictEqual((await a('DELETE', 'api/banks/links/' + encodeURIComponent(l.id))).status, 200);
+});
+
+test('Enable Banking: aplicação do servidor ou do utilizador', async () => {
+  const ana = client(), rui = client();
+  assert.strictEqual((await ana('POST', 'api/auth/login', { username: 'ana', password: 'palavra-passe-1' })).status, 200);
+  assert.strictEqual((await ana('POST', 'api/users', { username: 'rui', password: 'palavra-passe-3' })).status, 200);
+  assert.strictEqual((await rui('POST', 'api/auth/login', { username: 'rui', password: 'palavra-passe-3' })).status, 200);
+  await rui('PUT', 'api/settings', { cats: [{ name: 'Outros', kind: 'expense', subs: ['Sem categoria'] }], rules: [], accounts: [] });
+  // sem aplicação do servidor: o rui ainda não pode ligar bancos
+  let st = (await rui('GET', 'api/banks')).body;
+  assert.strictEqual(st.configured, false); assert.strictEqual(st.mode, 'server'); assert.strictEqual(st.server, null);
+  assert.strictEqual((await rui('PUT', 'api/banks/config', { mode: 'server' })).status, 400);
+  // só o administrador define a aplicação do servidor
+  assert.strictEqual((await rui('PUT', 'api/banks/server', { appId: APP, key: PEM })).status, 403);
+  const sv = await ana('PUT', 'api/banks/server', { appId: APP, key: PEM });
+  assert.strictEqual(sv.status, 200, JSON.stringify(sv.body)); assert.strictEqual(sv.body.app.name, 'Mealheiro');
+  st = (await rui('GET', 'api/banks')).body;
+  assert.strictEqual(st.configured, true); assert.strictEqual(st.from, 'server'); assert.strictEqual(st.server.appId, APP); assert.strictEqual(st.server.from, 'page');
+  assert.ok(!JSON.stringify(st).includes('PRIVATE KEY'));
+  // a ana continua com a sua (escolheu-a ao guardá-la)
+  assert.strictEqual((await ana('GET', 'api/banks')).body.from, 'user');
+  // o rui liga um banco com a aplicação do servidor
+  EB.accounts = [{ uid: 'acc-1', account_id: { iban: 'PT50000000000000000000777' }, name: 'Conta', currency: 'EUR' }];
+  const c = await rui('POST', 'api/banks/connect', { aspsp: 'Banco Teste' });
+  assert.strictEqual(c.status, 200);
+  await rui('GET', 'bancos/retorno?code=z&state=' + stateOf(c.body.url));
+  st = await waitIdle(rui);
+  assert.strictEqual(st.links.length, 1); assert.ok(st.links[0].accounts[0].lastSync);
+  // passa a usar a sua própria aplicação: sem ela gravada não fica configurado; com outra aplicação, a ligação antiga pede para voltar a ligar
+  assert.strictEqual((await rui('PUT', 'api/banks/config', { mode: 'own' })).status, 200);
+  assert.strictEqual((await rui('GET', 'api/banks')).body.configured, false);
+  assert.strictEqual((await rui('PUT', 'api/banks/config', { appId: APP2, key: PEM })).status, 200);
+  st = (await rui('GET', 'api/banks')).body; assert.strictEqual(st.from, 'user'); assert.strictEqual(st.mode, 'own');
+  const r = await rui('POST', 'api/banks/sync', {});
+  assert.strictEqual(r.status, 200); assert.match(r.body.errors.join(' '), /outra aplicação/);
+  assert.match((await rui('GET', 'api/banks')).body.links[0].error, /outra aplicação/);
+  // volta à do servidor: a ligação volta a funcionar
+  assert.strictEqual((await rui('PUT', 'api/banks/config', { mode: 'server' })).status, 200);
+  assert.deepStrictEqual((await rui('POST', 'api/banks/sync', {})).body.errors, []);
+  // apagar a aplicação do servidor
+  assert.strictEqual((await ana('PUT', 'api/banks/server', { clear: true })).status, 200);
+  assert.strictEqual((await rui('GET', 'api/banks')).body.configured, false);
+  EB.accounts = null;
 });
 
 test('Enable Banking: conta do Mealheiro pelo IBAN, número de conta ou nome do banco', () => {

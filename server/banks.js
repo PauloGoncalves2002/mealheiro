@@ -85,6 +85,8 @@ function create(ctx) {
   const file = (uid) => path.join(ctx.userDir(uid), 'banks.json');
   const settingsFile = (uid) => path.join(ctx.userDir(uid), 'settings.json');
   const batchFile = (uid, id) => path.join(ctx.userDir(uid), 'batches', id + '.json');
+  // aplicação do servidor, que o administrador define na página (ou ENABLE_BANKING_APP_ID + ENABLE_BANKING_KEY)
+  const serverFile = () => path.join(ctx.dataDir || '.', 'banks-server.json');
   const ASPSPS = new Map();   // appId|país -> { at, list }
   const RUNNING = new Map();  // utilizador -> sincronização em curso (as seguintes esperam por ela)
   // Escritas no banks.json uma de cada vez por utilizador: o regresso do banco, a sincronização e a página não
@@ -98,11 +100,18 @@ function create(ctx) {
 
   async function load(uid) { return (await ctx.readJson(file(uid), null)) || {}; }
   const save = (uid, c) => ctx.writeJson(file(uid), c);
-  // credenciais: as do utilizador, ou as do servidor (ENABLE_BANKING_APP_ID + ENABLE_BANKING_KEY)
-  function creds(c) {
-    if (c.appId && c.key) return { appId: c.appId, key: c.key, from: 'user' };
-    if (env.appId && env.key) return { appId: env.appId, key: env.key, from: 'server' };
+  // Aplicação do servidor: a que o administrador gravou na página manda; sem ela, a das variáveis de ambiente.
+  async function serverApp() {
+    const f = await ctx.readJson(serverFile(), null);
+    if (f && f.appId && f.key) return { appId: f.appId, key: f.key, app: f.app || null, from: 'page' };
+    if (env.appId && env.key) return { appId: env.appId, key: env.key, app: null, from: 'env' };
     return null;
+  }
+  // Cada utilizador escolhe: a aplicação do servidor ou a sua. Sem escolha, usa a sua se a tiver, senão a do servidor.
+  const modeOf = (c) => c.mode === 'server' || c.mode === 'own' ? c.mode : (c.appId && c.key ? 'own' : 'server');
+  async function creds(c) {
+    if (modeOf(c) === 'own') return c.appId && c.key ? { appId: c.appId, key: c.key, from: 'user' } : null;
+    const s = await serverApp(); return s ? { appId: s.appId, key: s.key, from: 'server' } : null;
   }
 
   async function call(cr, method, p, body) {
@@ -131,10 +140,13 @@ function create(ctx) {
   }
   async function status(u, redirectUrl) {
     // antes de ler os dados: se acabar a meio da leitura, quem perguntou volta a perguntar em vez de ficar com dados antigos
-    const running = RUNNING.has(u.id), c = await load(u.id), cr = creds(c);
+    const running = RUNNING.has(u.id), c = await load(u.id), cr = await creds(c), sv = await serverApp();
     const notice = c.notice && Date.now() - Date.parse(c.notice.at) < 30 * 60e3 ? c.notice : null;
-    return { enabled: true, configured: !!cr, from: cr ? cr.from : null, appId: c.appId || (cr && cr.appId) || '', hasKey: !!c.key, serverCreds: !!(env.appId && env.key),
-      redirectUrl, app: c.app || null, syncHour: env.syncHour, lastAuto: c.lastAuto || null, running, notice,
+    const mode = modeOf(c);
+    return { enabled: true, configured: !!cr, from: cr ? cr.from : null, mode, appId: c.appId || '', hasKey: !!c.key, serverCreds: !!sv,
+      // o ID da aplicação não é segredo (vai em cada pedido ao Enable Banking); a chave nunca sai do servidor
+      server: sv ? { from: sv.from, appId: sv.appId, app: sv.app } : null,
+      redirectUrl, app: mode === 'own' ? c.app || null : (sv && sv.app) || null, ownApp: c.app || null, syncHour: env.syncHour, lastAuto: c.lastAuto || null, running, notice,
       links: (c.links || []).map(l => pubLink(l)) };
   }
 
@@ -142,10 +154,22 @@ function create(ctx) {
   async function setConfig(u, b) { return locked(u.id, () => setConfig0(u, b)); }
   async function setConfig0(u, b) {
     const c = await load(u.id);
-    if (b.clear) { delete c.appId; delete c.key; delete c.app; await save(u.id, c); return { ok: true }; }
-    const appId = String(b.appId || c.appId || '').trim();
+    if (b.clear) { delete c.appId; delete c.key; delete c.app; delete c.mode; await save(u.id, c); return { ok: true }; }
+    // só escolher entre a aplicação do servidor e a sua
+    if (b.mode !== undefined && b.appId === undefined && b.key === undefined) {
+      if (b.mode !== 'server' && b.mode !== 'own') throw new BankError('Escolhe «server» ou «own»', 400);
+      if (b.mode === 'server' && !(await serverApp())) throw new BankError('Este servidor não tem uma aplicação do Enable Banking: pede ao administrador, ou usa a tua', 400);
+      c.mode = b.mode; await save(u.id, c); return { ok: true, mode: c.mode };
+    }
+    const r = await checkApp(b.appId || c.appId, b.key, c.key);
+    c.appId = r.appId; c.key = r.key; c.app = r.app; c.mode = 'own'; ASPSPS.clear(); await save(u.id, c);
+    return { ok: true, app: r.app, warn: r.warn };
+  }
+  // confirma no Enable Banking um ID e uma chave (a chave nova, ou a que já estava guardada)
+  async function checkApp(appIdIn, keyIn, oldKey) {
+    const appId = String(appIdIn || '').trim();
     if (!APP_ID_RE.test(appId)) throw new BankError('O ID da aplicação tem o formato 12345678-1234-1234-1234-123456789012 (vê em enablebanking.com › API applications)', 400);
-    const key = b.key ? checkKey(b.key) : c.key;
+    const key = keyIn ? checkKey(keyIn) : oldKey;
     if (!key) throw new BankError('Falta a chave privada (o ficheiro .pem)', 400);
     let app = null, warn = null;
     try {
@@ -155,12 +179,19 @@ function create(ctx) {
       if (e.status === 401 || e.status === 403 || e.status === 404) throw new BankError('O Enable Banking não aceitou este ID e esta chave: ' + e.message, 400);
       warn = e.message;
     }
-    c.appId = appId; c.key = key; c.app = app; ASPSPS.clear(); await save(u.id, c);
-    return { ok: true, app, warn };
+    return { appId, key, app, warn };
+  }
+  // aplicação do servidor (só o administrador: a rota confirma-o)
+  async function setServer(b) {
+    if (b.clear) { await require('node:fs/promises').rm(serverFile(), { force: true }); ASPSPS.clear(); return { ok: true }; }
+    const old = await ctx.readJson(serverFile(), null) || {};
+    const r = await checkApp(b.appId || old.appId, b.key, old.key);
+    await ctx.writeJson(serverFile(), { appId: r.appId, key: r.key, app: r.app, savedAt: new Date().toISOString() }); ASPSPS.clear();
+    return { ok: true, app: r.app, warn: r.warn };
   }
 
   async function aspsps(u, country = 'PT') {
-    const c = await load(u.id), cr = creds(c); if (!cr) throw new BankError('Configura primeiro a aplicação do Enable Banking', 400);
+    const c = await load(u.id), cr = await creds(c); if (!cr) throw new BankError('Configura primeiro a aplicação do Enable Banking', 400);
     country = /^[A-Z]{2}$/.test(country) ? country : 'PT';
     const k = cr.appId + '|' + country, hit = ASPSPS.get(k); if (hit && Date.now() - hit.at < DAY) return hit.list;
     const j = await call(cr, 'GET', '/aspsps?' + new URLSearchParams({ country, psu_type: 'personal', service: 'AIS' }));
@@ -171,7 +202,7 @@ function create(ctx) {
 
   // ---------- ligar um banco ----------
   async function connect(u, b, redirectUrl) {
-    const c = await load(u.id), cr = creds(c); if (!cr) throw new BankError('Configura primeiro a aplicação do Enable Banking', 400);
+    const c = await load(u.id), cr = await creds(c); if (!cr) throw new BankError('Configura primeiro a aplicação do Enable Banking', 400);
     const name = String(b.aspsp || '').trim(), country = /^[A-Z]{2}$/.test(b.country || '') ? b.country : 'PT';
     if (!name) throw new BankError('Escolhe o banco', 400);
     const info = (await aspsps(u, country).catch(() => [])).find(a => a.name === name);
@@ -196,7 +227,7 @@ function create(ctx) {
     if (!p) return fail('A ligação ao banco expirou ou já foi usada. Tenta outra vez em Importar › Bancos.');
     delete c.pending[q.state];
     if (q.error || !q.code) return fail('O banco não autorizou o acesso' + (q.error_description || q.error ? ': ' + (q.error_description || q.error) : '.'));
-    const cr = creds(c); if (!cr) return fail('Falta a configuração do Enable Banking.');
+    const cr = await creds(c); if (!cr) return fail('Falta a configuração do Enable Banking.');
     let s; try { s = await call(cr, 'POST', '/sessions', { code: q.code }); } catch (e) { return fail(e.message); }
     const st = await ctx.readJson(settingsFile(u.id), null);
     if (!st) return fail('Abre o Mealheiro uma vez antes de ligar um banco.');
@@ -231,7 +262,7 @@ function create(ctx) {
       }
       return o;
     });
-    const link = { id: s.session_id, aspsp: p.aspsp, validUntil: (s.access && s.access.valid_until) || null, createdAt: new Date().toISOString(), status: 'ok', accounts };
+    const link = { id: s.session_id, appId: cr.appId, aspsp: p.aspsp, validUntil: (s.access && s.access.valid_until) || null, createdAt: new Date().toISOString(), status: 'ok', accounts };
     // a mesma conta do banco não fica em duas ligações
     c.links = (c.links || []).filter(l => l !== old).map(l => ({ ...l, accounts: (l.accounts || []).filter(a => !(a.iban && ibans.has(a.iban))) })).filter(l => l.accounts.length || !(l.aspsp && l.aspsp.name === p.aspsp.name));
     c.links.push(link);
@@ -264,7 +295,7 @@ function create(ctx) {
   async function unlink(u, id) { return locked(u.id, () => unlink0(u, id)); }
   async function unlink0(u, id) {
     const c = await load(u.id), l = (c.links || []).find(x => x.id === id); if (!l) throw new BankError('Ligação não encontrada', 404);
-    const cr = creds(c); if (cr) await call(cr, 'DELETE', '/sessions/' + encodeURIComponent(id)).catch(() => {});
+    const cr = await creds(c); if (cr) await call(cr, 'DELETE', '/sessions/' + encodeURIComponent(id)).catch(() => {});
     c.links = c.links.filter(x => x !== l); await save(u.id, c);
     return { ok: true };
   }
@@ -359,11 +390,13 @@ function create(ctx) {
   }
   async function sync0(u, opts) {
     {
-      const c = await load(u.id), cr = creds(c); if (!cr) throw new BankError('Configura primeiro a aplicação do Enable Banking', 400);
+      const c = await load(u.id), cr = await creds(c); if (!cr) throw new BankError('Configura primeiro a aplicação do Enable Banking', 400);
       const state = await ctx.loadState(u), st = state.settings; if (!st) throw new BankError('Abre o Mealheiro uma vez antes de sincronizar', 400);
       const batches = state.batches, res = { added: 0, accounts: [], errors: [] }, newIds = new Set(); let dirty = false;
       for (const l of (c.links || [])) {
         if (opts.link && l.id !== opts.link) continue;
+        // a sessão pertence à aplicação com que foi feita: depois de mudar de aplicação é preciso voltar a ligar
+        if (l.appId && l.appId !== cr.appId) { l.error = 'Esta ligação foi feita com outra aplicação do Enable Banking: volta a ligar o banco («Renovar o acesso»).'; res.errors.push(`${l.aspsp.name}: ligação feita com outra aplicação`); continue; }
         const left = l.validUntil ? Date.parse(l.validUntil) - Date.now() : 1;
         if (l.status === 'expired' || left < 0) { l.status = 'expired'; res.errors.push(`${l.aspsp.name}: o acesso expirou, volta a ligar o banco`); continue; }
         for (const a of (l.accounts || [])) {
@@ -416,7 +449,7 @@ function create(ctx) {
     const now = Date.now(); if (new Date(now).getHours() < env.syncHour) return;
     for (const u of users()) {
       try {
-        const c = await load(u.id); if (!(c.links || []).length || !creds(c)) continue;
+        const c = await load(u.id); if (!(c.links || []).length || !(await creds(c))) continue;
         if (c.lastAuto && localDay(c.lastAuto) === localDay(now)) continue;
         const r = await sync(u, { auto: true });
         if (r.added || r.errors.length) console.log(`[bancos] ${u.username}: ${r.added} movimentos novos${r.errors.length ? '; ' + r.errors.join('; ') : ''}`);
@@ -430,7 +463,7 @@ function create(ctx) {
     timer = setInterval(() => tick(users).catch(e => console.error('[bancos]', e)), 30 * 60e3); timer.unref();
   }
 
-  return { status, setConfig, aspsps, connect, callback, setAccount, unlink, sync, warnings, tick, start };
+  return { status, setConfig, setServer, aspsps, connect, callback, setAccount, unlink, sync, warnings, tick, start };
 }
 
 module.exports = { create, makeJwt, toRow, knownName, matchAccount, BankError };
