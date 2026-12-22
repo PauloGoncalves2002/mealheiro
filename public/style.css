@@ -319,7 +319,7 @@ main{padding-top:6px;padding-bottom:60px}
 .dzone{border-color:color-mix(in srgb,var(--bad) 45%,var(--line))}
 .dzone h2{color:var(--bad)}
 @media (max-width:900px){
- .setw{grid-template-columns:1fr;gap:0}
+ .setw{grid-template-columns:minmax(0,1fr);gap:0}
  .setw:not(.monly) .setnav{display:none}
  .setw.monly .setp{display:none}
  .setw .setback{display:inline-flex;margin-bottom:10px}
@@ -453,3 +453,8 @@ html[data-hide] table.mt td.n,html[data-hide] .msum,html[data-hide] .mdet .mamt{
 .tli .t small{color:var(--t2);font-size:12px}
 html[data-hide] .arow .av,html[data-hide] .cleg b,html[data-hide] .alist .ch b,html[data-hide] .phero .big{filter:blur(7px)}
 main .card a:not(.b){color:var(--s1)}
+
+/* Definições › Dispositivos: código QR */
+.qrbox{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+.qrbox svg{width:min(240px,100%);border-radius:8px;flex:none}
+.qrbox .row{margin-top:12px}
