@@ -70,14 +70,25 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: apps/movel/package-lock.json
+      # nos PRs, se só mudaram os testes ou as notas, serve o APK já compilado
+      - name: APK já compilado?
+        id: feito
+        if: github.event_name == 'pull_request'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/mealheiro-*.apk
+          key: apk-${{ matrix.abi }}-${{ hashFiles('apps/movel/**', '.github/workflows/movel.yml', '!apps/movel/test/**', '!apps/movel/*.md') }}
       - uses: actions/setup-java@v4
+        if: steps.feito.outputs.cache-hit != 'true'
         with:
           distribution: temurin
           java-version: 17
           cache: gradle
           cache-dependency-path: apps/movel/package-lock.json
       - run: npm ci --no-audit --no-fund
+        if: steps.feito.outputs.cache-hit != 'true'
       - run: npx expo prebuild -p android --no-install
+        if: steps.feito.outputs.cache-hit != 'true'
       - name: Chave de assinatura
         id: chave
         if: github.event_name != 'pull_request'
@@ -92,6 +103,7 @@ jobs:
             echo "::warning::Sem a chave de assinatura (segredo MEALHEIRO_KEYSTORE_B64): o APK fica com a chave de testes e não é publicado."
           fi
       - name: Compilar
+        if: steps.feito.outputs.cache-hit != 'true'
         working-directory: apps/movel/android
         env:
           MEALHEIRO_KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.MEALHEIRO_KEYSTORE_PASSWORD || '' }}
@@ -108,7 +120,7 @@ jobs:
     needs: [testes, apk]
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

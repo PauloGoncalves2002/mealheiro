@@ -9,7 +9,7 @@ import { Botao } from './pecas';
 import { useTema } from './tema';
 
 // A interface do servidor. A chave só é usada em app/entrar, que abre uma sessão normal no WebView.
-const Pagina = forwardRef(function Pagina({ servidor, onTema, onDefinicoes, onSair, onRevogado, onPronto, ativa }, ref) {
+const Pagina = forwardRef(function Pagina({ servidor, onTema, onDefinicoes, onSair, onRevogado, onPronto, onFalha, ativa }, ref) {
   const t = useTema(), web = useRef(null), entrada = useRef(0), voltaAtras = useRef(false), pronta = useRef(false);
   const [vez, setVez] = useState(0), [falha, setFalha] = useState(''), [carregada, setCarregada] = useState(false);
 
@@ -25,6 +25,7 @@ const Pagina = forwardRef(function Pagina({ servidor, onTema, onDefinicoes, onSa
     receber: (nome, tipo, b64) => correr(`window.MealheiroApp&&MealheiroApp.receber(${JSON.stringify(nome)},${JSON.stringify(tipo)},${JSON.stringify(b64)})`),
   }), []);
 
+  useEffect(() => { onFalha(!!falha); }, [falha]);
   // «voltar» do Android: primeiro fecha o que estiver aberto na página, depois anda para trás, e só no fim sai da app
   useEffect(() => {
     if (!ativa) return;
@@ -71,7 +72,7 @@ const Pagina = forwardRef(function Pagina({ servidor, onTema, onDefinicoes, onSa
         originWhitelist={['*']} onShouldStartLoadWithRequest={navegar} setSupportMultipleWindows onOpenWindow={({ nativeEvent }) => { const u = nativeEvent.targetUrl; if (/^(https?|mailto):/i.test(u)) Linking.openURL(u).catch(() => {}); }}
         onNavigationStateChange={(n) => { voltaAtras.current = n.canGoBack; if (!n.loading && paginaDeLogin(n.url, servidor.url)) entrar(); }}
         onMessage={mensagem} mixedContentMode="never" allowFileAccess={false} geolocationEnabled={false} thirdPartyCookiesEnabled={false} overScrollMode="never"
-        onError={({ nativeEvent }) => setFalha(/ssl|cert/i.test(nativeEvent.description || '') ? 'O certificado do servidor não é válido, por isso a app não ligou.' : 'Não consegui contactar o servidor. Confirma se tens rede e se ele está ligado.')}
+        onError={({ nativeEvent }) => setFalha(/ssl|cert/i.test(nativeEvent.description || '') ? 'O certificado do servidor não é válido, por isso a app não ligou.' : `Não consegui contactar o servidor. Confirma se tens rede e se ele está ligado.\n\nDetalhe: ${nativeEvent.description || nativeEvent.code}`)}
         onHttpError={({ nativeEvent: n }) => {
           if (!/\/app\/entrar$/.test(String(n.url).split('?')[0])) { if (n.statusCode >= 502 && n.url.replace(/\/$/, '') === servidor.url) setFalha(`O servidor respondeu com o erro ${n.statusCode}. Pode estar a reiniciar.`); return; }
           if (n.statusCode === 401) onRevogado(); else setFalha(n.statusCode === 429 ? 'Demasiadas tentativas. Tenta de novo daqui a 15 minutos.' : `O servidor respondeu com o erro ${n.statusCode}.`);

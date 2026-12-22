@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -16,20 +16,23 @@ export default function Ligar({ convite, onLigado, onCancelar }) {
   const [endereco, setEndereco] = useState(''), [servidor, setServidor] = useState(''), [nome, setNome] = useState(''), [palavra, setPalavra] = useState('');
   const [erro, setErro] = useState(''), [ocupado, setOcupado] = useState(false), [camara, pedirCamara] = useCameraPermissions();
 
+  const jaLido = useRef(false);
   const correr = async (fn) => { setErro(''); setOcupado(true); try { await fn(); } catch (x) { setErro(x.message); } setOcupado(false); };
   const ligado = (url, r) => onLigado({ id: r.device.id, url, token: r.token, utilizador: r.user.username });
   const usarCodigo = (q) => correr(async () => { await verServidor(q.url); await ligado(q.url, await ligarComCodigo(q.url, q.codigo, esteDispositivo())); });
   const verEndereco = () => correr(async () => { const u = normalizar(endereco); await verServidor(u); setServidor(u); setPasso('palavra'); });
   const entrar = () => correr(async () => { await ligado(servidor, await ligarComPalavra(servidor, nome.trim(), palavra, esteDispositivo())); });
   const abrirCamara = async () => {
-    setErro(''); const p = camara?.granted ? camara : await pedirCamara(); if (p.granted) return setPasso('qr');
+    setErro(''); const p = camara?.granted ? camara : await pedirCamara(); if (p.granted) { jaLido.current = false; return setPasso('qr'); }
     if (p.canAskAgain) setErro('Sem a câmara não dá para ler o código. Podes escrever o endereço.');
     else Alert.alert('Câmara desligada', 'Dá acesso à câmara nas definições do Android, ou escreve o endereço.', [{ text: 'Agora não' }, { text: 'Abrir definições', onPress: () => Linking.openSettings() }]);
   };
   const lido = ({ data }) => {
-    if (passo !== 'qr') return; let q = null; try { q = lerQR(data); } catch (x) { setErro(x.message); }
+    // a câmara repete o mesmo código várias vezes, e ele só serve uma
+    if (passo !== 'qr' || jaLido.current) return;
+    let q = null; try { q = lerQR(data); } catch (x) { setErro(x.message); }
     if (!q) return setErro('Este código não é do Mealheiro. Abre Definições › Dispositivos no computador.');
-    setErro(''); setQr(q); setPasso('convite'); usarCodigo(q);
+    jaLido.current = true; setErro(''); setQr(q); setPasso('convite'); usarCodigo(q);
   };
 
   if (passo === 'qr') return (

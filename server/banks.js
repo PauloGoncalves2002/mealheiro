@@ -130,10 +130,11 @@ function create(ctx) {
         lastSync: a.lastSync || null, lastNew: a.lastNew ?? null, syncedTo: a.syncedTo || null, error: a.error || null })) };
   }
   async function status(u, redirectUrl) {
-    const c = await load(u.id), cr = creds(c);
+    // antes de ler os dados: se acabar a meio da leitura, quem perguntou volta a perguntar em vez de ficar com dados antigos
+    const running = RUNNING.has(u.id), c = await load(u.id), cr = creds(c);
     const notice = c.notice && Date.now() - Date.parse(c.notice.at) < 30 * 60e3 ? c.notice : null;
     return { enabled: true, configured: !!cr, from: cr ? cr.from : null, appId: c.appId || (cr && cr.appId) || '', hasKey: !!c.key, serverCreds: !!(env.appId && env.key),
-      redirectUrl, app: c.app || null, syncHour: env.syncHour, lastAuto: c.lastAuto || null, running: RUNNING.has(u.id), notice,
+      redirectUrl, app: c.app || null, syncHour: env.syncHour, lastAuto: c.lastAuto || null, running, notice,
       links: (c.links || []).map(l => pubLink(l)) };
   }
 

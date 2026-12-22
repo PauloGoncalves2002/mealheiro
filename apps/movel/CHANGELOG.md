@@ -1,5 +1,10 @@
 # Versões da app Android
 
+## 0.1.1 — 2026-12-22
+
+- Corrigido: em redes com o IPv6 avariado, a app ficava muito tempo à espera e não ligava.
+- Quando não consegue ligar, a app mostra a causa. Os ecrãs de ligação e de erro podem ser capturados.
+
 ## 0.1.0 — 2026-12-22
 
 Primeira versão. Precisa do Mealheiro 0.21.0 ou mais recente no servidor.

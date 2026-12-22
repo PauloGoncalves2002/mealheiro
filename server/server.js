@@ -231,6 +231,18 @@ async function serveFile(res, file, extraHeaders = {}) {
     fs.createReadStream(file).pipe(res);
   } catch (e) { send(res, 404, 'Não encontrado'); }
 }
+// As páginas pedem os ficheiros com a impressão do conteúdo (app.js?v=…). Assim uma versão nova chega logo, mesmo
+// quando o browser ou um proxy à frente (a Cloudflare, por exemplo) guarda os .js e .css durante horas.
+const PRINTS = new Map();      // ficheiro -> { mtime, v }
+async function print(file) {
+  const mtime = (await fsp.stat(file)).mtimeMs, c = PRINTS.get(file); if (c && c.mtime === mtime) return c.v;
+  const v = crypto.createHash('sha256').update(await fsp.readFile(file)).digest('hex').slice(0, 10); PRINTS.set(file, { mtime, v }); return v;
+}
+async function serveHtml(res, name) {
+  let html = await fsp.readFile(path.join(CFG.publicDir, name), 'utf8');
+  for (const f of new Set([...html.matchAll(/ (?:src|href)="([\w-]+\.(?:js|css))"/g)].map(m => m[1]))) html = html.replaceAll(`="${f}"`, `="${f}?v=${await print(path.join(CFG.publicDir, f))}"`);
+  res.writeHead(200, { 'Content-Type': MIME['.html'], 'Content-Length': Buffer.byteLength(html), 'Cache-Control': 'no-store', ...SEC_HEADERS }); res.end(html);
+}
 function safeJoin(base, rel) { const p = path.resolve(base, '.' + path.posix.normalize('/' + rel)); return p.startsWith(base + path.sep) || p === base ? p : null; }
 
 // ---------- dados por utilizador ----------
@@ -539,11 +551,11 @@ async function handle(req, res) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Método não permitido');
     if (pth === '/' || pth === '/index.html') {
       if (!currentUser(req)) { res.writeHead(302, { Location: 'login', 'Cache-Control': 'no-store' }); return res.end(); }
-      return serveFile(res, path.join(CFG.publicDir, 'index.html'), { 'Cache-Control': 'no-store' });
+      return await serveHtml(res, 'index.html');
     }
     if (pth === '/app/entrar') return await deviceEnter(req, res);
     if (pth === '/bancos/retorno') return await bankReturn(req, res, url);
-    if (pth === '/login' || pth === '/login.html') return serveFile(res, path.join(CFG.publicDir, 'login.html'));
+    if (pth === '/login' || pth === '/login.html') return await serveHtml(res, 'login.html');
     const vm = pth.match(/^\/vendor\/(pdfjs|xlsx)\/(.+)$/);
     if (vm) { const f = safeJoin(CFG.vendorDirs[vm[1]], vm[2]); return f ? serveFile(res, f, { 'Cache-Control': 'public, max-age=86400' }) : send(res, 404, 'Não encontrado'); }
     const f = safeJoin(CFG.publicDir, pth);
