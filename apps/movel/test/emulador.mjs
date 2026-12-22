@@ -39,6 +39,9 @@ try {
   adb('install', '-r', '-g', apk);
 
   await passo('ecrã de boas-vindas', async () => { sh('monkey', '-p', APP, '-c', 'android.intent.category.LAUNCHER', '1'); await acha('Ler o código QR', 90); foto('ligar'); });
+  await passo('https: chega a um servidor na Internet que não é um Mealheiro', async () => {
+    await toca('Endereço do servidor'); sh('input', 'text', 'api.github.com'); await toca('Continuar'); console.log('  ' + (await acha(/erro 40\d|não responde um Mealheiro/, 40)).t);
+  });
   await passo('ligar por mealheiro://ligar, com confirmação do endereço', async () => {
     const { code } = await api('POST', 'devices/pair', {}); abre(`mealheiro://ligar?u=${encodeURIComponent(`http://10.0.2.2:${PORTA}`)}&c=${code}`);
     await acha('Ligar a este servidor?'); foto('confirmar'); await toca('Ligar'); await acha(/^Resumo$/, 60);

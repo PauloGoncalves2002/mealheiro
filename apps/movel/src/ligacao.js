@@ -47,11 +47,13 @@ export function lerAbrir(texto) {
 }
 
 export class ErroServidor extends Error { constructor(msg, status) { super(msg); this.status = status; } }
+// a mensagem mais funda costuma ser a do Android (DNS, certificado, ligação recusada)
+const causa = (e) => { let x = e; while (x && x.cause && x.cause.message) x = x.cause; return String((x && x.message) || x).slice(0, 300); };
 async function pedir(url, opt = {}, ms = 15000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
   let r, texto;
   try { r = await fetch(url, { ...opt, credentials: 'omit', signal: c.signal, headers: { 'X-Requested-With': 'mealheiro', ...(opt.body ? { 'Content-Type': 'application/json' } : {}), ...opt.headers } }); texto = await r.text(); }
-  catch (e) { throw new ErroServidor('Não consegui contactar o servidor. Confirma o endereço e se tens rede.', 0); }
+  catch (e) { throw new ErroServidor(`Não consegui contactar o servidor. Confirma o endereço e se tens rede.\n\nDetalhe: ${c.signal.aborted ? `sem resposta em ${ms / 1000} segundos` : causa(e)}`, 0); }
   finally { clearTimeout(t); }
   let j = null; try { j = JSON.parse(texto); } catch (e) {}
   if (!r.ok) throw new ErroServidor((j && j.error) || `O servidor respondeu com o erro ${r.status}.`, r.status);

@@ -40,7 +40,7 @@ export function Opcao({ titulo, nota, valor, onChange }) {
     </View>
   );
 }
-export function Erro({ children }) { const t = useTema(); return children ? <Text accessibilityLiveRegion="polite" style={{ color: t.mau, fontSize: 14 }}>{children}</Text> : null; }
+export function Erro({ children }) { const t = useTema(); return children ? <Text selectable accessibilityLiveRegion="polite" style={{ color: t.mau, fontSize: 14 }}>{children}</Text> : null; }
 
 export const e = StyleSheet.create({
   botao: { minHeight: 48, borderRadius: 14, borderWidth: 1, paddingHorizontal: 18, paddingVertical: 12, alignItems: 'center', justifyContent: 'center' },

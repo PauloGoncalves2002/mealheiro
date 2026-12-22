@@ -26,7 +26,7 @@ export default function App() { return <SafeAreaProvider><Mealheiro /></SafeArea
 function Mealheiro() {
   const t = useTema(), margem = useSafeAreaInsets(), pagina = useRef(null), pronta = useRef(false), destino = useRef(null), saiu = useRef(0), aPedir = useRef(false);
   const [estado, setEstado] = useState(null), [prefs, setPrefs] = useState(null), [ecra, setEcra] = useState('pagina'), [convite, setConvite] = useState(null);
-  const [trancada, setTrancada] = useState(true), [fora, setFora] = useState(false), [tema, setTema] = useState(null), [vez, setVez] = useState(0);
+  const [trancada, setTrancada] = useState(true), [fora, setFora] = useState(false), [tema, setTema] = useState(null), [vez, setVez] = useState(0), [falha, setFalha] = useState(false);
   const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent({ resetOnBackground: false });
   const recarregar = useCallback(async () => { const s = await lerServidores(); pronta.current = false; setTema(null); setEstado(s); setVez(v => v + 1); return s; }, []);
 
@@ -58,7 +58,7 @@ function Mealheiro() {
     const b = Notifications.addNotificationResponseReceivedListener(abrir); return () => { a.remove(); b.remove(); };
   }, [seguir]);
   useEffect(() => {
-    if (!prefs) return; (prefs.esconder ? ScreenCapture.preventScreenCaptureAsync() : ScreenCapture.allowScreenCaptureAsync()).catch(() => {});
+    if (!prefs) return;
     // tapa a app logo que ela sai da frente, e tranca-a se ficou fora mais de 2 minutos
     const s = AppState.addEventListener('change', (e) => {
       if (e === 'background') { if (!saiu.current) saiu.current = Date.now(); setFora(true); return; }
@@ -67,6 +67,10 @@ function Mealheiro() {
     });
     return () => s.remove();
   }, [prefs, estado, destrancar]);
+
+  // só se escondem os ecrãs com dados: os de ligação e de erro podem ser fotografados para pedir ajuda
+  const esconde = !!(prefs?.esconder && estado?.ativo && !falha && ecra !== 'ligar');
+  useEffect(() => { if (prefs) (esconde ? ScreenCapture.preventScreenCaptureAsync() : ScreenCapture.allowScreenCaptureAsync()).catch(() => {}); }, [prefs, esconde]);
 
   // extratos partilhados de outra app: entregam-se à página, que pede confirmação antes de importar
   const entregar = useCallback(async () => {
@@ -103,7 +107,7 @@ function Mealheiro() {
       <StatusBar barStyle={(tapada ? t.escuro : escuro) ? 'light-content' : 'dark-content'} />
       <View style={{ flex: 1 }} importantForAccessibility={tapada ? 'no-hide-descendants' : 'auto'}>
         {s && !(trancada && !pronta.current) ? <View style={{ flex: 1, paddingTop: margem.top, paddingBottom: margem.bottom, paddingLeft: margem.left, paddingRight: margem.right }} importantForAccessibility={naPagina ? 'auto' : 'no-hide-descendants'}>
-          <Pagina ref={pagina} key={s.id + vez} servidor={s} ativa={naPagina && !tapada} onTema={setTema} onPronto={aoFicarPronta} onDefinicoes={() => setEcra('definicoes')} onSair={() => largar(s)} onRevogado={() => revogado(s)} />
+          <Pagina ref={pagina} key={s.id + vez} servidor={s} ativa={naPagina && !tapada} onTema={setTema} onPronto={aoFicarPronta} onFalha={setFalha} onDefinicoes={() => setEcra('definicoes')} onSair={() => largar(s)} onRevogado={() => revogado(s)} />
         </View> : null}
         {s && ecra === 'definicoes' && !tapada ? <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}>
           <Definicoes servidores={estado.lista} ativo={s} prefs={prefs} onPrefs={async m => setPrefs(await mudarPrefs(m))} onEscolher={escolher} onJuntar={() => { setConvite(null); setEcra('ligar'); }} onDesligar={desligarDe} onFechar={() => setEcra('pagina')} />
