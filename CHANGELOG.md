@@ -10,6 +10,17 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.23.0 — 2026-12-22
+
+- Novo Resumo › Visão geral: avisos com o botão que os resolve, quatro números (património líquido, rendimento,
+  despesas, taxa de poupança), o gráfico do fluxo a toda a largura com «Opções do gráfico» recolhidas num menu
+  (por omissão: rendimento, despesas e saldo), as 5 maiores categorias de despesa, os últimos 8 movimentos,
+  os investimentos e os pagamentos que se repetem todos os meses. O fluxo de terceiros passa a uma linha no
+  rendimento.
+- Resumo › Despesas e Rendimentos com o mesmo molde: três números, categorias e gráfico por mês lado a lado,
+  a lista de movimentos ao tocar num mês ou categoria e «Maiores despesas» recolhida.
+- Botão com um olho para esconder os valores (fica neste browser), útil para mostrar a app a alguém.
+
 ## 0.22.0 — 2026-12-22
 
 - Definições num só sítio, com um menu por grupos: A minha conta (Perfil e segurança, Aparência, Moeda e câmbios),
