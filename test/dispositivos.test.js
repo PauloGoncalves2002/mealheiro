@@ -90,3 +90,9 @@ test('código QR: tamanho certo para cada comprimento', () => {
   assert.strictEqual(QR.matrix('a'.repeat(213)).length, 57);
   assert.throws(() => QR.matrix('a'.repeat(214)), /comprido/);
 });
+
+test('as páginas pedem os .js e .css pela impressão do conteúdo', async () => {
+  const c = client(); const r = await c('GET', 'login'), L = [...r.body.matchAll(/ (?:src|href)="([\w-]+\.(?:js|css))(\?v=[0-9a-f]{10})?"/g)];
+  assert.ok(L.length >= 3); for (const m of L) { assert.ok(m[2], m[1]); assert.strictEqual((await c('GET', m[1] + m[2])).status, 200); }
+  assert.strictEqual((await c('POST', 'api/auth/login', { ...login, password: 'palavra-passe-2' })).status, 200); const i = await c('GET', ''); assert.match(i.body, /app\.js\?v=[0-9a-f]{10}"/); assert.match(i.body, /style\.css\?v=[0-9a-f]{10}"/);
+});
