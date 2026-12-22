@@ -80,6 +80,26 @@ test('DEGIRO: movimentos internos da corretora não são transferências sem par
   assert.ok(!P.brokerInternal({ src: 'dgacc', kind: 'expense', orderId: 'x' }));
 });
 
+test('Pares de transferências: o mesmo valor a passar por três contas, estornos e datas sem extrato', () => {
+  const T = (id, account, date, amount, x) => ({ id, account, date, amount, kind: 'transfer', src: 'x', desc: '', ...x });
+  const dg = { src: 'dgacc', desc: 'flatex Deposit' }, wd = { src: 'dgacc', desc: 'Processed Flatex Withdrawal' };
+  // Banco A → Banco B → corretora, tudo no mesmo dia; a corretora vem primeiro na lista
+  const p = P.pairTransfers([T('c+', 'C', '2025-01-10', 200, dg), T('a-', 'A', '2025-01-10', -200), T('b-', 'B', '2025-01-10', -200), T('b+', 'B', '2025-01-10', 200)]);
+  assert.deepStrictEqual([p['a-'].id, p['b+'].id, p['b-'].id, p['c+'].id], ['b+', 'a-', 'c+', 'b-']);
+  // a data mais próxima ganha, e a mais de 4 dias não há par
+  const q = P.pairTransfers([T('o', 'A', '2025-01-10', -50), T('far', 'B', '2025-01-13', 50), T('near', 'B', '2025-01-11', 50), T('late', 'B', '2025-01-15', 50)]);
+  assert.strictEqual(q.o.id, 'near'); assert.ok(!q.far && !q.late);
+  // levantamento estornado: fica só a saída verdadeira por emparelhar
+  const w = P.pairTransfers([T('1', 'C', '2022-11-17', 100, wd), T('2', 'C', '2022-11-17', -100, wd), T('3', 'C', '2022-11-16', -100, wd)]);
+  assert.deepStrictEqual([w['1'].id, w['2'].id, w['3']], ['2', '1', undefined]);
+  // dois movimentos opostos na mesma conta não são um par
+  assert.deepStrictEqual(P.pairTransfers([T('x', 'A', '2025-01-10', 10), T('y', 'A', '2025-01-10', -10)]), {});
+  const first = { A: '2024-12-01', B: '2024-11-01' };
+  assert.ok(P.beforeStatements({ account: 'B', date: '2024-11-15' }, first));
+  assert.ok(!P.beforeStatements({ account: 'A', date: '2024-11-15' }, first));
+  assert.ok(!P.beforeStatements({ account: 'B', date: '2025-01-01' }, first));
+});
+
 const ACC_CSV = 'Data,Hora,Data Valor,Produto,ISIN,Descrição,Tx.,Variação,,Saldo,,ID da Ordem\n' +
   '20-03-2026,09:10,20-03-2026,,,Levantamento de divisa,"1,0800",USD,"-10,80",USD,"0,00",\n' +
   '20-03-2026,09:10,20-03-2026,,,Depósito de divisa,,EUR,"10,00",EUR,"510,00",\n' +

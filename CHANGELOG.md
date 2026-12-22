@@ -10,6 +10,14 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.25.2 — 2026-12-22
+
+- Movimentos › Por rever: quando o mesmo valor passa por três contas seguidas (banco, outro banco e corretora), as
+  transferências ficam todas com par. Antes, duas delas podiam aparecer como sem par.
+- Movimentos › Por rever: deixam de aparecer as transferências de datas anteriores ao primeiro extrato de outra conta, os
+  levantamentos da DEGIRO que foram estornados e as transferências classificadas à mão.
+- Movimentos › Por rever: botão «Está certo» para tirar da lista os movimentos selecionados sem mudar a categoria.
+
 ## 0.25.1 — 2026-12-22
 
 - Movimentos › Por rever: as compras, vendas, câmbios e reservas dentro da DEGIRO deixam de aparecer como transferências sem
