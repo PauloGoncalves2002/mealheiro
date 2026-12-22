@@ -487,7 +487,7 @@ function derive(){
   const flow=splitFlow(bank);
   const dg = all.filter(r=>r.src==='degiro');
   // pares de transferências próprias
-  const tr = bank.filter(t=>t.kind==='transfer'&&!(t.hint&&t.hint.internal)), used=new Set(), paired=new Set(), partner={};
+  const tr = bank.filter(t=>t.kind==='transfer'&&!P.brokerInternal(t)), used=new Set(), paired=new Set(), partner={};
   const dd = (a,b)=>Math.abs((Date.parse(a)-Date.parse(b))/864e5);
   for(const o of tr.filter(t=>t.amount<0)){
     const m = tr.find(i=>i.amount>0 && !used.has(i.id) && i.account!==o.account && Math.abs(i.amount+o.amount)<0.005 && dd(i.date,o.date)<=4);
@@ -1114,7 +1114,7 @@ function vResumo(D){
   const be=bucketEndBalances(D,keys,ends); for(const k of keys) M[k].bal=be[k];
   // (os investimentos do Resumo contam todas as contas de investimento, mais abaixo)
   // avisos: cada um com o botão que o resolve
-  const alerts=[]; const unp=D.bank.filter(t=>t.kind==='transfer'&&!D.paired.has(t.id));
+  const alerts=[]; const unp=D.bank.filter(t=>noPair(D,t));
   const unc=D.bank.filter(t=>t.category===OUT&&t.sub===NOCAT&&!t.manual).length;
   if(unc) alerts.push([`${unc} movimentos sem categoria`,'Rever','gounc']);
   if(unp.length) alerts.push([`${unp.length} transferências próprias sem par entre contas importadas (provavelmente de/para a corretora ou de extratos em falta)`,'Ver','gounp']);
@@ -1191,7 +1191,9 @@ async function exportMov(D,kind){
   download(expName('xlsx'),XLSX.write(wb,{bookType:'xlsx',type:'array'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 // movimentos a precisar de atenção: sem categoria, ou transferências próprias sem o outro lado
-const needsReview=(D,t)=>(t.category===OUT&&t.sub===NOCAT&&!t.manual)||(t.kind==='transfer'&&!D.paired.has(t.id));
+// (compras, vendas, câmbios e reservas dentro da corretora nunca têm outro lado: não contam)
+const noPair=(D,t)=>t.kind==='transfer'&&!D.paired.has(t.id)&&!P.brokerInternal(t);
+const needsReview=(D,t)=>(t.category===OUT&&t.sub===NOCAT&&!t.manual)||noPair(D,t);
 function movRows(D){ const rows=movFiltered(D); return S.sec.mov==='rever'?rows.filter(t=>needsReview(D,t)):rows; }
 const DOWL=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
 const dayLabel=s=>{ const d=pD(s), y=s.slice(0,4); return DOWL[d.getDay()]+', '+(+s.slice(8))+' '+MN[+s.slice(5,7)-1].toLowerCase()+(y!==today().slice(0,4)?' '+y:''); };
@@ -1211,7 +1213,7 @@ function vMov(D){
   const days=[]; let cur=null; for(const t of shown){ if(!cur||cur.d!==t.date){ cur={d:t.date,L:[]}; days.push(cur); } cur.L.push(t); }
   const row=t=>{ const a=t.acc&&accById(t.acc), sp=t.nparts&&partsOf(t).length>1;
     const cat=t.offA?`<span class="pill">Abate</span>`:sp?`<button class="b pp spl" title="Editar divisão">${ico('scissors')} Dividida em ${t.nparts}</button>`:catSelect(t.category+SEP+t.sub,'ic');
-    const tags=[t.kind==='transfer'?`<span class="pill">${KINDS.transfer}${D.paired.has(t.id)?'':' sem par'}</span>`:'',t.kind==='pass'?`<span class="pill">Terceiros</span>`:'',t.src==='manual'?'<span class="pill">à mão</span>':'',t.offAmt?'<span class="pill">abatida</span>':''].join('');
+    const tags=[t.kind==='transfer'?`<span class="pill">${P.brokerInternal(t)?'Interno da corretora':KINDS.transfer+(noPair(D,t)?' sem par':'')}</span>`:'',t.kind==='pass'?`<span class="pill">Terceiros</span>`:'',t.src==='manual'?'<span class="pill">à mão</span>':'',t.offAmt?'<span class="pill">abatida</span>':''].join('');
     return `<tr data-id="${esc(t.id)}" class="mr${S.sel.has(t.id)?' sel-on':''}"><td class="cb"><input type="checkbox" class="sel" aria-label="Selecionar" ${S.sel.has(t.id)?'checked':''}></td>
      <td class="ds"><button type="button" class="mopen" title="${esc([t.counterparty,t.memo].filter(Boolean).join(' ')||'Ver detalhes')}">${esc(t.desc.slice(0,70))}</button><small>${a?esc(a.name):esc(t.account||'')}${tags}</small></td>
      <td class="ct">${cat}</td><td class="n ${t.amount>0?'pos':''}" ${t.ccy?`title="${esc(eur(t.amount))} na moeda base"`:''}>${t.amount>0?'+':''}${t.ccy?money(t.amountOrig,t.ccy):eur(t.amount)}</td></tr>`; };

@@ -10,6 +10,12 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.25.1 — 2026-12-22
+
+- Movimentos › Por rever: as compras, vendas, câmbios e reservas dentro da DEGIRO deixam de aparecer como transferências sem
+  par, e o aviso do Resumo também deixa de as contar. Ficam só as transferências a que falta mesmo o outro lado.
+- DEGIRO: as ordens da Pinterest deixam de ser lidas como juros («interest»).
+
 ## 0.25.0 — 2026-12-22
 
 - Investimentos › FIRE: o lucro anualizado passa a estar também na versão simples. Vem da tua carteira (TIR anual), quando

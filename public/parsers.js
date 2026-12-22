@@ -131,7 +131,7 @@
   // (compras, vendas, câmbios, reservas), que não é rendimento nem despesa nem transferência entre contas.
   const DG_TAX = /imposto|reten[cç]|ritenuta|dividend ?tax|withholding|dividendbelasting|bronbelasting|dividendensteuer|kapitalertrag|quellensteuer|pr[eé]l[eè]vement|retenue|da[nň] z/i;
   const DG_DIV = /dividend|dividendo|capital return|kapitalr[uü]ckzahlung|rendimento de capital|distribui/i;
-  const DG_INT = /\bjuros?\b|interest|zinsen|\brente\b|interesse|inter[eé]s|int[eé]r[eê]t|[uú]rok/i;
+  const DG_INT = /\bjuros?\b|\binterest|zinsen|\brente\b|\binteresse|\binter[eé]s|int[eé]r[eê]t|[uú]rok/i;
   const DG_RES = /reserva|reservation|reservering|reservierung|prenotazione|r[eé]servation/i;
   const DG_FEE = /comiss|custo|\bcost|\bfee\b|fees|geb[uü]hr|kosten|commission|comisi|spese|frais|taxa de|\btasa\b|poplat|op[lł]at/i;
   const DG_FX = /divisa|valuta|\bfx\b|currency|c[aâ]mbio|wechsel|devise|autofx|conversion|convers[aã]o|m[eě]n/i;
@@ -153,6 +153,8 @@
     if (DG_MOVE.test(d) || oid) return H('Transferências', 'Internas', 'transfer', true);
     return null;
   };
+  // movimento interno da corretora: marcado ao importar, ou uma ordem (tem id de ordem) classificada como transferência
+  P.brokerInternal = t => t.kind === 'transfer' && !!((t.hint && t.hint.internal) || (t.src === 'dgacc' && t.orderId));
   // linhas já separadas -> movimentos. Valores noutra moeda passam para a moeda principal da conta com o câmbio
   // da DEGIRO mais próximo (do mesmo ficheiro); o saldo só conta nas linhas na moeda principal.
   function dgAccRows(list, account) {

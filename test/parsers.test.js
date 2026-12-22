@@ -69,6 +69,17 @@ test('DEGIRO: CSV de transações recente, em inglês (ponto decimal, AutoFX e I
   assert.deepStrictEqual([b.qty, b.price, b.totalEur, b.exchange, b.refEx], [-2, 1234.5, 2468, 'XETA', 'XET']);
 });
 
+test('DEGIRO: movimentos internos da corretora não são transferências sem par', () => {
+  assert.ok(P.degiroAccHint('Venda 10 Pinterest, Inc. Class A@30 USD (US0000000003)', 300, 'x').internal);
+  assert.ok(P.degiroAccHint('Compra 10 Pinterest, Inc. Class A@30 USD (US0000000003)', -300, 'x').internal);
+  assert.strictEqual(P.degiroAccHint('Flatex Interest', 0.07).sub, 'Juros');
+  assert.ok(P.brokerInternal({ src: 'dgacc', kind: 'transfer', hint: { internal: true } }));
+  assert.ok(P.brokerInternal({ src: 'dgacc', kind: 'transfer', orderId: 'x', hint: { kind: 'income' } }));
+  assert.ok(!P.brokerInternal({ src: 'dgacc', kind: 'transfer', hint: { kind: 'transfer' } }));
+  assert.ok(!P.brokerInternal({ src: 'moey', kind: 'transfer' }));
+  assert.ok(!P.brokerInternal({ src: 'dgacc', kind: 'expense', orderId: 'x' }));
+});
+
 const ACC_CSV = 'Data,Hora,Data Valor,Produto,ISIN,Descrição,Tx.,Variação,,Saldo,,ID da Ordem\n' +
   '20-03-2026,09:10,20-03-2026,,,Levantamento de divisa,"1,0800",USD,"-10,80",USD,"0,00",\n' +
   '20-03-2026,09:10,20-03-2026,,,Depósito de divisa,,EUR,"10,00",EUR,"510,00",\n' +
