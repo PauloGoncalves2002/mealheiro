@@ -10,6 +10,15 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.24.0 — 2026-12-22
+
+- Investimentos › FIRE: calculadora de independência financeira. Diz quanto precisas de ter investido, quando podes parar
+  e o que muda se investires mais ou gastares menos. O valor investido, o que sobra e o que gastas por mês vêm da tua
+  conta, e podes escrever por cima de qualquer campo.
+- Tem uma versão simples (quatro campos) e uma avançada, com impostos, inflação, custos, pensão, outros rendimentos, idade
+  em que queres parar, cenários, probabilidade de o dinheiro durar e a tabela ano a ano.
+- MCP: ferramenta nova `calculadora_fire`, com as mesmas contas.
+
 ## 0.22.0 — 2026-12-22
 
 - Logo novo: o Focinho, em preto. Aparece na barra lateral, na página de entrada, no separador do browser e como ícone
