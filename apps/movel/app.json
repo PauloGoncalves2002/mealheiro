@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "Mealheiro",
+    "slug": "mealheiro",
+    "scheme": "mealheiro",
+    "version": "0.1.0",
+    "platforms": ["android"],
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "net.mealheiro.movel",
+      "versionCode": 100,
+      "allowBackup": false,
+      "adaptiveIcon": {
+        "backgroundColor": "#257de0",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "blockedPermissions": ["android.permission.RECORD_AUDIO", "android.permission.SYSTEM_ALERT_WINDOW", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"]
+    },
+    "plugins": [
+      ["expo-splash-screen", { "image": "./assets/splash-icon.png", "imageWidth": 160, "backgroundColor": "#F4F5F8", "dark": { "backgroundColor": "#0F1218" } }],
+      ["expo-camera", { "cameraPermission": "Para ler o código QR que liga a app ao teu Mealheiro.", "recordAudioAndroid": false }],
+      ["expo-notifications", { "icon": "./assets/notificacao.png", "color": "#257de0" }],
+      "expo-secure-store",
+      "expo-local-authentication",
+      "expo-background-task",
+      "expo-sharing",
+      ["expo-build-properties", { "android": { "usesCleartextTraffic": true } }],
+      ["expo-share-intent", { "disableIOS": true, "androidIntentFilters": ["application/pdf", "text/csv", "text/comma-separated-values", "text/plain", "application/csv", "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream"], "androidMultiIntentFilters": ["application/pdf", "text/csv", "text/comma-separated-values", "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream"] }],
+      ["react-native-android-widget", { "widgets": [
+        { "name": "Patrimonio", "label": "Património", "description": "O teu património líquido e as contas maiores", "minWidth": "180dp", "minHeight": "80dp", "targetCellWidth": 3, "targetCellHeight": 2, "maxResizeWidth": "520dp", "maxResizeHeight": "420dp", "resizeMode": "horizontal|vertical", "updatePeriodMillis": 1800000, "previewImage": "./assets/widget-patrimonio.png" },
+        { "name": "Gastos", "label": "Gastos do mês", "description": "Despesas e rendimentos deste mês, por categoria", "minWidth": "180dp", "minHeight": "80dp", "targetCellWidth": 3, "targetCellHeight": 2, "maxResizeWidth": "520dp", "maxResizeHeight": "420dp", "resizeMode": "horizontal|vertical", "updatePeriodMillis": 1800000, "previewImage": "./assets/widget-gastos.png" },
+        { "name": "Investimentos", "label": "Investimentos", "description": "Valor da carteira e variação do dia", "minWidth": "180dp", "minHeight": "80dp", "targetCellWidth": 3, "targetCellHeight": 2, "maxResizeWidth": "520dp", "maxResizeHeight": "420dp", "resizeMode": "horizontal|vertical", "updatePeriodMillis": 1800000, "previewImage": "./assets/widget-investimentos.png" },
+        { "name": "Watchlist", "label": "Watchlist", "description": "Preço e variação do dia dos ativos que segues", "minWidth": "180dp", "minHeight": "110dp", "targetCellWidth": 3, "targetCellHeight": 3, "maxResizeWidth": "520dp", "maxResizeHeight": "520dp", "resizeMode": "horizontal|vertical", "updatePeriodMillis": 1800000, "previewImage": "./assets/widget-watchlist.png" }
+      ] }],
+      "./plugins/assinatura.js"
+    ]
+  }
+}

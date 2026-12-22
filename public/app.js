@@ -646,7 +646,16 @@ async function saveSettings(){ CACHE=null; rebuildRules(); if(!S.dbOk) return;
   try{ const o={}; for(const k of SETTINGS_KEYS) o[k]=S.settings[k]===undefined?null:S.settings[k]; await api('settings',{method:'PUT',body:o}); }catch(e){ toast('Erro a guardar: '+e.message); } }
 async function saveBatch(b){ S.batches[b.id]=b; CACHE=null; if(S.dbOk) await api('batches/'+encodeURIComponent(b.id),{method:'PUT',body:b}); }
 async function delBatch(id){ delete S.batches[id]; CACHE=null; if(S.dbOk) await api('batches/'+encodeURIComponent(id),{method:'DELETE'}); }
-function download(filename,data,type){ const blob=new Blob([data],{type:type||'text/plain;charset=utf-8'}), a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=filename; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },1000); }
+// Dentro da app de telemóvel (apps/movel) a página fala com ela por mensagens { t: tipo, … }.
+const nativeApp=()=>!!window.ReactNativeWebView, toApp=m=>{ if(nativeApp()) window.ReactNativeWebView.postMessage(JSON.stringify(m)); };
+function b64Of(data){ const u=typeof data==='string'?new TextEncoder().encode(data):new Uint8Array(data); let s=''; for(let i=0;i<u.length;i+=32768) s+=String.fromCharCode(...u.subarray(i,i+32768)); return btoa(s); }
+window.MealheiroApp={
+  // botão «voltar» do Android: fecha primeiro o que estiver aberto por cima da página
+  voltar(){ const m=document.querySelector('.modal'); if(m){ S.fedit=null; closeModal(); } else if(document.getElementById('panel')) closePanel(); else toApp({t:'voltar'}); },
+  // ficheiro partilhado por outra app (banco, email, ficheiros)
+  async receber(name,type,b64){ go('imp','imp'); if(!window.confirm('Importar «'+name+'» para o Mealheiro?')) return; const bin=atob(b64), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); await importFiles([new File([u],name,{type})]); },
+};
+function download(filename,data,type){ if(nativeApp()) return toApp({t:'ficheiro',nome:filename,tipo:(type||'text/plain').split(';')[0],b64:b64Of(data)}); const blob=new Blob([data],{type:type||'text/plain;charset=utf-8'}), a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=filename; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },1000); }
 
 // ---------- utilitários UI ----------
 function toast(msg){ const d=document.createElement('div'); d.className='warn'; d.textContent=msg; d.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:20;background:var(--surface)'; document.body.appendChild(d); setTimeout(()=>d.remove(),5000); }
@@ -1718,7 +1727,7 @@ function bindBanks(on){
   on('#ebclear','click',async()=>{ if(!confirmBox('Apagar o ID e a chave do Enable Banking? Os bancos ligados deixam de sincronizar.')) return; await api('banks/config',{method:'PUT',body:{clear:true}}); S.ebEdit=false; S.aspsps=undefined; await loadBanks(); render(); });
   on('#ebedit','click',()=>{ S.ebEdit=true; render(); });
   on('#ebaspr','click',loadAspsps);
-  const goBank=async(name,relink)=>{ try{ const r=await api('banks/connect',{method:'POST',body:{aspsp:name,country:'PT',relink}}); location.href=r.url; }catch(e){ toast('Erro: '+e.message); } };
+  const goBank=async(name,relink)=>{ if(nativeApp()) return toast('Liga o banco no computador: o site do banco abre fora da app e não consegue voltar aqui.'); try{ const r=await api('banks/connect',{method:'POST',body:{aspsp:name,country:'PT',relink}}); location.href=r.url; }catch(e){ toast('Erro: '+e.message); } };
   on('#ebgo','click',()=>{ const v=$('#ebbank').value; if(!v) return toast('Escolhe o banco'); goBank(v); });
   const linkOf=e=>(S.banks.links||[]).find(l=>l.id===e.currentTarget.closest('[data-link]').dataset.link);
   on('.ebrenew','click',e=>{ const l=linkOf(e); goBank(l.aspsp.name,l.id); });
@@ -2096,7 +2105,7 @@ function vDef(D){
   const admin=!!(S.me&&S.me.admin), groups=DEF_GROUPS.filter(g=>!g[2]||admin);
   let sec=S.sec.def; const menuOnly=!sec; if(!groups.some(g=>g[1].some(([k])=>k===sec))) sec='look';
   const P={perfil:[vAccount,'Nome, palavra-passe e sessão'],look:[vLook,'Estilo, modo, cores e largura. Fica guardado na tua conta.'],moeda:[vMoeda,'A moeda em que vês os totais e os câmbios das outras'],
-    cot:[vQuotesCfg,'De onde vêm os preços dos títulos e das outras moedas'],ebcfg:[vBankCfg,'Ligação direta aos bancos para ir buscar os movimentos'],mcp:[vMcp,'Chaves para um assistente como o Claude ler e mudar os teus dados'],
+    cot:[vQuotesCfg,'De onde vêm os preços dos títulos e das outras moedas'],disp:[vDevices,'Telemóveis com a app do Mealheiro ligados à tua conta'],ebcfg:[vBankCfg,'Ligação direta aos bancos para ir buscar os movimentos'],mcp:[vMcp,'Chaves para um assistente como o Claude ler e mudar os teus dados'],
     data:[()=>vData(D),'Descarregar e restaurar tudo o que é teu'],wipe:[()=>vWipe(D),'Apagar todos os teus dados'],users:[vUsers,'Contas de quem usa este servidor'],mkt:[vMkt,'Registo dos pedidos ao Yahoo Finance e teste de ligação'],about:[vAbout,'Versão, código e licença']}[sec];
   const title=SUBS.def.find(([k])=>k===sec)[1];
   return `<div class="setw${menuOnly?' monly':''}"><nav class="setnav" aria-label="Definições">${groups.map(([g,L])=>`<div class="sg">${g}</div>${L.map(([k,l])=>`<button type="button" class="subsec${k===sec&&!menuOnly?' on':''}" data-t="def" data-s="${k}">${l}</button>`).join('')}`).join('')}</nav>
@@ -2145,6 +2154,30 @@ function vWipe(D){
 function vAccount(){
   return `<div class="card"><h2>Conta</h2><div class="row"><span>Sessão iniciada como <b>${esc(S.me?S.me.username:'?')}</b>${S.me&&S.me.admin?' <span class="pill">administrador</span>':''}</span><button class="b" id="logout2">Terminar sessão</button></div></div>
   <div class="card"><h2>Mudar a palavra-passe</h2><div class="row"><input type="password" id="pw0" placeholder="Palavra-passe atual" autocomplete="current-password"><input type="password" id="pw1" placeholder="Nova (mín. 8 caracteres)" autocomplete="new-password"><input type="password" id="pw2" placeholder="Repetir a nova" autocomplete="new-password"><button class="b pri" id="pwgo">Mudar</button></div><div class="mut" id="pwmsg"></div></div>`;
+}
+// Definições › Dispositivos: telemóveis ligados e o código QR para ligar outro (server.js, «dispositivos»)
+function loadDevices(){ return api('devices').then(r=>{ S.devs=r; }).catch(e=>{ S.devs={devices:[],error:e.message}; }); }
+const pairLeft=()=>S.pair?Math.max(0,Math.round((Date.parse(S.pair.expiresAt)-Date.now())/1000)):0;
+const pairText=()=>{ const s=pairLeft(); return s?`Válido durante ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}. Só serve uma vez.`:'O código expirou.'; };
+function vDevices(){
+  const V=S.devs; if(!V){ loadDevices().then(render); return '<div class="card">A carregar…</div>'; }
+  const base=new URL('.',location.href).href.split('#')[0].replace(/\/$/,''), local=/^(localhost|127\.|\[?::1)/.test(location.hostname), P=S.pair, when=x=>x?new Date(x).toLocaleDateString('pt-PT'):'nunca';
+  return `<div class="card"><h2>Ligar um telemóvel</h2><div class="mut" style="margin-bottom:8px">Abre a app do Mealheiro no telemóvel e lê o código. Fica ligado à tua conta, sem escreveres a palavra-passe.</div>
+   ${local?'<div class="warn" style="margin-bottom:8px">Abriste o Mealheiro por um endereço que só funciona neste computador. Abre-o pelo endereço da rede ou pelo teu domínio antes de criares o código.</div>':''}
+   ${P?`<div class="qrbox">${pairLeft()?MealheiroQR.svg('mealheiro://ligar?u='+encodeURIComponent(base)+'&c='+P.code,'Código QR para ligar o telemóvel'):''}<div><div id="pairt">${pairText()}</div><div class="mut">Liga a <b>${esc(base)}</b></div><div class="row"><button class="b" id="pairnew">Criar outro código</button><button class="b" id="pairoff">Fechar</button></div></div></div>`
+     :`<button class="b pri" id="pairnew">Ligar telemóvel</button>`}</div>
+  <div class="card"><h2>Telemóveis ligados</h2>${V.error?`<div class="neg">${esc(V.error)}</div>`:''}
+   ${V.devices.length?`<div class="tw"><table><thead><tr><th>Nome</th><th>Ligado em</th><th>Último uso</th><th></th></tr></thead><tbody>${V.devices.map(d=>`<tr data-d="${esc(d.id)}"><td>${esc(d.name)}${d.platform?` <span class="mut">${esc(d.platform)}</span>`:''}${d.id===V.current?' <span class="pill">este</span>':''}</td><td>${when(d.createdAt)}</td><td>${when(d.lastUsedAt)}</td><td><button class="b devdel">Desligar</button></td></tr>`).join('')}</tbody></table></div><div class="mut" style="margin-top:8px">Perdeste um telemóvel? Desliga-o aqui: perde logo o acesso. Mudar a palavra-passe desliga todos.</div>`:'<div class="mut">Ainda não ligaste nenhum.</div>'}</div>`;
+}
+// enquanto o código está à vista: conta o tempo e vê se o telemóvel já se ligou
+let pairTmr=null;
+function watchPair(){
+  clearInterval(pairTmr); if(!S.pair) return; let n=0, busy=false;
+  pairTmr=setInterval(async()=>{ const el=$('#pairt'); if(!S.pair||!el){ clearInterval(pairTmr); S.pair=null; return; }
+    if(!pairLeft()){ clearInterval(pairTmr); render(); return; }
+    el.textContent=pairText(); if(++n%3||busy) return; busy=true;
+    const had=new Set(((S.devs||{}).devices||[]).map(d=>d.id));
+    try{ const r=await api('devices'), nw=r.devices.find(d=>!had.has(d.id)); if(nw&&S.pair){ clearInterval(pairTmr); S.pair=null; S.devs=r; render(); toast('«'+nw.name+'» ligado'); } }catch(_){} busy=false; },1000);
 }
 function vMcp(){
   const M=S.mcpTok;
@@ -2196,6 +2229,9 @@ function bindExtra(D,on){
   on('#pwgo','click',async()=>{ const a=$('#pw0').value, b=$('#pw1').value, c=$('#pw2').value, msg=$('#pwmsg'); if(b!==c){ msg.textContent='As novas palavras-passe não coincidem.'; return; } if(b.length<8){ msg.textContent='A nova palavra-passe tem de ter pelo menos 8 caracteres.'; return; }
     try{ await api('auth/password',{method:'POST',body:{current:a,password:b}}); msg.textContent='Palavra-passe mudada.'; $('#pw0').value=$('#pw1').value=$('#pw2').value=''; }catch(err){ msg.textContent='Erro: '+err.message; } });
   // chaves MCP
+  on('#pairnew','click',async()=>{ try{ const [r]=await Promise.all([api('devices/pair',{method:'POST',body:{}}),loadDevices()]); S.pair=r; render(); watchPair(); }catch(err){ toast('Erro: '+err.message); } });
+  on('#pairoff','click',()=>{ S.pair=null; clearInterval(pairTmr); render(); });
+  on('.devdel','click',async e=>{ const b=e.currentTarget, id=b.closest('tr').dataset.d; if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Confirmar?'; return; } try{ await api('devices/'+id,{method:'DELETE'}); }catch(err){ toast('Erro: '+err.message); } S.devs=null; render(); });
   on('#mcpadd','click',async()=>{ try{ const r=await api('mcp/tokens',{method:'POST',body:{name:$('#mcpn').value.trim()}}); S.mcpNew=r; S.mcpTok=null; render(); }catch(err){ toast('Erro: '+err.message); } });
   on('.mcpdel','click',async e=>{ const b=e.currentTarget, id=b.closest('tr').dataset.t; if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Confirmar?'; return; } try{ await api('mcp/tokens/'+encodeURIComponent(id),{method:'DELETE'}); S.mcpNew=null; S.mcpTok=null; render(); }catch(err){ toast('Erro: '+err.message); } });
   // utilizadores
@@ -2343,7 +2379,7 @@ const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rend
   def:null};
 // Definições: um menu por grupos (o grupo Administração só aparece ao administrador)
 const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios']]],
-  ['Ligações',[['cot','Cotações'],['ebcfg','Bancos (Enable Banking)'],['mcp','Assistentes de IA (MCP)']]],
+  ['Ligações',[['disp','Dispositivos'],['cot','Cotações'],['ebcfg','Bancos (Enable Banking)'],['mcp','Assistentes de IA (MCP)']]],
   ['Dados',[['data','Cópias de segurança'],['wipe','Apagar dados']]],
   ['Administração',[['users','Utilizadores'],['mkt','Diagnóstico do Yahoo']],true],
   ['Sobre',[['about','Sobre o Mealheiro']]]];
@@ -2365,7 +2401,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={perf:'desempenho',aloc:'alocacao',div:'dividendos',pos:'posicoes',ops:'operacoes',watch:'watchlist',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',contas:'contas',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',watch:'watchlist'};
+const SUBPATH={perf:'desempenho',aloc:'alocacao',div:'dividendos',pos:'posicoes',ops:'operacoes',watch:'watchlist',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',watch:'watchlist'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
 // Investimentos: por agora uma aba por conta de investimento, mais a Watchlist
 const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
@@ -2432,14 +2468,15 @@ function bnavHtml(){
 }
 function openMore(){
   const it=(k,l)=>`<button type="button" data-t="${k}">${svgIc(NAV_IC[k])}${l}</button>`;
-  const pb=openPanel('Mais',`<div class="mlist">${it('imp','Importar')}${it('def','Definições')}<hr>
+  const pb=openPanel('Mais',`<div class="mlist">${it('imp','Importar')}${it('def','Definições')}${nativeApp()?`<button type="button" id="appcfg">${svgIc('def')}Definições da app</button>`:''}<hr>
     <div class="row" style="justify-content:space-between;margin:4px 10px"><span>Modo</span><div data-modesw></div></div>
     ${S.me?`<hr><button type="button" class="who-out">${ico('x')}Terminar sessão (${esc(S.me.username)})</button>`:''}</div>`);
   if(window.MealheiroUI) MealheiroUI.apply();
   pb.querySelectorAll('[data-t]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.t)));
+  const ac=pb.querySelector('#appcfg'); if(ac) ac.addEventListener('click',()=>{ closePanel(); toApp({t:'definicoes'}); });
   pb.querySelectorAll('.who-out').forEach(b=>b.addEventListener('click',logout));
 }
-async function logout(){ try{ await api('auth/logout',{method:'POST',body:{}}); }catch(_){} location.href='login'; }
+async function logout(){ try{ await api('auth/logout',{method:'POST',body:{}}); }catch(_){} if(nativeApp()) return toApp({t:'sair'}); location.href='login'; }
 // título da página; numa conta, com o trilho «Património › Conta»
 function titleHtml(){
   const sec=S.sec[S.tab]||'', a=S.tab==='inv'&&sec.startsWith('a:')&&accById(sec.slice(2));
@@ -2638,6 +2675,6 @@ if(!fromHash()) history.replaceState(null,'',hashOf());
   const safe=()=>{ try{ render(); }catch(e){ $('#main').innerHTML='<div class="warn">Erro ao desenhar a página: '+esc(e&&e.stack||e)+'</div>'; } };
   let done=false; const timer=setTimeout(()=>{ if(!done){ S.log.unshift({ok:false,msg:'O servidor está lento a responder; a mostrar já a app e a continuar a tentar…',at:new Date().toLocaleTimeString('pt-PT')}); safe(); } },5000);
   try{ await initDb(); }catch(e){ S.dbOk=false; S.log.unshift({ok:false,msg:'Erro ao ler os dados do servidor: '+(e&&e.message||e),at:''}); }
-  done=true; clearTimeout(timer); safe();
+  done=true; clearTimeout(timer); safe(); if(S.dbOk) toApp({t:'pronto'});
 })();
 })();

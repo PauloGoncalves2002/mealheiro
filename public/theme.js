@@ -67,6 +67,8 @@
     COLORS.forEach(function (k) { if (mine[k[0]]) h.style.setProperty(k[1], mine[k[0]]); else h.style.removeProperty(k[1]); });
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', dark && p.oled ? '#000000' : (dark ? st[4][0] : st[3][0]));
+    // dentro da app de telemóvel, a barra do sistema acompanha o tema
+    if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify({ t: 'tema', escuro: dark, cor: meta ? meta.getAttribute('content') : '' }));
     paintSwitch(p);
     paintWide(p);
     return p;

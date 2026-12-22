@@ -10,6 +10,18 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.21.0 — 2026-12-22
+
+- Definições › Dispositivos: prepara a app de telemóvel. «Ligar telemóvel» mostra um código QR, válido 5 minutos e só
+  uma vez, que liga o telemóvel à tua conta sem escreveres a palavra-passe. Cada telemóvel tem a sua chave, vês quando
+  foi usado e podes desligá-lo. Mudar a palavra-passe desliga todos.
+- App para Android (`apps/movel`): liga-se a este servidor pelo código QR ou pelo endereço, com vários servidores,
+  bloqueio por impressão digital ou PIN, extratos partilhados de outras apps, widgets no ecrã principal (Património,
+  Gastos do mês, Investimentos, Watchlist) e avisos no telemóvel. Ver [`apps/movel`](apps/movel/README.md).
+- O Mealheiro pode ser instalado a partir do browser (PWA), com ícone próprio, no telemóvel e no computador.
+- Corrigido: Movimentos › Por rever não ficava no endereço da página, por isso perdia-se ao recarregar.
+- No telemóvel, as páginas das Definições com tabelas já não saem do ecrã.
+
 ## 0.20.1 — 2026-12-22
 
 - Corrigido: com o Mealheiro aberto em dois sítios (dois computadores, ou computador e telemóvel), o último a guardar

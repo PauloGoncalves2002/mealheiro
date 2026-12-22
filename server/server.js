@@ -10,6 +10,7 @@ const crypto = require('node:crypto');
 const Market = require('./market.js');
 const MCP = require('./mcp.js');
 const Banks = require('./banks.js');
+const Widget = require('./widget.js');
 
 const ROOT = path.resolve(__dirname, '..');
 // versão da app (fonte única: package.json; antes da 1.0 é 0.MENOR.CORREÇÃO)
@@ -118,9 +119,9 @@ const pubUser = (u) => ({ id: u.id, username: u.username, admin: !!u.admin, crea
 
 // ---------- sessões ----------
 const tokHash = (t) => crypto.createHash('sha256').update(t).digest('hex');
-function newSession(res, uid) {
+function newSession(res, uid, dev) {
   const tok = crypto.randomBytes(32).toString('base64url');
-  SESSIONS[tokHash(tok)] = { uid, exp: Date.now() + CFG.sessionDays * 864e5 };
+  SESSIONS[tokHash(tok)] = { uid, exp: Date.now() + CFG.sessionDays * 864e5, ...(dev ? { dev } : {}) };
   saveSessions();
   res.setHeader('Set-Cookie', `${COOKIE}=${tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${CFG.sessionDays * 86400}${CFG.cookieSecure ? '; Secure' : ''}`);
 }
@@ -137,6 +138,60 @@ function currentUser(req) {
 function endSession(req, res) {
   if (req.sessHash) { delete SESSIONS[req.sessHash]; saveSessions(); }
   res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${CFG.cookieSecure ? '; Secure' : ''}`);
+}
+
+// ---------- dispositivos (app de telemóvel) ----------
+// Cada telemóvel tem a sua chave (guarda-se só o hash), que troca por uma sessão sempre que a app abre.
+// Liga-se com um código de uso único, mostrado em QR a quem já tem sessão, ou com utilizador e palavra-passe.
+const DEV_PREFIX = 'mld_', PAIR_MS = 5 * 60e3, MAX_DEVICES = 20;
+const PAIRS = new Map();       // sha256(código) -> { uid, exp } (só em memória; um por utilizador)
+const pubDevice = (d) => ({ id: d.id, name: d.name, platform: d.platform, createdAt: d.createdAt, lastUsedAt: d.lastUsedAt });
+function newPair(u) {
+  for (const [h, p] of PAIRS) if (p.uid === u.id || p.exp < Date.now()) PAIRS.delete(h);
+  const code = crypto.randomBytes(16).toString('base64url'), exp = Date.now() + PAIR_MS;
+  PAIRS.set(tokHash(code), { uid: u.id, exp }); return { code, expiresAt: new Date(exp).toISOString() };
+}
+function takePair(code) {
+  const h = tokHash(String(code || '')), p = PAIRS.get(h); if (!p) return null;
+  PAIRS.delete(h); return p.exp >= Date.now() ? USERS.find(x => x.id === p.uid) || null : null;
+}
+async function newDevice(u, b) {
+  if ((u.devices || []).length >= MAX_DEVICES) throw httpErr(400, `Já tens ${MAX_DEVICES} dispositivos: desliga um antes de ligar outro`);
+  const token = DEV_PREFIX + crypto.randomBytes(32).toString('base64url'), text = (x, n) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, n);
+  const d = { id: crypto.randomBytes(6).toString('hex'), name: text(b.name, 60) || 'Telemóvel', platform: text(b.platform, 20), hash: tokHash(token), createdAt: new Date().toISOString(), lastUsedAt: null };
+  u.devices = [...(u.devices || []), d]; await saveUsers();
+  return { token, device: pubDevice(d), user: pubUser(u) };
+}
+function deviceOf(req) {
+  const tok = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim(); if (!tok.startsWith(DEV_PREFIX)) return null;
+  const h = tokHash(tok); for (const u of USERS) { const d = (u.devices || []).find(x => x.hash === h); if (d) return { u, d }; }
+  return null;
+}
+const endDeviceSessions = (id) => { for (const [h, s] of Object.entries(SESSIONS)) if (s.dev === id) delete SESSIONS[h]; saveSessions(); };
+async function dropDevice(u, id) {
+  const n = (u.devices || []).length; u.devices = (u.devices || []).filter(d => d.id !== id);
+  if (u.devices.length === n) return false;
+  endDeviceSessions(id); await saveUsers(); return true;
+}
+// GET /app/entrar com a chave no cabeçalho: abre uma sessão nova e segue para a app
+async function deviceEnter(req, res) {
+  const ip = clientIp(req); if (tooMany(ip)) throw httpErr(429, 'Demasiadas tentativas. Tenta de novo daqui a 15 minutos.');
+  const x = deviceOf(req); if (!x) { addFail(ip); throw httpErr(401, 'Este dispositivo já não está ligado'); }
+  endDeviceSessions(x.d.id); newSession(res, x.u.id, x.d.id);
+  x.d.lastUsedAt = new Date().toISOString(); await saveUsers();
+  res.writeHead(302, { Location: '../', 'Cache-Control': 'no-store' }); res.end();
+}
+
+// GET /api/widget com a chave do dispositivo: números para os widgets e os avisos, sem abrir a app
+async function deviceWidget(req, res) {
+  const ip = clientIp(req); if (tooMany(ip)) throw httpErr(429, 'Demasiadas tentativas. Tenta de novo daqui a 15 minutos.');
+  const x = deviceOf(req); if (!x) { addFail(ip); throw httpErr(401, 'Este dispositivo já não está ligado'); }
+  if (!x.d.lastUsedAt || Date.now() - Date.parse(x.d.lastUsedAt) > 3600e3) { x.d.lastUsedAt = new Date().toISOString(); await saveUsers(); }
+  const { settings, batches } = await loadState(x.u), syms = CFG.yahoo ? Widget.symbols(settings, batches) : []; let quotes = {};
+  // as cotações vêm da cache do servidor; se o Yahoo demorar, o widget segue sem as variações do dia
+  if (syms.length) { let t; quotes = await Promise.race([market().watch({ items: syms.map(symbol => ({ symbol })) }).then(r => r.items).catch(() => ({})), new Promise(r => { t = setTimeout(r, 8000, {}); })]); clearTimeout(t); }
+  const avisos = CFG.banks ? await banks().warnings(x.u) : [];
+  return send(res, 200, { ...Widget.summary({ settings, batches, quotes, avisos }), utilizador: x.u.username, versao: VERSION });
 }
 
 // limite simples de tentativas de login por IP
@@ -162,7 +217,7 @@ function readBody(req, limit = CFG.maxBody) {
     req.on('error', reject);
   });
 }
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon', '.map': 'application/json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon', '.map': 'application/json' };
 const SEC_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin',
@@ -356,22 +411,42 @@ async function handleApi(req, res, url) {
     const b = await readBody(req); const u = await createUser(String(b.username || '').trim(), b.password, true);
     newSession(res, u.id); return send(res, 200, { user: pubUser(u) });
   }
-  if (p === 'auth/login' && m === 'POST') {
+  if ((p === 'auth/login' || p === 'devices/login') && m === 'POST') {
     const ip = clientIp(req); if (tooMany(ip)) throw httpErr(429, 'Demasiadas tentativas. Tenta de novo daqui a 15 minutos.');
     const b = await readBody(req), name = String(b.username || '').trim().toLowerCase();
     const u = USERS.find(x => x.username.toLowerCase() === name);
     const ok = u ? await checkPw(u, b.password) : (await scrypt('x', 'dummy-salt-to-equalise-timing'), false);
     if (!ok) { addFail(ip); throw httpErr(401, 'Utilizador ou palavra-passe errados'); }
-    FAILS.delete(ip); newSession(res, u.id); return send(res, 200, { user: pubUser(u) });
+    FAILS.delete(ip);
+    if (p === 'devices/login') return send(res, 200, await newDevice(u, b));   // app de telemóvel, sem QR
+    newSession(res, u.id); return send(res, 200, { user: pubUser(u) });
+  }
+  // app de telemóvel: troca o código do QR pela chave do dispositivo, ou desliga-se com a própria chave
+  if (p === 'devices/link' && m === 'POST') {
+    const ip = clientIp(req); if (tooMany(ip)) throw httpErr(429, 'Demasiadas tentativas. Tenta de novo daqui a 15 minutos.');
+    const b = await readBody(req, 4096), u = takePair(b && b.code);
+    if (!u) { addFail(ip); throw httpErr(401, 'O código expirou ou já foi usado. Cria outro em Definições › Dispositivos.'); }
+    return send(res, 200, await newDevice(u, b));
+  }
+  if (p === 'widget' && m === 'GET') return deviceWidget(req, res);
+  if (p === 'devices/self' && m === 'DELETE') {
+    const x = deviceOf(req); if (!x) throw httpErr(401, 'Este dispositivo já não está ligado');
+    await dropDevice(x.u, x.d.id); return send(res, 200, { ok: true });
   }
   const u = currentUser(req);
   if (!u) throw httpErr(401, 'Sessão terminada');
-  if (p === 'auth/logout' && m === 'POST') { endSession(req, res); return send(res, 200, { ok: true }); }
+  if (p === 'auth/logout' && m === 'POST') {
+    const dev = SESSIONS[req.sessHash] && SESSIONS[req.sessHash].dev; endSession(req, res);
+    if (dev) await dropDevice(u, dev);   // terminar a sessão na app desliga o telemóvel
+    return send(res, 200, { ok: true });
+  }
   if (p === 'auth/me' && m === 'GET') return send(res, 200, { user: pubUser(u) });
   if (p === 'auth/password' && m === 'POST') {
     const b = await readBody(req);
     if (!(await checkPw(u, b.current))) throw httpErr(400, 'A palavra-passe atual está errada');
     if (!validPassword(b.password)) throw httpErr(400, 'A nova palavra-passe tem de ter pelo menos 8 caracteres');
+    // desliga também os telemóveis (menos o que está a fazer a mudança)
+    const dev = (SESSIONS[req.sessHash] || {}).dev; u.devices = (u.devices || []).filter(d => d.id === dev);
     Object.assign(u, await hashPw(b.password)); await saveUsers();
     for (const [h, s] of Object.entries(SESSIONS)) if (s.uid === u.id && h !== req.sessHash) delete SESSIONS[h];
     saveSessions(); return send(res, 200, { ok: true });
@@ -431,6 +506,11 @@ async function handleApi(req, res, url) {
     if (u.mcpTokens.length === n) throw httpErr(404, 'Chave não encontrada');
     await saveUsers(); return send(res, 200, { ok: true });
   }
+  // telemóveis ligados (cada utilizador gere os seus)
+  if (p === 'devices' && m === 'GET') return send(res, 200, { devices: (u.devices || []).map(pubDevice), current: (SESSIONS[req.sessHash] || {}).dev || null });
+  if (p === 'devices/pair' && m === 'POST') return send(res, 200, newPair(u));
+  mm = p.match(/^devices\/([0-9a-f]{12})$/);
+  if (mm && m === 'DELETE') { if (!(await dropDevice(u, mm[1]))) throw httpErr(404, 'Dispositivo não encontrado'); return send(res, 200, { ok: true }); }
   // administração de utilizadores
   if (p === 'users' || p.startsWith('users/')) {
     if (!u.admin) throw httpErr(403, 'Só um administrador pode gerir utilizadores');
@@ -461,6 +541,7 @@ async function handle(req, res) {
       if (!currentUser(req)) { res.writeHead(302, { Location: 'login', 'Cache-Control': 'no-store' }); return res.end(); }
       return serveFile(res, path.join(CFG.publicDir, 'index.html'), { 'Cache-Control': 'no-store' });
     }
+    if (pth === '/app/entrar') return await deviceEnter(req, res);
     if (pth === '/bancos/retorno') return await bankReturn(req, res, url);
     if (pth === '/login' || pth === '/login.html') return serveFile(res, path.join(CFG.publicDir, 'login.html'));
     const vm = pth.match(/^\/vendor\/(pdfjs|xlsx)\/(.+)$/);

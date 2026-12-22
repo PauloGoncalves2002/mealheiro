@@ -1,7 +1,7 @@
 name: Imagem Docker
 
 # PR: testes, e confirma que o PR subiu a versão do package.json
-# (não é preciso se só mexer em documentação, CI ou testes: *.md, docs/, .github/, test/).
+# (não é preciso se só mexer em documentação, CI ou testes: *.md, docs/, .github/, test/, apps/).
 # Merge para main:
 #   - publica sempre a imagem :edge e :sha-xxxxxxx;
 #   - se a versão do package.json ainda não tem etiqueta, é uma versão nova: publica também :latest, :X.Y.Z
@@ -47,13 +47,13 @@ jobs:
           V="$(node -p "require('./package.json').version")"
           if git ls-remote --exit-code --tags origin "refs/tags/v$V" >/dev/null; then
             APP=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/files" --paginate --jq '.[].filename' \
-              | grep -Ev '\.md$|^docs/|^\.github/|^test/' || true)
+              | grep -Ev '\.md$|^docs/|^\.github/|^test/|^apps/' || true)
             if [ -n "$APP" ]; then
               echo "::error::A versão $V já foi lançada e este PR muda a app. Sobe a versão no package.json e no CHANGELOG.md (ver AGENTS.md)."
               echo "$APP"
               exit 1
             fi
-            echo "Só documentação, CI ou testes: não precisa de versão nova."
+            echo "Só documentação, CI, testes ou a app de telemóvel: não precisa de versão nova."
           fi
 
   docker:
