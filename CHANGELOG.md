@@ -10,6 +10,76 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.20.0 — 2026-12-22
+
+Nova organização da app (menus, abas, definições e páginas), estilos à escolha e investimentos como destino próprio.
+
+- Período: um só botão («Período: Ano até hoje · por mês») com os atalhos, as datas e o agrupamento, em vez de duas
+  datas e oito botões. Por omissão, todas as páginas abrem com o ano até hoje, agrupado por mês.
+- Peças comuns a todas as páginas: abas sublinhadas (para não se confundirem com filtros), cabeçalho de cada aba com
+  a ação principal à direita e um menu «⋯» com as secundárias (Movimentos: exportar; Regras: reaplicar e repor),
+  controlo segmentado, estado vazio e painel lateral.
+- Letra, cantos e espaços passam a variáveis de estilo, para preparar os estilos à escolha.
+- Importar já não mostra «Ainda sem dados» quando há movimentos escritos à mão.
+- Navegação nova: uma barra lateral com os destinos (Resumo, Movimentos, Património, Investimentos, Importar), as
+  contas agrupadas com o saldo de cada uma e, em baixo, Definições e o utilizador. Em ecrãs estreitos fica só com
+  os ícones; no telemóvel passa a uma barra de baixo com 5 entradas com nome (Resumo, Movimentos, Património,
+  Investimentos e Mais).
+- Despesas e Rendimentos passam a abas do Resumo (Visão geral · Despesas · Rendimentos). Os endereços antigos
+  (`#/despesas`, `#/rendimentos`) continuam a abrir a página certa.
+- Investimentos passa a destino próprio, com a Watchlist; por agora com o conteúdo de antes (uma aba por conta).
+  Cada conta abre na sua página, com o trilho «Património › Conta».
+- Estilos à escolha em Definições › Aparência: Calmo, Técnico, Arrojado, Papel, Nórdico e Vivo, cada um em claro e
+  escuro. Substituem os temas de cores. As letras vêm da própria app (sem pedidos a terceiros).
+- Largura com 3 níveis: Normal (1120 px), Média (1440 px) e Total. O botão ao lado do modo de cor passa ao nível
+  seguinte. O modo largo antigo passa a Total.
+- Definições num só sítio, com um menu por grupos: A minha conta (Perfil e segurança, Aparência, Moeda e câmbios),
+  Ligações (Cotações, Bancos, Assistentes de IA), Dados (Cópias de segurança, Apagar dados), Administração
+  (Utilizadores, Diagnóstico do Yahoo) e Sobre. No telemóvel é uma lista que abre cada página.
+- Passam para as Definições: a moeda base e os câmbios e a chave da Alpha Vantage (antes no Património), a
+  configuração do Enable Banking (antes em Importar › Bancos, que fica só com os bancos ligados) e as chaves do MCP
+  (antes em Conta).
+- Cores personalizáveis em Aparência › Cores: destaque, rendimento, despesas, investido, saldo, positivos, negativos e
+  a barra lateral. Cada estilo traz as suas; as que mudares ficam só nesse estilo e modo, e «Repor» volta às de
+  origem. Substitui o botão «Cores» do Resumo; as cores que lá tinhas escolhido passam para o estilo em uso.
+- Novo Resumo › Visão geral: avisos com o botão que os resolve, quatro números (património líquido, rendimento,
+  despesas, taxa de poupança), o gráfico do fluxo a toda a largura com «Opções do gráfico» recolhidas num menu
+  (por omissão: rendimento, despesas e saldo), as 5 maiores categorias de despesa, os últimos 8 movimentos,
+  os investimentos e os pagamentos que se repetem todos os meses. O fluxo de terceiros passa a uma linha no
+  rendimento.
+- Resumo › Despesas e Rendimentos com o mesmo molde: três números, categorias e gráfico por mês lado a lado,
+  a lista de movimentos ao tocar num mês ou categoria e «Maiores despesas» recolhida.
+- Botão com um olho para esconder os valores (fica neste browser), útil para mostrar a app a alguém.
+- Movimentos com abas Todos · Por rever · Categorias · Regras. «Por rever» junta os movimentos sem categoria e as
+  transferências próprias sem par; os avisos do Resumo levam para lá.
+- Lista agrupada por dia, com o total de cada dia, a conta e etiquetas (transferência, terceiros, à mão) por baixo
+  da descrição, e a categoria a mudar-se na própria linha.
+- Filtros em pílulas (Conta, Tipo, Categoria, Mês) ao lado da pesquisa, com «Limpar filtros».
+- Tocar na descrição abre um painel com o detalhe: tipo, notas, dividir, abater e apagar.
+- A barra para mudar vários de uma vez só aparece quando há movimentos marcados, fixa no fundo do ecrã.
+- Património › Visão geral: o património líquido em grande com a variação, o gráfico da evolução com 1 ano, 5 anos
+  ou tudo, uma barra com a composição (liquidez, investimentos, bens) e as contas numa lista compacta por grupo,
+  que abre a página de cada conta. A explicação dos tipos de conta fica recolhida.
+- Página de cada conta com Visão geral e Movimentos (os últimos 40, com ligação para a lista completa).
+- Importar com abas Ficheiros · Bancos · Histórico · Formatos: uma zona grande para largar os extratos, o formato e
+  o texto colado em «Opções», as últimas importações, e no Histórico a cobertura por conta e as importações numa
+  linha do tempo.
+- Investimentos juntam todas as contas de investimento, com filtro de conta e abas Visão geral · Posições ·
+  Operações · Watchlist. A visão geral mostra o valor, o custo e o lucro/prejuízo da carteira toda, o gráfico, as
+  maiores posições e o valor por conta; com uma conta escolhida, mostra a página completa dessa conta.
+- Página de cada título: valor, preço, custo, lucro/prejuízo, o gráfico do preço (quando há cotações do Yahoo),
+  as operações e as vendas.
+- O cartão Investimentos do Resumo conta todas as contas de investimento e a watchlist.
+- MCP: novas ferramentas portfolio, posicoes, titulo, listar_operacoes, registar_operacao, definir_simbolo e
+  atualizar_cotacoes; o resumo mostra a carteira e a watchlist. O cálculo da carteira está em `public/invest.js`
+  e é o mesmo na app e no MCP.
+- Investimentos › Desempenho: de onde vem o resultado (mais-valias realizadas e por realizar, dividendos líquidos,
+  comissões), a TIR anual, a TWR no período e a comparação com um índice de referência à escolha (símbolo do Yahoo).
+- Investimentos › Alocação: por título, classe, conta e moeda.
+- Investimentos › Dividendos: líquido desde sempre, este ano e nos últimos 12 meses, impostos retidos, gráfico por
+  mês, por título, por ano e cada pagamento.
+- MCP: novas ferramentas desempenho, alocacao e dividendos, com o mesmo cálculo da app.
+
 ## 0.19.0 — 2026-12-21
 
 - Património › Watchlist: segue ações, ETF, índices, cripto ou câmbios que não tens. Procura por símbolo, ISIN ou nome
