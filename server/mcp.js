@@ -108,6 +108,15 @@ const TOOLS = [
   { name: 'atualizar_cotacoes', title: 'Atualizar as cotações da carteira',
     description: 'Pede ao Yahoo Finance os preços de hoje das posições abertas da DEGIRO e guarda-os (como o botão «Atualizar cotações» da app). Devolve quantas ficaram com preço e as que falharam.',
     inputSchema: S.obj({}) },
+  { name: 'desempenho', ro: true, title: 'Desempenho da carteira',
+    description: 'De onde vem o resultado da carteira: mais-valias realizadas e por realizar, dividendos líquidos (brutos e impostos retidos), comissões, o total e a TIR anual (XIRR, com compras, vendas, dividendos e o valor de hoje). Valores na moeda base.',
+    inputSchema: S.obj({ conta: S.str('Só esta conta de investimento (nome ou id).') }) },
+  { name: 'alocacao', ro: true, title: 'Alocação da carteira',
+    description: 'Como está distribuída a carteira (posições abertas): por título, por classe (security, crypto, metal), por conta e por moeda, com valor e peso em %. Sem preço, uma posição conta pelo custo.',
+    inputSchema: S.obj({ conta: S.str('Só esta conta (nome ou id).') }) },
+  { name: 'dividendos', ro: true, title: 'Dividendos recebidos',
+    description: 'Dividendos (Investimentos › Dividendos) e impostos retidos (linhas da corretora com ISIN): totais, por ano, por título e os pagamentos, do mais recente para o mais antigo.',
+    inputSchema: S.obj({ conta: S.str('Só esta conta (nome ou id).'), ano: S.str('Só este ano (AAAA).'), limite: S.num('Máximo de pagamentos (omissão 100).') }) },
   { name: 'watchlist', ro: true, title: 'Ver a watchlist de investimentos',
     description: 'Ativos que o utilizador segue sem os ter (ações, ETF, índices, cripto, câmbios), com o último preço do Yahoo Finance na moeda do ativo e a variação no dia, num mês, no ano (YTD), num ano e em 5 anos, o mínimo e máximo de 52 semanas, o preço alvo e a variação desde que foi acrescentado.',
     inputSchema: S.obj({ atualizar: S.bool('Pedir preços novos ao Yahoo em vez de usar a cache (no máximo a cada 10 minutos).') }) },
@@ -486,6 +495,27 @@ function create(ctx) {
       st.prices[p.isin] = +q.price.toPrecision(8); st.quotes[p.isin] = { sym: it.symbol, date: q.date, src: 'yahoo' }; okL.push({ titulo: p.name, simbolo: it.symbol, preco: st.prices[p.isin], moeda: p.ccy, data: q.date }); }
     const usd = r.fx && r.fx.USD && r.fx.USD.prices; if (usd && usd.length) st.eurusd = +(1 / usd.at(-1)[1]).toFixed(4);
     await saveSettings(u, st); return { ok: true, com_preco: okL.length, de: open.length, precos: okL, falharam: bad };
+  };
+  const accIdsOf = (st, conta) => conta ? [accRequired(st, conta).id] : null;
+  H.desempenho = async (u, a) => {
+    const d = await load(u), st = d.st, X = Invest.performance(st, dgRows(d.batches), R.movements(st, d.batches), { accs: accIdsOf(st, a.conta) });
+    return { moeda_base: X.base, valor: r2(X.value), custo: r2(X.cost), comprado_total: r2(X.bought), mais_valias_realizadas: r2(X.real), mais_valias_por_realizar: r2(X.unreal),
+      dividendos_liquidos: r2(X.dividends), dividendos_brutos: r2(X.divGross), impostos_retidos: r2(X.divTax), comissoes: r2(X.fees), total: r2(X.total),
+      total_pct_do_comprado: X.bought > 0 ? pc(X.total / X.bought) : null, tir_anual_pct: pc(X.xirr), posicoes_sem_preco: X.unpriced,
+      notas: 'As comissões já estão descontadas nas mais-valias. Sem preço, uma posição conta pelo custo. A TWR e a comparação com um índice estão na app (Investimentos › Desempenho), porque precisam das cotações diárias.' };
+  };
+  H.alocacao = async (u, a) => {
+    const d = await load(u), st = d.st, ids = accIdsOf(st, a.conta); let P = Invest.portfolio(st, dgRows(d.batches)).positions; if (ids) P = P.filter(x => ids.includes(x.acc));
+    const A = Invest.allocation(P), o = L => L.map(x => ({ nome: x.k, valor: r2(x.val), peso_pct: pc(x.w) }));
+    return { moeda_base: R.baseCcy(st), total: r2(A.total), por_titulo: o(A.byTitle), por_classe: o(A.byClass), por_conta: o(A.byAccount), por_moeda: o(A.byCcy) };
+  };
+  H.dividendos = async (u, a) => {
+    const d = await load(u), st = d.st, V = Invest.dividends(R.movements(st, d.batches), { accs: accIdsOf(st, a.conta) });
+    let L = V.list; if (a.ano) L = L.filter(x => x.date.startsWith(String(a.ano)));
+    const n = Math.max(1, Math.min(+a.limite || 100, 2000)), o = e => ({ bruto: r2(e.gross), impostos: r2(e.tax), liquido: r2(e.net) });
+    return { moeda_base: R.baseCcy(st), total: o(V), por_ano: Object.fromEntries(Object.entries(V.byYear).sort((x, y) => y[0].localeCompare(x[0])).map(([k, e]) => [k, o(e)])),
+      por_titulo: V.byTitle.map(t => ({ titulo: t.name, isin: t.isin || null, pagamentos: t.n, ultimo: t.last, ...o(t) })),
+      pagamentos: L.slice(0, n).map(x => ({ data: x.date, titulo: x.name, isin: x.isin || null, tipo: x.gross ? 'dividendo' : 'imposto retido', valor: r2(x.gross + x.tax) })), total_pagamentos: L.length };
   };
   H.exportar_dados = async (u) => { const st = await ctx.loadState(u); if (st.settings) delete st.settings.avKey; return { app: 'mealheiro', version: 1, exportedAt: new Date().toISOString(), ...st }; };
 

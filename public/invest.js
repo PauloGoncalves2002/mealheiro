@@ -146,7 +146,7 @@
       trs.sort((x, y) => x.date.localeCompare(y.date));
       const m = I.avgCost(trs, td), pr = m.open ? I.priceAt(as, td, trs) : null, K = v => m.known ? B(v, as.ccy) : null;
       out.push({ key: aid, asset: aid, symbol: as.sym || '', name: as.name, cls: as.cls || 'security', acc, accName: a ? a.name : acc, open: m.open, qty: m.qty, ccy: as.ccy, price: pr, priceDate: m.open ? (as.priceDate || null) : null,
-        cost: K(m.cost), val: m.open ? (pr != null ? B(m.qty * pr, as.ccy) : null) : 0, real: K(m.real), bought: K(m.bought), fees: B(trs.reduce((s, t) => s - (+t.fee || 0), 0), as.ccy), src: 'manual', ev: m.ev });
+        cost: K(m.cost), val: m.open ? (pr != null ? B(m.qty * pr, as.ccy) : null) : 0, real: K(m.real), bought: K(m.bought), fees: B(trs.reduce((s, t) => s + (+t.fee || 0), 0), as.ccy), src: 'manual', ev: m.ev });
     }
     for (const x of out) { x.unreal = !x.open ? 0 : x.val != null && x.cost != null ? x.val - x.cost : null; x.tot = x.real != null && x.unreal != null ? x.real + x.unreal : null; x.pct = x.tot != null && x.bought > 0 ? x.tot / x.bought : null; }
     const open = out.filter(x => x.open), sumOf = (L, f) => { let t = 0; for (const x of L) { const v = f(x); if (v == null) return null; t += v; } return t; };
@@ -154,6 +154,84 @@
     for (const x of out) x.weight = x.open && x.val != null && pv > 0 ? x.val / pv : null;
     return { base: BASE(st), positions: out, fifo: F, eurusd,
       totals: { val, valPriced: pv, cost: sumOf(open, x => x.cost), unreal: sumOf(open, x => x.unreal), real: sumOf(out, x => x.real), tot: sumOf(out, x => x.tot), bought: out.reduce((s, x) => s + (x.bought || 0), 0), open: open.length, closed: out.length - open.length, unpriced: open.length - priced.length } };
+  };
+
+  // ---------- desempenho, dividendos e alocação ----------
+  // TIR anual (XIRR) de fluxos [[data, valor]] do ponto de vista do investidor: o que se põe é negativo, o que se
+  // recebe (vendas, dividendos e o valor de hoje) é positivo. null quando não há solução.
+  I.xirr = function (flows) {
+    const F = (flows || []).filter(f => f && isFinite(f[1]) && f[1] !== 0).sort((a, b) => a[0].localeCompare(b[0]));
+    if (F.length < 2 || !F.some(f => f[1] < 0) || !F.some(f => f[1] > 0)) return null;
+    const t0 = Date.parse(F[0][0]), yrs = F.map(f => (Date.parse(f[0]) - t0) / (365 * 864e5));
+    if (yrs[yrs.length - 1] <= 0) return null;
+    const npv = r => F.reduce((s, f, i) => s + f[1] / Math.pow(1 + r, yrs[i]), 0);
+    let lo = -0.9999, hi = 10, flo = npv(lo), fhi = npv(hi);
+    if (flo * fhi > 0) return null;
+    for (let i = 0; i < 200; i++) { const m = (lo + hi) / 2, fm = npv(m); if (Math.abs(fm) < 1e-7) return m; if (flo * fm < 0) { hi = m; fhi = fm; } else { lo = m; flo = fm; } }
+    return (lo + hi) / 2;
+  };
+  // rentabilidade ponderada no tempo (TWR) a partir da linha do tempo [{d, val}] e dos fluxos de cada dia
+  // {data: dinheiro posto (+) ou tirado (-)}: cada dia rende (valor - fluxo) / valor do dia anterior.
+  // Tira o efeito de quando e quanto se pôs; serve para comparar com um índice.
+  I.twr = function (P, flows, from) {
+    let g = 1, prev = null; const out = [];
+    for (const x of P || []) {
+      if (from && x.d < from) { prev = x.val; continue; }
+      const cf = (flows && flows[x.d]) || 0;
+      if (prev != null && prev > 1e-9) { const h = (x.val - cf) / prev; if (isFinite(h) && h > 0) g *= h; }
+      prev = x.val; out.push({ d: x.d, r: g - 1 });
+    }
+    return { total: g - 1, series: out };
+  };
+  const RE_TAX = /imposto|reten[cç]|withholding|dividend ?tax|tax\b|steuer|belasting|ritenuta|retenue/i;
+  // dividendos a partir dos movimentos das contas: bruto (Investimentos › Dividendos), impostos retidos (das linhas
+  // da corretora com ISIN) e líquido, por ano, por mês, por título e linha a linha.
+  //   movs: [{date, amount, category, sub, desc, isin, product, acc}]
+  I.dividends = function (movs, opt) {
+    const accs = opt && opt.accs ? new Set(opt.accs) : null, L = [];
+    for (const t of movs || []) {
+      if (accs && !accs.has(t.acc)) continue;
+      const parts = t.parts && t.parts.length ? t.parts : [{ category: t.category, sub: t.sub, amount: t.amount }];
+      const div = parts.filter(p => p.sub === 'Dividendos').reduce((s, p) => s + p.amount, 0);
+      if (div) L.push({ date: t.date, gross: div, tax: 0, name: t.product || t.desc || '', isin: t.isin || '', acc: t.acc });
+      else if (t.isin && t.amount < 0 && RE_TAX.test(t.desc || '')) L.push({ date: t.date, gross: 0, tax: t.amount, name: t.product || t.desc || '', isin: t.isin, acc: t.acc });
+    }
+    L.sort((a, b) => b.date.localeCompare(a.date));
+    const byYear = {}, byMonth = {}, byTitle = {};
+    for (const x of L) {
+      const y = x.date.slice(0, 4), m = x.date.slice(0, 7), k = x.isin || x.name;
+      for (const [o, key] of [[byYear, y], [byMonth, m]]) { const e = o[key] || (o[key] = { gross: 0, tax: 0 }); e.gross += x.gross; e.tax += x.tax; }
+      const e = byTitle[k] || (byTitle[k] = { key: k, name: x.name, isin: x.isin, gross: 0, tax: 0, n: 0, last: '' }); e.gross += x.gross; e.tax += x.tax; if (x.gross) e.n++; if (x.date > e.last) e.last = x.date; if (x.gross && x.name) e.name = x.name;
+    }
+    for (const o of [byYear, byMonth, byTitle]) for (const e of Object.values(o)) e.net = e.gross + e.tax;
+    const gross = L.reduce((s, x) => s + x.gross, 0), tax = L.reduce((s, x) => s + x.tax, 0);
+    return { list: L, byYear, byMonth, byTitle: Object.values(byTitle).sort((a, b) => b.net - a.net), gross, tax, net: gross + tax };
+  };
+  // fluxos de dinheiro da carteira (do ponto de vista do investidor) para a TIR: compras -, vendas +, dividendos +
+  I.flows = function (st, dg, divList, accIds) {
+    const F = [], has = id => !accIds || accIds.includes(id), dgName = (st.accNames && st.accNames.degiro) || 'DEGIRO';
+    const dgAcc = (st.accounts || []).find(a => (a.aliases || []).includes(dgName)) || (st.accounts || []).find(a => a.name === dgName);
+    if (!accIds || (dgAcc && has(dgAcc.id))) for (const t of dg || []) if (isFinite(t.totalEur)) F.push([t.date, I.toBase(st, t.totalEur, 'EUR') || 0]);
+    for (const t of st.trades || []) { if (!has(t.acc) || t.price == null) continue; const as = (st.assets || []).find(x => x.id === t.asset); if (!as) continue; F.push([t.date, I.toBase(st, -(t.qty * t.price) - (+t.fee || 0), as.ccy) || 0]); }
+    for (const x of divList || []) if (!accIds || has(x.acc)) F.push([x.date, x.gross + x.tax]);
+    return F;
+  };
+  // desempenho: lucro/prejuízo desdobrado (mais-valias realizadas e por realizar, dividendos líquidos, comissões) e TIR
+  I.performance = function (st, dg, movs, opt) {
+    const td = (opt && opt.today) || new Date().toISOString().slice(0, 10), accIds = opt && opt.accs;
+    const P = I.portfolio(st, dg, { today: td }); let pos = P.positions; if (accIds) pos = pos.filter(x => accIds.includes(x.acc));
+    const D = I.dividends(movs, { accs: accIds }), sumN = f => pos.reduce((s, x) => s + (f(x) || 0), 0);
+    const open = pos.filter(x => x.open), val = sumN(x => x.open ? (x.val != null ? x.val : x.cost) : 0);
+    const F = I.flows(st, dg, D.list, accIds); if (val > 0) F.push([td, val]);
+    const real = sumN(x => x.real), unreal = sumN(x => x.unreal), fees = sumN(x => x.fees);
+    return { base: P.base, value: val, unpriced: open.filter(x => x.val == null).length, cost: sumN(x => x.open ? x.cost : 0), bought: sumN(x => x.bought),
+      real, unreal, dividends: D.net, divGross: D.gross, divTax: D.tax, fees, total: real + unreal + D.net, xirr: I.xirr(F), flows: F.length, positions: pos, div: D };
+  };
+  // alocação das posições abertas: por título, classe, conta e moeda (valor e peso; sem preço conta pelo custo)
+  I.allocation = function (positions) {
+    const open = (positions || []).filter(x => x.open), v = x => x.val != null ? x.val : (x.cost || 0), tot = open.reduce((s, x) => s + v(x), 0) || 0;
+    const grp = f => { const o = {}; for (const x of open) { const k = f(x) || '—'; o[k] = (o[k] || 0) + v(x); } return Object.entries(o).map(([k, val]) => ({ k, val, w: tot > 0 ? val / tot : null })).sort((a, b) => b.val - a.val); };
+    return { total: tot, byTitle: open.map(x => ({ k: x.name, key: x.key, val: v(x), w: tot > 0 ? v(x) / tot : null })).sort((a, b) => b.val - a.val), byClass: grp(x => x.cls), byAccount: grp(x => x.accName), byCcy: grp(x => x.ccy) };
   };
   root.Invest = I;
   if (typeof module !== 'undefined') module.exports = I;

@@ -1357,6 +1357,9 @@ function vInvs(D){
   const bar=`<div class="fbar">${ws.length>1?fpill('invacc','Conta',S.invAcc,ws.map(w=>[w.a.id,w.a.name])):`<span class="mut">${esc(ws[0].a.name)}</span>`}${manual?`<span data-acc="${esc(one.a.id)}" style="margin-left:auto"><button class="b pri acctrade">${ico('plus')} Operação</button></span>`:''}</div>`;
   const secs=sel.flatMap(w=>invSecs(D,w).map(x=>({...x,w})));
   if(sec.startsWith('t:')) return vTitulo(D,ws,secs,sec.slice(2));
+  if(sec==='perf') return bar+vPerf(D,sel);
+  if(sec==='aloc') return bar+vAloc(D,sel);
+  if(sec==='div') return bar+vDivs(D,sel);
   if(sec==='ops') return bar+`<div class="card">${opsTable(invOps(D,sel))}</div>`;
   const open=secs.filter(x=>x.open), totV=sum(open,x=>x.val||0);
   if(sec==='pos'){ const sh=S.allClosed, L=secs.filter(x=>x.open||sh).sort((a,b)=>(b.val||0)-(a.val||0)||a.name.localeCompare(b.name)), n=v=>v==null?'–':eur(v), pc=v=>v==null?'':` <span class="mut" style="font-size:11px">${pct(v)}</span>`;
@@ -1378,6 +1381,69 @@ function vInvs(D){
   <div class="card"><div class="row" style="justify-content:space-between">${seg('Gráfico',[['val','Valor'],['pl','Lucro/prejuízo']],mode,'imode2')}${rg}</div>${invChart(P,ev,bought,mode)}</div>
   <div class="cols"><div class="card"><div class="ch"><h2>Maiores posições</h2><button type="button" class="lk" data-gos2="pos">Ver todas</button></div>${top.map(x=>`<div class="hb tgo" data-k="${esc(x.key)}" role="link" tabindex="0" style="cursor:pointer"><div class="hbt"><span>${esc(x.name.slice(0,36))}</span><b>${x.val!=null?eur(x.val,0):'–'}${totV>0&&x.val!=null?` <small class="mut">${pct(x.val/totV)}</small>`:''}</b></div><div class="hbb"><i style="width:${((x.val||0)/mxT*100).toFixed(1)}%;background:var(--cv)"></i></div></div>`).join('')||'<div class="mut">Sem posições abertas.</div>'}</div>
    <div class="card"><div class="ch"><h2>Por conta</h2></div>${byAcc.map(([w,v])=>`<div class="hb fpick" data-f="invacc" data-v="${esc(w.a.id)}" role="button" tabindex="0" style="cursor:pointer"><div class="hbt"><span>${esc(w.a.name)}</span><b>${eur(v,0)}</b></div><div class="hbb"><i style="width:${(v/mxA*100).toFixed(1)}%;background:var(--cv)"></i></div></div>`).join('')}</div></div>`;
+}
+// movimentos no formato do cálculo partilhado (dividendos)
+const invMovs=D=>D.bank.map(t=>({date:t.date,amount:t.amount,category:t.category,sub:t.sub,desc:t.desc,isin:t.isin,product:t.product,acc:t.acc,parts:t.nparts?partsOf(t):null}));
+const sp=v=>v==null||!isFinite(v)?'–':(v>0?'+':'')+pct(v);
+// gráfico de linhas de rentabilidades (%), com várias séries [{l, c, P:[{d, r}]}]
+function retChart(S2){
+  const all=S2.flatMap(s=>s.P); if(all.length<2) return '<div class="mut">Sem dados suficientes.</div>';
+  const W=680,H=220,L=48,R=8,T=12,B=22, ih=H-T-B, ds=all.map(p=>p.d).sort(), t0=Date.parse(ds[0]), t1=Math.max(Date.parse(ds.at(-1)),t0+864e5);
+  const mx=Math.max(0,...all.map(p=>p.r)), mn=Math.min(0,...all.map(p=>p.r)), rg=(mx-mn)||1, X=d=>L+(W-L-R)*(Date.parse(d)-t0)/(t1-t0), Y=v=>T+ih*(mx-v)/rg;
+  let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Rentabilidade">`;
+  for(let i=0;i<=4;i++){ const v=mn+rg*i/4; s+=`<line class="gl" x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L-6}" y="${Y(v)+3}" text-anchor="end">${pct(v)}</text>`; }
+  s+=`<line x1="${L}" x2="${W-R}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--t2)" stroke-width="1"/>`;
+  for(const x of S2){ if(x.P.length<2) continue; s+=`<path d="${x.P.map((p,i)=>(i?'L':'M')+X(p.d).toFixed(1)+','+Y(p.r).toFixed(1)).join('')}" fill="none" stroke="${x.c}" stroke-width="2" ${x.dash?'stroke-dasharray="5 4"':''}/>`;
+    const e=x.P.at(-1); s+=`<circle cx="${X(e.d).toFixed(1)}" cy="${Y(e.r).toFixed(1)}" r="3" fill="${x.c}"><title>${esc(x.l+': '+sp(e.r))}</title></circle>`; }
+  s+=`<text x="${L}" y="${H-6}">${fdate(ds[0])}</text><text x="${W-R}" y="${H-6}" text-anchor="end">${fdate(ds.at(-1))}</text></svg>`;
+  return s+`<div class="cleg">${S2.map(x=>`<span><i style="background:${x.c}"></i>${esc(x.l)} <b>${x.P.length?sp(x.P.at(-1).r):'–'}</b></span>`).join('')}</div>`;
+}
+async function loadBench(sym){ if(!sym||S.benchBusy) return; S.benchBusy=true; try{ const r=await api('market/watch',{method:'POST',body:{items:[{symbol:sym}]}}); S.bench={sym,it:r.items&&r.items[sym]}; }catch(e){ S.bench={sym,err:e.message}; } S.benchBusy=false; if(S.tab==='invs'&&S.sec.invs==='perf') render(); }
+// Investimentos › Desempenho: de onde vem o lucro, a TIR, a TWR e a comparação com um índice
+function vPerf(D,ws){
+  const ids=ws.map(w=>w.a.id), R0=Invest.performance(S.settings,D.dg,invMovs(D),{accs:ids});
+  const k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${c!=null?cls(c):''}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
+  // TWR: linha do tempo das contas e o dinheiro posto em cada dia
+  const P=aggTimeline(D,ws), cf={}; const add=(d,v)=>{ cf[d]=(cf[d]||0)+v; };
+  if(ws.some(w=>isDegiroAcc(w.a))) for(const t of D.dg) add(t.date,-toBase(t.totalEur,'EUR'));
+  for(const t of (S.settings.trades||[])) if(ids.includes(t.acc)&&t.price!=null){ const as=assetById(t.asset); if(as) add(t.date,toBase(t.qty*t.price+(+t.fee||0),as.ccy)||0); }
+  const first=P.length?P[0].d:today(); let st=rangeStart(S.range,first); if(st<first) st=first;
+  const tw=Invest.twr(P,cf,st), bsym=S.settings.bench||'IWDA.AS';
+  if(!S.bench||S.bench.sym!==bsym) setTimeout(()=>loadBench(bsym),0);
+  const bp=S.bench&&S.bench.sym===bsym&&S.bench.it&&S.bench.it.prices||[], bP=bp.filter(p=>p[0]>=st), b0=bP.length?bP[0][1]:null;
+  const series=[{l:'A tua carteira (TWR)',c:'var(--cv)',P:tw.series}]; if(b0) series.push({l:bsym,c:'var(--t2)',dash:1,P:bP.map(p=>({d:p[0],r:p[1]/b0-1}))});
+  const rg=`<div class="row" style="gap:4px;margin:0">${RANGES.map(([k,l])=>`<button class="b pp rg ${S.range===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div>`;
+  const rows=[['Mais-valias realizadas',R0.real,'Vendas, já com as comissões'],['Mais-valias por realizar',R0.unreal,'Valor de hoje menos o custo do que tens'],['Dividendos líquidos',R0.dividends,`${eur(R0.divGross)} brutos, ${eur(R0.divTax)} de impostos retidos`]];
+  const mxr=Math.max(1,...rows.map(x=>Math.abs(x[1]||0)));
+  return `<div class="grid">${k('Lucro/prejuízo total',eur(R0.total,0),R0.bought>0?sp(R0.total/R0.bought)+' do que compraste':'',R0.total)}${k('TIR anual',sp(R0.xirr),'Rentabilidade por ano, a contar com quando puseste o dinheiro',R0.xirr)}${k('TWR no período',sp(tw.total),'Sem o efeito das entradas e saídas',tw.total)}${k('Comissões',eur(R0.fees,0),'Já descontadas nas mais-valias')}</div>
+  <div class="card"><div class="ch"><h2>De onde vem o resultado</h2></div>${rows.map(([l,v,s])=>`<div class="hb"><div class="hbt"><span>${l}<small class="mut" style="display:block;font-size:12px">${s}</small></span><b class="${cls(v)}">${eur(v)}</b></div><div class="hbb"><i style="width:${(Math.abs(v||0)/mxr*100).toFixed(1)}%;background:${v<0?'var(--bad)':'var(--good)'}"></i></div></div>`).join('')}
+   <div class="hbt" style="border-top:1px solid var(--line);padding-top:8px"><b>Total</b><b class="${cls(R0.total)}">${eur(R0.total)}</b></div>${R0.unpriced?`<div class="mut" style="font-size:12px">${R0.unpriced} posições sem preço contam pelo custo.</div>`:''}</div>
+  <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Rentabilidade e índice de referência</h2>${rg}</div>${retChart(series)}
+   <div class="row" style="margin-top:10px"><label class="mut" for="bench">Índice de referência (símbolo do Yahoo)</label><input id="bench" value="${esc(bsym)}" style="width:120px" maxlength="25"><span class="mut">${S.benchBusy?'A obter…':S.bench&&S.bench.sym===bsym&&!bP.length?'Sem cotações para este símbolo'+(S.bench.it&&S.bench.it.error?' ('+esc(S.bench.it.error)+')':S.bench.err?' ('+esc(S.bench.err)+')':'')+'.':'Ex.: IWDA.AS (MSCI World), VWCE.DE (FTSE All-World), ^GSPC (S&P 500).'}</span></div>
+   <div class="mut" style="margin-top:6px;font-size:12px">TWR: a rentabilidade dia a dia das posições, sem contar com o dinheiro que entrou ou saiu (é a que se compara com um índice). Sem as cotações diárias do Yahoo, as posições da DEGIRO contam pelo custo nos dias passados. TIR: a taxa anual que iguala o que puseste ao que recebeste mais o valor de hoje, incluindo dividendos.</div></div>`;
+}
+// Investimentos › Alocação
+function vAloc(D,ws){
+  const ids=ws.map(w=>w.a.id), P=Invest.portfolio(S.settings,D.dg).positions.filter(x=>ids.includes(x.acc)), A=Invest.allocation(P);
+  if(!A.total) return emptyBox('Sem posições abertas','A alocação aparece quando houver posições abertas.','');
+  const CL={security:'Títulos',crypto:'Cripto',metal:'Metais preciosos'}, COLS=['#6d5bd0','#2f80ed','#e8833a','#27a27a','#d4a72c','#d6457a','#5aa9c9','#8a8f98'];
+  const card=(t,L,lab)=>`<div class="card"><div class="ch"><h2>${t}</h2></div><div class="cbar">${L.map((x,i)=>`<i style="width:${((x.w||0)*100).toFixed(2)}%;background:${COLS[i%COLS.length]}" data-tip="${esc((lab?lab(x.k):x.k)+': '+eur(x.val)+' ('+pct(x.w||0)+')')}"></i>`).join('')}</div>
+   <div style="margin-top:12px">${L.slice(0,12).map((x,i)=>`<div class="lr${x.key?' tgo':''}" ${x.key?`data-k="${esc(x.key)}" role="link" tabindex="0" style="cursor:pointer"`:''}><i style="width:10px;height:10px;border-radius:3px;background:${COLS[i%COLS.length]};flex:none"></i><span class="t">${esc((lab?lab(x.k):x.k).slice(0,44))}</span><span class="mut">${pct(x.w||0)}</span><b>${eur(x.val,0)}</b></div>`).join('')}${L.length>12?`<div class="mut" style="font-size:12px">e mais ${L.length-12}</div>`:''}</div></div>`;
+  return `<div class="cols">${card('Por título',A.byTitle)}${card('Por classe',A.byClass,k=>CL[k]||k)}</div><div class="cols">${card('Por conta',A.byAccount)}${card('Por moeda',A.byCcy)}</div>
+   <div class="mut" style="font-size:12px">Valores na moeda base; posições sem preço contam pelo custo. O país e o setor de cada título ainda não estão disponíveis (o Yahoo só os dá a pedidos com sessão, que costumam ser recusados).</div>`;
+}
+// Investimentos › Dividendos
+function vDivs(D,ws){
+  const ids=ws.map(w=>w.a.id), V=Invest.dividends(invMovs(D),{accs:ids});
+  if(!V.list.length) return emptyBox('Ainda sem dividendos','Os dividendos aparecem aqui quando importares o extrato de conta da DEGIRO ou classificares movimentos como Investimentos › Dividendos.','');
+  const y=today().slice(0,4), ly=V.byYear[y]||{net:0}, d12=new Date(); d12.setFullYear(d12.getFullYear()-1); const s12=isoD(d12), n12=V.list.filter(x=>x.date>s12).reduce((s,x)=>s+x.gross+x.tax,0);
+  const ms=monthsBetween(ym(new Date(Date.now()-730*864e5)),today().slice(0,7)), mx=Math.max(1,...ms.map(m=>(V.byMonth[m]||{net:0}).net));
+  const k=(l,v,s)=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
+  return `<div class="grid">${k('Líquido desde sempre',eur(V.net,0),eur(V.gross,0)+' brutos')}${k('Este ano',eur(ly.net,0))}${k('Últimos 12 meses',eur(n12,0),eur(n12/12,0)+' por mês')}${k('Impostos retidos',eur(-V.tax,0),V.gross>0?pct(-V.tax/V.gross)+' do bruto':'')}</div>
+  <div class="card"><div class="ch"><h2>Por mês (últimos 2 anos)</h2></div><div class="mbars">${ms.map(m=>{ const v=(V.byMonth[m]||{net:0}).net; return `<div class="mb" data-tip="${esc(mLabel(m)+': '+eur(v))}"><i class="inc" style="height:${(Math.max(0,v)/mx*100).toFixed(1)}%;background:var(--good)"></i><span>${m.endsWith('-01')?m.slice(2,4):MN[+m.slice(5)-1].slice(0,1)}</span></div>`; }).join('')}</div></div>
+  <div class="cols c21"><div class="card"><div class="ch"><h2>Por título</h2></div><div class="tw"><table><thead><tr><th>Título</th><th class="n">Pagamentos</th><th class="n">Bruto</th><th class="n">Impostos</th><th class="n">Líquido</th><th>Último</th></tr></thead><tbody>${V.byTitle.map(t=>`<tr><td>${t.isin?`<button type="button" class="mopen tgo" data-k="${esc(t.isin)}">${esc(t.name.slice(0,40))}</button>`:esc(t.name.slice(0,40))}</td><td class="n">${t.n}</td><td class="n">${eur(t.gross)}</td><td class="n">${eur(t.tax)}</td><td class="n"><b>${eur(t.net)}</b></td><td>${fdate(t.last)}</td></tr>`).join('')}</tbody></table></div></div>
+   <div class="card"><div class="ch"><h2>Por ano</h2></div>${Object.entries(V.byYear).sort((a,b)=>b[0].localeCompare(a[0])).map(([yy,o])=>`<div class="lr"><span class="t">${yy}<small>${eur(o.gross)} brutos · ${eur(o.tax)} impostos</small></span><b>${eur(o.net)}</b></div>`).join('')}</div></div>
+  <div class="card"><div class="ch"><h2>Pagamentos</h2></div>${V.list.slice(0,60).map(x=>`<div class="lr"><span class="d">${fdate(x.date)}</span><span class="t">${esc(x.name.slice(0,50))}<small>${x.gross?'Dividendo':'Imposto retido'}</small></span><b class="${x.gross>0?'pos':''}">${eur(x.gross+x.tax)}</b></div>`).join('')}</div>`;
 }
 // página de um título: a posição, o preço, as operações e as vendas
 function vTitulo(D,ws,secs,key){
@@ -2257,7 +2323,7 @@ const NAV=[['resumo','Resumo'],['mov','Movimentos'],['inv','Património'],['invs
 const NAV_IC={resumo:'resumo',mov:'mov',inv:'pat',invs:'invs',imp:'imp',def:'def'};
 const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rendimentos']],mov:[['lista','Todos'],['rever','Por rever'],['cat','Categorias'],['rules','Regras']],
   imp:[['imp','Ficheiros'],['bank','Bancos'],['hist','Histórico'],['fmt','Formatos']],
-  invs:[['geral','Visão geral'],['pos','Posições'],['ops','Operações'],['watch','Watchlist']],
+  invs:[['geral','Visão geral'],['pos','Posições'],['perf','Desempenho'],['aloc','Alocação'],['div','Dividendos'],['ops','Operações'],['watch','Watchlist']],
   def:null};
 // Definições: um menu por grupos (o grupo Administração só aparece ao administrador)
 const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios']]],
@@ -2283,7 +2349,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={pos:'posicoes',ops:'operacoes',watch:'watchlist',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',contas:'contas',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',watch:'watchlist'};
+const SUBPATH={perf:'desempenho',aloc:'alocacao',div:'dividendos',pos:'posicoes',ops:'operacoes',watch:'watchlist',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',contas:'contas',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',watch:'watchlist'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
 // Investimentos: por agora uma aba por conta de investimento, mais a Watchlist
 const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
@@ -2453,6 +2519,7 @@ function bind(D){
   on('.fpick[data-f=invacc]','click',e=>{ S.invAcc=e.currentTarget.dataset.v; if(S.sec.invs.startsWith('t:')) S.sec.invs='geral'; history.replaceState(null,'',hashOf()); render(); });
   on('.tgo','click',e=>go('invs','t:'+e.currentTarget.dataset.k));
   on('[data-gos2]','click',e=>go('invs',e.currentTarget.dataset.gos2));
+  on('#bench','change',async e=>{ const v=e.target.value.trim().toUpperCase(); if(v&&!/^[A-Z0-9.\-=^&]{1,25}$/.test(v)) return toast('Símbolo inválido'); if(v) S.settings.bench=v; else delete S.settings.bench; S.bench=null; await saveSettings(); render(); });
   on('#allclosed','change',e=>{ S.allClosed=e.target.checked; render(); });
   on('.imode2','click',e=>{ S.invMode=e.currentTarget.dataset.v; render(); });
   on('.fpick:not([data-f=invacc])','click',e=>{ const b=e.currentTarget; S.f[b.dataset.f]=b.dataset.v; S.limit=150; S.sel.clear(); render(); });

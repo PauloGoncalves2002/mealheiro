@@ -22,6 +22,15 @@ const ST = {
   prices: { IE00B3RBWM25: 130, US0378331005: 220 }, quotes: { IE00B3RBWM25: { sym: 'VWRL.AS', date: '2026-12-18' } }, eurusd: 1.1,
 };
 
+test('TIR e TWR', () => {
+  const r = x => Math.round(x * 1e4) / 1e4;
+  assert.strictEqual(r(Invest.xirr([['2025-01-01', -1000], ['2026-01-01', 1100]])), 0.1);
+  assert.strictEqual(Invest.xirr([['2025-01-01', -1000]]), null);
+  // pôr mais dinheiro a meio não muda a TWR: 100 -> 110 (+10%), +100 -> 210 -> 231 (+10%)
+  const t = Invest.twr([{ d: 'a', val: 100 }, { d: 'b', val: 110 }, { d: 'c', val: 210 }, { d: 'd', val: 231 }], { c: 100 });
+  assert.strictEqual(r(t.total), 0.21);
+});
+
 test('carteira: FIFO na DEGIRO, custo médio à mão, câmbio e pesos', () => {
   const P = Invest.portfolio(ST, DG, { today: '2026-12-20' }), by = k => P.positions.find(x => x.key === k);
   const r = x => Math.round(x * 100) / 100;
@@ -83,4 +92,18 @@ test('ferramentas MCP da carteira (as mesmas contas que a app)', async () => {
   assert.match((await T('definir_simbolo', { isin: 'US0000000000' })).error, /não aparece/);
   assert.match((await T('atualizar_cotacoes')).error, /desligadas/);
   const r = await T('resumo'); assert.strictEqual(r.carteira.posicoes_abertas, 4);
+  // dividendos (extrato de conta da DEGIRO), desempenho e alocação
+  const H = { category: 'Investimentos', sub: 'Dividendos', kind: 'income' };
+  assert.strictEqual((await a('PUT', 'api/batches/b_dga_1', { filename: 'Account.csv', source: 'dgacc', rows: [
+    { id: 'v1', src: 'dgacc', account: 'DEGIRO', date: '2026-06-25', desc: 'Dividendo', product: 'VANGUARD FTSE ALL-WORLD', isin: 'IE00B3RBWM25', amount: 20, hint: H },
+    { id: 'v2', src: 'dgacc', account: 'DEGIRO', date: '2026-08-14', desc: 'Dividendo', product: 'APPLE INC', isin: 'US0378331005', amount: 2, hint: H },
+    { id: 'v3', src: 'dgacc', account: 'DEGIRO', date: '2026-08-14', desc: 'Imposto sobre dividendo', product: 'APPLE INC', isin: 'US0378331005', amount: -0.3, hint: { category: 'Finanças e Estado', sub: 'Impostos e taxas', kind: 'expense' } }] })).status, 200);
+  const dv = await T('dividendos');
+  assert.deepStrictEqual(dv.total, { bruto: 22, impostos: -0.3, liquido: 21.7 }); assert.strictEqual(dv.por_titulo[0].titulo, 'VANGUARD FTSE ALL-WORLD'); assert.strictEqual(dv.total_pagamentos, 3);
+  assert.strictEqual((await T('dividendos', { conta: 'Carteira cripto' })).total_pagamentos, 0);
+  const de = await T('desempenho');
+  assert.strictEqual(de.dividendos_liquidos, 21.7); assert.strictEqual(de.mais_valias_realizadas, 589.5); assert.ok(de.tir_anual_pct > 0);
+  assert.strictEqual(de.total, Math.round((de.mais_valias_realizadas + de.mais_valias_por_realizar + 21.7) * 100) / 100);
+  const al = await T('alocacao');
+  assert.strictEqual(al.por_classe.length, 2); assert.strictEqual(Math.round(al.por_titulo.reduce((s, x) => s + x.peso_pct, 0)), 100); assert.deepStrictEqual(al.por_moeda.map(x => x.nome).sort(), ['EUR', 'USD']);
 });
