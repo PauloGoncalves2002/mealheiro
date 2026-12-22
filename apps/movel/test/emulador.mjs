@@ -18,7 +18,8 @@ function ver() {
   return ecra = [...x.matchAll(/<node [^>]*>/g)].map(([m]) => { const a = k => limpa((m.match(new RegExp(` ${k}="([^"]*)"`)) || [])[1] || ''), b = a('bounds').match(/\d+/g) || [0, 0, 0, 0]; return { t: a('text'), d: a('content-desc'), x: (+b[0] + +b[2]) >> 1, y: (+b[1] + +b[3]) >> 1, visivel: +b[2] > +b[0] && +b[3] > +b[1] }; });
 }
 const igual = (o, q) => (q instanceof RegExp ? q.test(o.t) || q.test(o.d) : o.t === q || o.d === q);
-async function acha(q, s = 40) { for (const fim = Date.now() + s * 1000; ;) { const o = ver().find(o => o.visivel && igual(o, q)); if (o) return o; const anr = /isn't responding/.test(ecra.map(o => o.t).join(' ')) && ecra.find(o => o.t === 'Wait'); if (anr) sh('input', 'tap', String(anr.x), String(anr.y)); if (Date.now() > fim) throw new Error(`não apareceu: ${q}. No ecrã: ${[...new Set(ecra.map(o => o.t || o.d).filter(Boolean))].join(' | ').slice(0, 1500)}`); await espera(1); } }
+// o último igual: o que está por cima da página vem depois dela, e um campo vem depois da sua etiqueta
+async function acha(q, s = 40) { for (const fim = Date.now() + s * 1000; ;) { const o = ver().findLast(o => o.visivel && igual(o, q)); if (o) return o; const anr = /isn't responding/.test(ecra.map(o => o.t).join(' ')) && ecra.find(o => o.t === 'Wait'); if (anr) sh('input', 'tap', String(anr.x), String(anr.y)); if (Date.now() > fim) throw new Error(`não apareceu: ${q}. No ecrã: ${[...new Set(ecra.map(o => o.t || o.d).filter(Boolean))].join(' | ').slice(0, 1500)}`); await espera(1); } }
 const toca = async (q, s) => { const o = await acha(q, s); sh('input', 'tap', String(o.x), String(o.y)); await espera(1); return o; };
 const abre = (url) => sh(`am start -W -a android.intent.action.VIEW -d '${url}' ${APP}`);
 // um passo que falha não impede os seguintes, para cada ensaio mostrar tudo o que há a corrigir; os essenciais param
@@ -42,7 +43,7 @@ try {
 
   await passo('ecrã de boas-vindas', async () => { sh('monkey', '-p', APP, '-c', 'android.intent.category.LAUNCHER', '1'); await acha('Ler o código QR', 90); foto('ligar'); }, true);
   await passo('https: chega a um servidor na Internet que não é um Mealheiro', async () => {
-    await toca('Endereço do servidor'); sh('input', 'text', 'api.github.com'); await toca('Continuar'); console.log('  ' + (await acha(/erro 40\d|não responde um Mealheiro/, 40)).t);
+    await toca('Endereço do servidor'); sh('input', 'text', 'api.github.com'); sh('input', 'keyevent', '66'); console.log('  ' + (await acha(/erro 40\d|não responde um Mealheiro/, 40)).t);
   });
   await passo('ligar por mealheiro://ligar, com confirmação do endereço', async () => {
     const { code } = await api('POST', 'devices/pair', {}); abre(`mealheiro://ligar?u=${encodeURIComponent(`http://10.0.2.2:${PORTA}`)}&c=${code}`);
