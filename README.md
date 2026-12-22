@@ -1,4 +1,4 @@
-# 🐷 Mealheiro
+# <img src="public/icon.png" width="36" alt=""> Mealheiro
 
 Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corretoras num só sítio, categoriza os movimentos com regras ao estilo dos filtros de email e mostra para onde vai o dinheiro. Corre num contentor Docker (por exemplo no Unraid), tem login e guarda tudo numa pasta tua. Nada sai do teu servidor.
 
@@ -109,7 +109,7 @@ Sem app, abre o Mealheiro no browser e escolhe «Instalar» ou «Adicionar ao ec
 
 ## Aparência
 
-O botão no cabeçalho muda entre **claro**, **automático** (segue o sistema) e **escuro**. Em **Definições** (a roda dentada ⚙ à direita na barra de páginas) › **Aparência** escolhes também o tema de cores (Oceano, Floresta, Ametista, Coral, Âmbar ou Grafite, cada um com tons próprios para o modo claro e o escuro) e o **preto OLED** para o modo escuro. A escolha fica guardada na tua conta.
+O botão no cabeçalho muda entre **claro**, **automático** (segue o sistema) e **escuro**. Em **Definições** (a roda dentada ⚙ à direita na barra de páginas) › **Aparência** escolhes também o tema de cores (Oceano, Floresta, Ametista, Coral, Âmbar ou Grafite, cada um com tons próprios para o modo claro e o escuro) e o **preto OLED** para o modo escuro. Em **Logo** escolhes o desenho (Focinho, Porquinho, M com moeda, Moeda na ranhura, Mealheiro de barro ou M porquinho) e a cor. A escolha fica guardada na tua conta.
 
 ## Configuração
 

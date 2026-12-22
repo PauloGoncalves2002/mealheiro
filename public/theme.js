@@ -23,6 +23,7 @@
     ['cb', '--cb', 'Saldo', 'Linha do saldo no gráfico'], ['good', '--good', 'Valores positivos', 'Lucros e entradas'],
     ['bad', '--bad', 'Valores negativos', 'Prejuízos e saídas'], ['sb', '--sb', 'Barra lateral', 'Fundo da barra lateral'],
     ['sbact', '--sb-act', 'Entrada ativa', 'Destino aberto na barra lateral']];
+  var LOGO = window.MealheiroLogo;
   var DEF = { mode: 'auto', estilo: 'calmo', oled: false, wide: 'normal', cores: {} };
   var HEX = /^#[0-9a-fA-F]{6}$/;
   function cleanCores(c) {
@@ -44,12 +45,15 @@
     p = p || {};
     // o modo largo antigo era um interruptor: ligado passa a "total"
     var w = p.wide === true ? 'total' : p.wide;
+    var lg = LOGO.clean(p.logo, p.logoCor);
     return {
       mode: ['auto', 'light', 'dark'].indexOf(p.mode) >= 0 ? p.mode : DEF.mode,
       estilo: has(STYLES, p.estilo) ? p.estilo : DEF.estilo,
       oled: !!p.oled,
       wide: has(WIDTHS, w) ? w : DEF.wide,
       cores: cleanCores(p.cores),
+      logo: lg.logo,
+      logoCor: lg.logoCor,
     };
   }
   function get() { try { return clean(JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { return clean(); } }
@@ -71,7 +75,15 @@
     if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify({ t: 'tema', escuro: dark, cor: meta ? meta.getAttribute('content') : '' }));
     paintSwitch(p);
     paintWide(p);
+    paintLogo(p);
     return p;
+  }
+
+  // logo escolhido: no separador do browser e onde houver [data-logo]
+  function paintLogo(p) {
+    var ic = document.querySelector('link[rel="icon"]'), els = document.querySelectorAll('[data-logo]');
+    if (ic) ic.setAttribute('href', 'data:image/svg+xml,' + encodeURIComponent(LOGO.svg(p.logo, p.logoCor, { k: 0.86 })));
+    for (var i = 0; i < els.length; i++) els[i].innerHTML = LOGO.svg(p.logo, p.logoCor);
   }
 
   // muda a preferência; avisa a app (evento "mealheiro-ui") para a guardar na conta

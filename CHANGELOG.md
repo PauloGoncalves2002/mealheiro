@@ -10,6 +10,13 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.22.0 — 2026-12-22
+
+- Logo novo: o Focinho, em preto. Aparece na barra lateral, na página de entrada, no separador do browser e como ícone
+  da app instalada e do Unraid.
+- Definições › Aparência › Logo: escolhe entre seis desenhos e quatro cores, ou outra cor à tua escolha. Fica guardado na
+  tua conta. O ícone de uma app já instalada não muda com esta escolha.
+
 ## 0.21.1 — 2026-12-22
 
 - Corrigido: depois de uma atualização, o browser podia continuar a usar a página antiga durante horas (por exemplo,

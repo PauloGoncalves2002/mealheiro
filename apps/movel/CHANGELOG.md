@@ -1,5 +1,9 @@
 # Versões da app Android
 
+## 0.1.2 — 2026-12-22
+
+- Ícone novo: o Focinho, em preto, também no ecrã de abertura, nos avisos e nos ícones com tema do Android.
+
 ## 0.1.1 — 2026-12-22
 
 - Corrigido: em redes com o IPv6 avariado, a app ficava muito tempo à espera e não ligava.

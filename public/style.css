@@ -233,8 +233,7 @@ html,body{background:var(--bg)}
 .app{display:flex;min-height:100vh}
 .side{position:sticky;top:0;height:100vh;flex:none;width:244px;background:var(--sb);color:var(--sb-t);border-right:1px solid var(--sb-line);display:flex;flex-direction:column;gap:2px;padding:16px 12px 12px;overflow-y:auto;scrollbar-width:thin}
 .side .brand{display:flex;align-items:center;gap:10px;padding:4px 10px 14px;font-family:var(--font-head);font-weight:700;font-size:17px;color:var(--sb-t);text-decoration:none}
-.side .brand i{display:grid;place-items:center;width:30px;height:30px;border-radius:min(var(--r),9px);background:var(--sb-act);color:var(--sb-act-t);font-style:normal;font-size:15px}
-html[data-estilo="calmo"] .side .brand i,html[data-estilo="tecnico"] .side .brand i,html[data-estilo="papel"] .side .brand i,html[data-estilo="nordico"] .side .brand i{background:var(--s1);color:var(--on-acc)}
+.side .brand i{display:block;width:30px;height:30px;flex:none}
 .side .brand span{color:var(--t1)}html[data-estilo="arrojado"] .side .brand span{color:#fff}
 .side .nv{display:flex;flex-direction:column;gap:2px}
 .side .nv a{display:flex;align-items:center;gap:12px;min-height:40px;padding:8px 12px;border-radius:min(var(--r),12px);color:var(--sb-t);text-decoration:none;font-size:14px;font-weight:500}
@@ -298,6 +297,13 @@ main{padding-top:6px;padding-bottom:60px}
 .mlist hr{border:0;border-top:1px solid var(--line);margin:8px 0}
 /* miniatura de cada estilo em Definições › Aparência */
 .estilos{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+.logo{display:block;width:100%;height:100%}.logo{border-radius:23%}html[data-mode="dark"] .logo{box-shadow:0 0 0 1px rgba(255,255,255,.18)}
+.lgpv{width:64px;height:64px}
+.lgcs{display:flex;flex-wrap:wrap;gap:8px}
+label.lgc{padding:5px 10px;border:1px solid var(--line);border-radius:var(--r-s)}
+.lgc{display:inline-flex;align-items:center;gap:8px;cursor:pointer}.lgc i{width:16px;height:16px;border-radius:50%;border:1px solid rgba(127,127,127,.35)}
+.lgc[aria-checked="true"],.lgc.on{border-color:var(--s1);box-shadow:0 0 0 2px var(--ring)}
+.lgc input[type=color]{width:24px;height:20px;padding:0;border:0;background:none;cursor:pointer}
 .epv{display:flex;gap:6px;height:64px;padding:6px;border-radius:8px;border:1px solid rgba(127,127,127,.25)}
 .epv>i{width:14px;border-radius:4px;flex:none}
 .epv>span{flex:1;display:flex;align-items:flex-end;gap:5px;padding:6px 8px;border-radius:6px}
