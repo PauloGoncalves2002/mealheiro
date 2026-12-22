@@ -10,6 +10,13 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.23.0 — 2026-12-22
+
+- **Aplicação do Enable Banking do servidor ou de cada utilizador.** O administrador regista uma aplicação para todo
+  o servidor em Definições › Bancos (Enable Banking) › Aplicação do servidor, sem precisar de variáveis de ambiente.
+  Cada utilizador escolhe usar essa ou a sua. Uma ligação feita com outra aplicação avisa que é preciso voltar a ligar
+  o banco.
+
 ## 0.22.0 — 2026-12-22
 
 - Logo novo: o Focinho, em preto. Aparece na barra lateral, na página de entrada, no separador do browser e como ícone
