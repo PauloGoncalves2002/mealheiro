@@ -2040,6 +2040,7 @@ function vLook(){
      return `<button type="button" class="opt lest" role="radio" data-e="${k}" aria-checked="${p.estilo===k}"><span class="epv" style="background:${c[0]}"><i style="background:${c[2]}"></i><span style="background:${c[1]}"><i style="background:${c[3]};height:60%"></i><i style="background:${c[4]};height:35%"></i><i style="background:${c[3]};height:80%"></i><i style="background:${c[4]};height:45%"></i></span></span><span><b>${esc(l)}</b><br><small>${esc(d)}</small></span></button>`; }).join('')}</div>
 </div>
   ${vCores(p,dark)}
+  ${vLogo(p)}
   <div class="card"><div class="tgl"><div><h2 style="margin:0 0 4px">Preto OLED</h2><div class="mut">No modo escuro, usa preto puro no fundo. Poupa bateria em ecrãs OLED e dá mais contraste.${dark?'':' <b>Só se nota quando o modo escuro está ativo.</b>'}</div></div>
    <label class="switch"><input type="checkbox" id="loled" ${p.oled?'checked':''} aria-label="Preto OLED"><span></span></label></div></div>
   <div class="card"><h2>Largura</h2><div class="mut" style="margin-bottom:10px">Até onde o conteúdo se estica em ecrãs grandes (a barra lateral não conta). Também mudas no botão ao lado do modo de cor: cada clique passa ao nível seguinte. No telemóvel não faz diferença.</div>
@@ -2053,6 +2054,15 @@ function vCores(p,dark){
   const n=Object.keys(mine).length;
   return `<div class="card"><div class="srow" style="border:0;padding-top:0"><div><h2 style="margin:0 0 4px">Cores</h2><div class="mut">Do estilo ${esc(st[1])}, no modo ${dark?'escuro':'claro'}. ${n?n+(n>1?' cores mudadas':' cor mudada')+' por ti.':'Estão as de origem.'} As que mudares ficam só neste estilo e neste modo.</div></div>${n?'<button class="b" id="corall">Repor as do estilo</button>':''}</div>
    ${UI.COLORS.map(([k,v,l,d])=>`<div class="srow"><div><b>${l}</b><div class="mut">${d}</div></div><div class="row" style="margin:0;flex-wrap:nowrap">${mine[k]?`<button class="b pp corrst" data-k="${k}" title="Voltar à cor do estilo">${ico('redo')} Repor</button>`:''}<input type="color" class="corin" data-k="${k}" data-v="${v}" value="${hex(mine[k]||cs.getPropertyValue(v))}" aria-label="${l}"></div></div>`).join('')}</div>`;
+}
+// Aparência › Logo: desenho e cor do logo (logo.js)
+function vLogo(p){
+  const L=MealheiroLogo, own=p.logoCor[0]==='#', cor=L.tons(p.logoCor)[0];
+  return `<div class="card"><h2>Logo</h2><div class="mut" style="margin-bottom:10px">Aparece na barra lateral, na página de entrada e no separador do browser. O ícone da app instalada no telemóvel ou no computador não muda.</div>
+   <div class="opts" role="radiogroup" aria-label="Desenho do logo">${L.LOGOS.map(([k,l])=>`<button type="button" class="opt llogo" role="radio" data-l="${k}" aria-checked="${p.logo===k}"><span class="lgpv">${L.svg(k,p.logoCor)}</span><b>${esc(l)}</b></button>`).join('')}</div>
+   <h3 style="margin:16px 0 8px">Cor do logo</h3>
+   <div class="lgcs"><div class="lgcs" role="radiogroup" aria-label="Cor do logo">${L.CORES.map(([k,l,b])=>`<button type="button" class="b lgc" role="radio" data-c="${k}" aria-checked="${p.logoCor===k}"><i style="background:${b}"></i>${esc(l)}</button>`).join('')}</div>
+    <label class="b lgc${own?' on':''}"><input type="color" id="lgown" value="${cor.toLowerCase()}">Outra cor</label></div></div>`;
 }
 function setCor(k,val){ const UI=window.MealheiroUI, p=UI.get(), md=UI.isDark()?'dark':'light', c=JSON.parse(JSON.stringify(p.cores||{}));
   const e=c[p.estilo]=c[p.estilo]||{}, o=e[md]=e[md]||{}; if(k==='*') e[md]={}; else if(val) o[k]=val; else delete o[k]; UI.set({cores:c}); }
@@ -2198,6 +2208,9 @@ function vUsers(){
 function bindExtra(D,on){
   on('.lmode','click',e=>MealheiroUI.set({mode:e.currentTarget.dataset.m}));
   on('.lest','click',e=>MealheiroUI.set({estilo:e.currentTarget.dataset.e}));
+  on('.llogo','click',e=>MealheiroUI.set({logo:e.currentTarget.dataset.l}));
+  on('button.lgc','click',e=>MealheiroUI.set({logoCor:e.currentTarget.dataset.c}));
+  on('#lgown','change',e=>MealheiroUI.set({logoCor:e.target.value}));
   on('#loled','change',e=>MealheiroUI.set({oled:e.target.checked}));
   on('.lwide','click',e=>MealheiroUI.set({wide:e.currentTarget.dataset.w}));
   on('.corin','input',e=>document.documentElement.style.setProperty(e.target.dataset.v,e.target.value));
@@ -2446,6 +2459,7 @@ function go(tab,sec){
 }
 window.addEventListener('popstate',()=>{ if(fromHash()){ S.dr={m:null,cat:null,sub:null,kind:null,from:null}; closePanel(); render(); } });
 const svgIc=k=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
+const logoSvg=()=>{ const p=MealheiroUI.get(); return MealheiroLogo.svg(p.logo,p.logoCor,{k:.8}); };
 // barra lateral: destinos em cima, contas agrupadas com o saldo ao meio, Definições e utilizador no fundo
 function sideHtml(D){
   const cur=S.sec[S.tab]||'', curAcc=S.tab==='invs'?S.invAcc||null:S.tab==='inv'&&cur.startsWith('a:')?cur.slice(2):null;
@@ -2454,7 +2468,7 @@ function sideHtml(D){
   const accs=ACC_GROUPS.map(([g,l])=>{ const L=vis.filter(w=>grp(w)===g).sort((a,b)=>Math.abs(b.val||0)-Math.abs(a.val||0)); if(!L.length) return '';
     return `<div class="ag"><span>${l}</span><b>${eur(sum(L,w=>w.val||0))}</b></div>${L.map(w=>`<a href="#/${PATH[accDest(w.a.id)[0]]}/${esc(w.a.id)}" class="ac${curAcc===w.a.id?' on':''}" data-acc="${esc(w.a.id)}"><span>${esc(w.a.name)}</span><b>${w.val==null?'–':eur(w.val)}</b></a>`).join('')}`; }).join('');
   const me=S.me?esc(S.me.username):'';
-  return `<a class="brand" href="#/resumo" data-t="resumo"><i aria-hidden="true">M</i><span>Mealheiro</span></a>
+  return `<a class="brand" href="#/resumo" data-t="resumo"><i aria-hidden="true">${logoSvg()}</i><span>Mealheiro</span></a>
    <nav class="nv" aria-label="Páginas">${NAV.map(link).join('')}</nav>
    ${accs?`<div class="sep acs"></div><div class="lab">Contas</div>${accs}`:''}
    <div class="grow"></div>

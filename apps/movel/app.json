@@ -3,17 +3,17 @@
     "name": "Mealheiro",
     "slug": "mealheiro",
     "scheme": "mealheiro",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "platforms": ["android"],
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "net.mealheiro.movel",
-      "versionCode": 101,
+      "versionCode": 102,
       "allowBackup": false,
       "adaptiveIcon": {
-        "backgroundColor": "#257de0",
+        "backgroundColor": "#1F1B15",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
@@ -22,7 +22,7 @@
     "plugins": [
       ["expo-splash-screen", { "image": "./assets/splash-icon.png", "imageWidth": 160, "backgroundColor": "#F4F5F8", "dark": { "backgroundColor": "#0F1218" } }],
       ["expo-camera", { "cameraPermission": "Para ler o código QR que liga a app ao teu Mealheiro.", "recordAudioAndroid": false }],
-      ["expo-notifications", { "icon": "./assets/notificacao.png", "color": "#257de0" }],
+      ["expo-notifications", { "icon": "./assets/notificacao.png", "color": "#1F1B15" }],
       "expo-secure-store",
       "expo-local-authentication",
       "expo-background-task",
