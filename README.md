@@ -221,7 +221,7 @@ Ideias para próximas versões, sem ordem fixa.
 
 ### Investimentos
 
-- [x] Calculadora FIRE, simples e avançada (Investimentos › FIRE)
+- [x] Calculadora FIRE, simples e avançada, com os tipos Lean, Fat, Barista e Coast (Investimentos › FIRE)
 - [ ] Mais funções de investimentos
 - [ ] Melhores fontes de API de investimentos
 - [x] Suporte para criptomoedas (operações × cotação)

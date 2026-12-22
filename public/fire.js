@@ -6,8 +6,12 @@
   // pressupostos; a versão simples usa sempre os de SIMPLE. As percentagens estão em pontos (7 = 7%).
   F.DEFAULTS = { ret: 7, retAfter: 6, fee: 0.2, infl: 2, swr: 4, tax: 28, growth: 0, other: 0, pension: 0, pensionAge: 67, endAge: 95, vol: 12 };
   F.SIMPLE = { ret: 7, retAfter: 7, fee: 0, infl: 2, swr: 4, tax: 0, growth: 0, other: 0, pension: 0, pensionAge: 67, endAge: 95, vol: 12 };
+  F.HIGH = 10; // acima disto, a página avisa
+  // Tipos de FIRE. mult: parte dos gastos de hoje. No Barista há um trabalho a tempo parcial até à idade da pensão; no
+  // Coast deixa-se de investir quando o capital já cresce sozinho até lá, e continua-se a trabalhar para as despesas.
+  F.TYPES = { fire: { mult: 1 }, lean: { mult: 0.7 }, fat: { mult: 1.5 }, barista: { mult: 1, part: true }, coast: { mult: 1, coast: true } };
   // limites de cada campo: [mínimo, máximo]
-  F.LIMITS = { born: [1900, 2100], inv: [0, 1e12], basis: [0, 1e12], monthly: [0, 1e9], spend: [1, 1e9], other: [0, 1e9], pension: [0, 1e9], goal: [1, 100], pensionAge: [40, 100], endAge: [50, 120],
+  F.LIMITS = { born: [1900, 2100], inv: [0, 1e12], basis: [0, 1e12], monthly: [0, 1e9], spend: [1, 1e9], other: [0, 1e9], part: [0, 1e9], pension: [0, 1e9], goal: [1, 100], pensionAge: [40, 100], endAge: [50, 120],
     ret: [-10, 30], retAfter: [-10, 30], fee: [0, 10], infl: [0, 30], swr: [0.5, 20], tax: [0, 60], growth: [-20, 30], vol: [0, 60] };
   const MAXM = 840; // 70 anos
   const nextM = k => { let [y, m] = k.split('-').map(Number); if (++m > 12) { m = 1; y++; } return y + '-' + String(m).padStart(2, '0'); };
@@ -39,7 +43,7 @@
   };
 
   // Junta o que a pessoa escreveu (saved.v), os dados da conta e os pressupostos.
-  //   saved: { adv, born, liq, v: {campo: valor} }   auto: { inv, basis, liq, avg }
+  //   saved: { adv, born, liq, type, v: {campo: valor} }   auto: { inv, basis, liq, avg, ret: { rate, since } }
   F.params = function (saved, auto, today) {
     const s = saved || {}, v = {}, okv = (k, x) => { const l = F.LIMITS[k]; return l && x != null && x !== '' && isFinite(x) && +x >= l[0] && +x <= l[1]; };
     for (const k of Object.keys(s.v || {})) if (okv(k, s.v[k])) v[k] = +s.v[k];
@@ -53,6 +57,16 @@
     const autoBasis = v.inv == null ? aBasis : +v.inv * (aInv > 0 ? Math.min(1, aBasis / aInv) : 1);
     p.auto.basis = autoBasis; p.basis = adv && v.basis != null ? +v.basis : autoBasis;
     p.age = okv('born', s.born) ? Math.max(0, +today.slice(0, 4) - +s.born) : null;
+    // rentabilidade: a TIR da carteira, quando há pelo menos um ano de história; senão, o pressuposto
+    const r = a.ret, okRet = r && r.rate != null && okv('ret', r.rate * 100), long = r && r.since && Date.parse(today) - Date.parse(r.since) >= 365 * 864e5;
+    const data = okRet && long ? Math.round(r.rate * 1000) / 10 : null;
+    p.auto.ret = data != null ? data : D.ret; p.ret = v.ret != null ? v.ret : p.auto.ret;
+    p.retFrom = v.ret != null ? 'user' : data != null ? 'data' : !r || r.rate == null ? 'none' : !long ? 'short' : 'odd'; p.retData = data != null;
+    // a TIR já vem sem os custos dos fundos; depois de parar, nunca se conta com mais do que antes
+    p.auto.fee = data != null && v.ret == null ? 0 : D.fee; p.auto.retAfter = Math.min(D.retAfter, p.ret);
+    for (const k of ['fee', 'retAfter']) p[k] = adv && v[k] != null ? v[k] : p.auto[k];
+    p.type = Object.hasOwn(F.TYPES, s.type || '') ? s.type : 'fire';
+    p.auto.part = p.spend != null ? p.spend / 2 : null; p.partIn = v.part != null ? v.part : p.auto.part;
     p.goal = adv && v.goal != null ? +v.goal : null;
     p.missing = ['inv', 'monthly', 'spend'].filter(k => p[k] == null);
     return p;
@@ -62,12 +76,24 @@
   const gross = (net, tax, gain) => net > 0 ? net / (1 - tax / 100 * gain) : 0;
   const gainOf = (v, b) => v > 0 ? Math.min(1, Math.max(0, 1 - b / v)) : 0;
   // quanto falta tirar da carteira por ano, já sem outros rendimentos e, a partir da idade dela, sem a pensão
-  const need = (p, age) => Math.max(0, 12 * (p.spend - p.other - (age != null && age >= p.pensionAge ? p.pension : 0)));
+  const need = (p, age) => {
+    const old = age != null && age >= p.pensionAge; if (p.coast && !old) return 0;
+    return Math.max(0, 12 * (p.spend - p.other - (old ? p.pension : p.part || 0)));
+  };
+  // os dados com um tipo de FIRE aplicado
+  F.typed = function (p, type) { const T = F.TYPES[type]; return { ...p, type, spend: p.spend * T.mult, part: T.part ? p.partIn : 0, coast: !!T.coast && p.age != null && p.age < p.pensionAge }; };
   // Capital preciso para parar com a idade `age`: o que se levanta por ano (com o imposto) a dividir pela taxa de
   // levantamento. A parte que a pensão vai pagar mais tarde só tem de durar até lá: conta os anos que faltam, sem
   // rentabilidade, e nunca mais do que se fosse para sempre.
   F.target = function (p, age, gain) {
-    const now = gross(need(p, age), p.tax, gain), s = p.swr / 100;
+    const now = gross(need(p, age), p.tax, gain), s = p.swr / 100, wait = age != null && age < p.pensionAge ? p.pensionAge - age : 0;
+    // Coast e Barista: chegar à idade da pensão com o necessário para o resto da vida. Até lá o capital cresce e, no
+    // Barista, paga o que o trabalho a tempo parcial não chega para pagar.
+    if (wait && p.coast) return F.coast({ ...p, coast: false, age, gain });
+    if (wait && p.part > 0) {
+      const g = perM(real(p.retAfter - p.fee, p.infl)), n = wait * 12, up = Math.pow(1 + g, n), end = gross(need(p, p.pensionAge), p.tax, gain) / s;
+      return Math.min(F.target({ ...p, part: 0 }, age, gain), Math.max(now / s, end / up + now / 12 * (Math.abs(g) < 1e-9 ? n : (1 - 1 / up) / g * (1 + g))));
+    }
     if (age == null || !(p.pension > 0) || age >= p.pensionAge) return now / s;
     const later = gross(need(p, p.pensionAge), p.tax, gain);
     return later / s + (now - later) * Math.min(p.pensionAge - age, 1 / s);
@@ -89,13 +115,13 @@
   // Depois de parar: levanta todos os meses o que falta (mais o imposto do ganho) até à idade final.
   //   rnd: opcional, dá um número normal por mês para simular mercados aos altos e baixos
   function drawdown(p, st, rnd, keep) {
-    const mu = Math.log(1 + real(p.retAfter - p.fee, p.infl)) / 12, sd = rnd ? p.vol / 100 / Math.sqrt(12) : 0, di = Math.pow(1 + p.infl / 100, 1 / 12);
+    const lg = r => Math.log(1 + real(r - p.fee, p.infl)) / 12, muA = lg(p.retAfter), muB = p.coast ? lg(p.ret) : muA, sd = rnd ? p.vol / 100 / Math.sqrt(12) : 0, di = Math.pow(1 + p.infl / 100, 1 / 12);
     const n = Math.max(0, Math.round((p.endAge - p.age) * 12) - st.k), pts = []; let v = st.v, b = st.b;
     for (let i = 0; i < n; i++) {
       const age = p.age + (st.k + i) / 12, w = gross(need(p, age) / 12, p.tax, gainOf(v, b));
       if (w > v + 1e-6) { if (keep) pts.push({ k: st.k + i, v: 0 }); return { end: 0, out: age, pts }; }
       if (v > 0) b *= 1 - w / v; v -= w;
-      v *= Math.exp(mu + (rnd ? sd * rnd() : 0)); b /= di;
+      v *= Math.exp((age < p.pensionAge ? muB : muA) + (rnd ? sd * rnd() : 0)); b /= di;
       if (keep) pts.push({ k: st.k + i + 1, v });
     }
     return { end: v, out: null, pts };
@@ -114,7 +140,7 @@
   // Coast FIRE: o capital que, sem pôr mais nada, chega sozinho ao necessário na idade da reforma
   F.coast = function (p) {
     if (p.age == null || p.age >= p.pensionAge) return null;
-    const y = p.pensionAge - p.age, up = Math.pow(1 + real(p.ret - p.fee, p.infl), y), share = p.inv > 0 ? p.basis / p.inv : 1;
+    const y = p.pensionAge - p.age, up = Math.pow(1 + real(p.ret - p.fee, p.infl), y), share = p.gain != null ? 1 - p.gain : p.inv > 0 ? p.basis / p.inv : 1;
     return F.target(p, p.pensionAge, gainOf(up, share / Math.pow(1 + p.infl / 100, y))) / up;
   };
   // quanto investir por mês para parar com a idade `age` (null se nem assim dá, 0 se já lá chega sem pôr mais)
@@ -129,11 +155,14 @@
   // Resultado completo. null enquanto faltar o investido, o que se investe ou o que se gasta.
   F.run = function (p) {
     if (p.missing.length || !(p.spend > 0)) return null;
-    const A = F.accumulate(p), R = { p, k: A.k, target: A.target, value: A.v, gain: A.gain, pts: A.pts, coast: F.coast(p) };
+    // cada tipo com os mesmos dados; o Coast precisa da idade
+    const types = Object.keys(F.TYPES).filter(t => t !== 'coast' || (p.age != null && p.age < p.pensionAge)).map(t => { const a = F.accumulate(F.typed(p, t)); return { type: t, k: a.k, target: a.target }; });
+    p = F.typed(p, types.some(t => t.type === p.type) ? p.type : 'fire');
+    const A = F.accumulate(p), R = { p, types, k: A.k, target: A.target, value: A.v, gain: A.gain, pts: A.pts };
     // progresso: o que já há face ao capital preciso no dia em que se para
     R.progress = A.target > 0 ? Math.min(1, p.inv / A.target) : 1;
     R.age = A.k != null && p.age != null ? p.age + A.k / 12 : null;
-    const net = need(p, R.age); R.net = net; R.gross = gross(net, p.tax, A.gain); R.taxYear = R.gross - net;
+    const net = need(p, p.coast ? p.pensionAge : R.age); R.net = net; R.gross = gross(net, p.tax, A.gain); R.taxYear = R.gross - net;
     const months = o => F.accumulate({ ...p, ...o }).k;
     R.whatIf = [
       { id: 'more', k: months({ monthly: p.monthly + 100 }) },
@@ -142,13 +171,14 @@
     ];
     if (p.adv) {
       R.scenarios = [['Pessimista', -2], ['Base', 0], ['Otimista', 2]].map(([l, d]) => { const a = F.accumulate({ ...p, ret: p.ret + d }); return { l, ret: p.ret + d, k: a.k, target: a.target }; });
-      R.levels = [['Lean', 0.7], ['FIRE', 1], ['Fat', 1.5]].map(([l, x]) => { const a = F.accumulate({ ...p, spend: p.spend * x }); return { l, spend: p.spend * x, k: a.k, target: a.target }; });
       if (p.goal != null) R.goalMonthly = F.monthlyFor(p, p.goal);
     }
     if (A.k != null && p.age != null && p.endAge > R.age) {
       const d = drawdown(p, A, null, true); R.after = { end: d.end, out: d.out, pts: d.pts };
       if (p.adv) R.success = F.success(p, A);
     }
+    // uma rentabilidade alta demais para durar décadas: mostra também a data com o valor habitual
+    if (p.ret > F.HIGH) R.usual = F.accumulate({ ...p, ret: F.SIMPLE.ret, retAfter: Math.min(p.retAfter, F.SIMPLE.ret) }).k;
     if (A.k == null) R.monthly67 = F.monthlyFor(p, p.pensionAge);
     return R;
   };
