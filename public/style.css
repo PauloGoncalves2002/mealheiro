@@ -464,3 +464,19 @@ main .card a:not(.b){color:var(--s1)}
 .qrbox{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
 .qrbox svg{width:min(240px,100%);border-radius:8px;flex:none}
 .qrbox .row{margin-top:12px}
+
+/* Investimentos › FIRE: dados à esquerda, resultado à direita */
+.cols.firec{grid-template-columns:minmax(260px,320px) minmax(0,1fr);align-items:start}
+.ff{margin-bottom:14px}.ff label{display:block;font-size:13px;font-weight:500;margin-bottom:4px}
+.ff small{display:block;color:var(--t2);font-size:12px;margin-top:4px}.ff small:empty{display:none}.ff small .lk{font-size:12px}
+.fin{display:flex;align-items:center;gap:8px}.fin input{flex:1;min-width:0;text-align:right;font-family:var(--font-num);font-variant-numeric:tabular-nums}
+.fin span{flex:none;min-width:34px;color:var(--t2);font-size:13px}
+.fin input[aria-invalid="true"]{border-color:var(--bad)}
+.fgrp{border-top:1px solid var(--line)}.fgrp>summary{display:flex;justify-content:space-between;align-items:center;padding:12px 0;font-size:13px;font-weight:600}.fgrp[open]>summary svg{transform:rotate(180deg)}
+.firec .grid.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.firec .lr .t{white-space:normal}
+.fchk b{font-weight:400}.fchk{display:flex;align-items:center;gap:6px;font-size:13px;margin:-6px 0 14px}
+.fpg{display:block;margin-top:6px}.fpg i{background:var(--cv)}
+.fmsg p{margin:0 0 6px;font-size:14px}.fmsg p:last-child{margin:0}
+details.help p{margin:0 0 8px}
+html[data-hide] .fin input,html[data-hide] .fval,html[data-hide] .fmsg b{filter:blur(7px)}
+@media (max-width:900px){ .cols.firec{grid-template-columns:minmax(0,1fr)} }

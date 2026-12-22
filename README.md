@@ -221,7 +221,8 @@ Ideias para próximas versões, sem ordem fixa.
 
 ### Investimentos
 
-- [ ] Mais funções de investimentos (calculadora FIRE, etc.)
+- [x] Calculadora FIRE, simples e avançada (Investimentos › FIRE)
+- [ ] Mais funções de investimentos
 - [ ] Melhores fontes de API de investimentos
 - [x] Suporte para criptomoedas (operações × cotação)
 - [x] Várias moedas e dívidas no património

@@ -10,10 +10,12 @@ const crypto = require('node:crypto');
 const P = require('../public/parsers.js');
 const R = require('./rules.js');
 const Invest = require('../public/invest.js');
+const Fire = require('../public/fire.js');
+const Widget = require('./widget.js');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MANUAL_BATCH = 'b_manual';
-const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist'];
+const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire'];
 
 class ToolError extends Error {}
 const fail = (msg) => { throw new ToolError(msg); };
@@ -117,6 +119,11 @@ const TOOLS = [
   { name: 'dividendos', ro: true, title: 'Dividendos recebidos',
     description: 'Dividendos (Investimentos › Dividendos) e impostos retidos (linhas da corretora com ISIN): totais, por ano, por título e os pagamentos, do mais recente para o mais antigo.',
     inputSchema: S.obj({ conta: S.str('Só esta conta (nome ou id).'), ano: S.str('Só este ano (AAAA).'), limite: S.num('Máximo de pagamentos (omissão 100).') }) },
+  { name: 'calculadora_fire', ro: true, title: 'Calculadora FIRE (independência financeira)',
+    description: 'Quanto é preciso ter investido para viver dos investimentos e quando se lá chega, com as mesmas contas que Investimentos › FIRE. Sem argumentos usa o que o utilizador guardou na app e, no resto, os dados da conta (valor investido, médias mensais de poupança e despesas). Os argumentos servem para simular e não ficam guardados. Valores na moeda base, em dinheiro de hoje; percentagens em pontos (7 = 7%).',
+    inputSchema: S.obj({ avancada: S.bool('Versão avançada: impostos, pensão, custos e probabilidade (por omissão, a que está escolhida na app; true se deres algum argumento só dela).'), ano_nascimento: S.int('Ano de nascimento.'), investido: S.num('Capital já investido.'), investe_por_mes: S.num('Quanto investe por mês.'), gasta_por_mes: S.num('Quanto vai gastar por mês depois de parar.'),
+      parar_aos: S.num('Avançada: idade em que quer parar (devolve quanto investir por mês).'), outros_rendimentos_mes: S.num('Avançada: rendas ou trabalho parcial depois de parar.'), pensao_mes: S.num('Avançada: pensão por mês.'), idade_pensao: S.num('Avançada: idade da pensão.'), rentabilidade: S.num('Avançada: rentabilidade anual até parar.'), rentabilidade_depois: S.num('Avançada: rentabilidade anual depois de parar.'),
+      custos: S.num('Avançada: custos anuais dos fundos.'), inflacao: S.num('Avançada: inflação anual.'), taxa_levantamento: S.num('Avançada: taxa de levantamento anual.'), imposto: S.num('Avançada: imposto sobre os ganhos.'), idade_final: S.num('Avançada: até que idade o dinheiro tem de durar.') }) },
   { name: 'watchlist', ro: true, title: 'Ver a watchlist de investimentos',
     description: 'Ativos que o utilizador segue sem os ter (ações, ETF, índices, cripto, câmbios), com o último preço do Yahoo Finance na moeda do ativo e a variação no dia, num mês, no ano (YTD), num ano e em 5 anos, o mínimo e máximo de 52 semanas, o preço alvo e a variação desde que foi acrescentado.',
     inputSchema: S.obj({ atualizar: S.bool('Pedir preços novos ao Yahoo em vez de usar a cache (no máximo a cada 10 minutos).') }) },
@@ -508,6 +515,25 @@ function create(ctx) {
     const d = await load(u), st = d.st, ids = accIdsOf(st, a.conta); let P = Invest.portfolio(st, dgRows(d.batches)).positions; if (ids) P = P.filter(x => ids.includes(x.acc));
     const A = Invest.allocation(P), o = L => L.map(x => ({ nome: x.k, valor: r2(x.val), peso_pct: pc(x.w) }));
     return { moeda_base: R.baseCcy(st), total: r2(A.total), por_titulo: o(A.byTitle), por_classe: o(A.byClass), por_conta: o(A.byAccount), por_moeda: o(A.byCcy) };
+  };
+  const FIRE_ARGS = { investido: 'inv', investe_por_mes: 'monthly', gasta_por_mes: 'spend', parar_aos: 'goal', outros_rendimentos_mes: 'other', pensao_mes: 'pension', idade_pensao: 'pensionAge', rentabilidade: 'ret', rentabilidade_depois: 'retAfter', custos: 'fee', inflacao: 'infl', taxa_levantamento: 'swr', imposto: 'tax', idade_final: 'endAge' };
+  H.calculadora_fire = async (u, a) => {
+    const d = await load(u), st = d.st, hoje = new Date().toISOString().slice(0, 10), movs = R.movements(st, d.batches), P = Invest.portfolio(st, dgRows(d.batches));
+    const s = { ...(st.fire || {}), v: { ...((st.fire || {}).v || {}) } }, lim = (nome, k, x) => { const [lo, hi] = Fire.LIMITS[k]; if (typeof x !== 'number' || !(x >= lo && x <= hi)) fail(`«${nome}» tem de ser um número entre ${lo} e ${hi}`); return x; };
+    for (const [nome, k] of Object.entries(FIRE_ARGS)) if (a[nome] != null) { s.v[k] = lim(nome, k, a[nome]); if (!['inv', 'monthly', 'spend'].includes(k)) s.adv = true; }
+    if (a.ano_nascimento != null) s.born = lim('ano_nascimento', 'born', a.ano_nascimento); if (a.avancada != null) s.adv = !!a.avancada;
+    const contas = Widget.accountValues(st, movs, P).filter(x => !x.escondida), inv = contas.filter(x => x.tipo === 'invest'), ids = inv.map(x => x.id), soma = L => L.reduce((t, x) => t + (x.valor || 0), 0);
+    const total = inv.length ? soma(inv) : null, ganho = P.positions.filter(x => x.open && ids.includes(x.acc)).reduce((t, x) => t + (x.unreal || 0), 0), avg = Fire.averages(movs, hoje);
+    const p = Fire.params(s, { inv: total, basis: total == null ? null : total - ganho, liq: soma(contas.filter(x => x.tipo === 'cash')), avg }, hoje);
+    if (p.missing.length) fail('Faltam dados na conta. Indica: ' + p.missing.map(k => Object.keys(FIRE_ARGS).find(n => FIRE_ARGS[n] === k)).join(', ') + '.');
+    const X = Fire.run(p); if (!X) fail('gasta_por_mes tem de ser maior do que zero.');
+    const quando = k => k == null ? null : Fire.monthAt(hoje, k), idade = k => k == null || p.age == null ? null : Math.floor(p.age + k / 12);
+    return { moeda_base: R.baseCcy(st), versao: p.adv ? 'avançada' : 'simples', dados: { idade: p.age, investido: r2(p.inv), investe_por_mes: r2(p.monthly), gasta_por_mes: r2(p.spend), medias_da_conta: avg ? { de: avg.from, ate: avg.to, meses: avg.n, rendimento_mes: r2(avg.inc), despesas_mes: r2(avg.exp) } : null },
+      pressupostos: Object.fromEntries(Object.entries(FIRE_ARGS).filter(([, k]) => k in Fire.DEFAULTS).map(([n, k]) => [n, p[k]])),
+      capital_preciso: r2(X.target), progresso_pct: pc(X.progress), pode_parar_em: quando(X.k), meses: X.k, idade_ao_parar: idade(X.k), imposto_por_ano: r2(X.taxYear), coast_fire: r2(X.coast),
+      ...(X.goalMonthly !== undefined ? { investir_por_mes_para_parar_na_idade: r2(X.goalMonthly) } : {}), ...(X.success != null ? { probabilidade_de_o_dinheiro_durar_pct: pc(X.success) } : {}),
+      ...(X.scenarios ? { cenarios: X.scenarios.map(c => ({ nome: c.l, rentabilidade: c.ret, capital_preciso: r2(c.target), pode_parar_em: quando(c.k) })) } : {}),
+      notas: 'Estimativa em dinheiro de hoje, com pressupostos fixos; não é aconselhamento financeiro. pode_parar_em nulo = não chega lá em 70 anos.' };
   };
   H.dividendos = async (u, a) => {
     const d = await load(u), st = d.st, V = Invest.dividends(R.movements(st, d.batches), { accs: accIdsOf(st, a.conta) });
