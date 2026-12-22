@@ -2,9 +2,9 @@ name: App de telemóvel
 
 # PR que mexe na app (apps/movel) ou no que ela usa do servidor: testes, um APK para experimentar e um ensaio
 # num emulador, ligado a um servidor de verdade.
-# Merge para main: se a versão de apps/movel/package.json ainda não tem etiqueta, compila o APK assinado e publica-o
-# numa release movel-vX.Y.Z. Precisa dos segredos MEALHEIRO_KEYSTORE_B64 e MEALHEIRO_KEYSTORE_PASSWORD
-# (ver apps/movel/README.md); sem eles não publica nada.
+# Merge para main: se a versão de apps/movel/package.json ainda não tem etiqueta, compila o APK e publica-o
+# numa release movel-vX.Y.Z. Assina-o com os segredos MEALHEIRO_KEYSTORE_B64 e MEALHEIRO_KEYSTORE_PASSWORD
+# (ver apps/movel/README.md); sem eles fica com a chave de testes.
 on:
   push:
     branches: [main]
@@ -90,7 +90,6 @@ jobs:
       - run: npx expo prebuild -p android --no-install
         if: steps.feito.outputs.cache-hit != 'true'
       - name: Chave de assinatura
-        id: chave
         if: github.event_name != 'pull_request'
         env:
           B64: ${{ secrets.MEALHEIRO_KEYSTORE_B64 }}
@@ -98,9 +97,8 @@ jobs:
           if [ -n "$B64" ]; then
             echo "$B64" | base64 -d > "$RUNNER_TEMP/mealheiro.jks"
             echo "MEALHEIRO_KEYSTORE=$RUNNER_TEMP/mealheiro.jks" >> "$GITHUB_ENV"
-            echo "tem=sim" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::Sem a chave de assinatura (segredo MEALHEIRO_KEYSTORE_B64): o APK fica com a chave de testes e não é publicado."
+            echo "::warning::Sem a chave de assinatura (segredo MEALHEIRO_KEYSTORE_B64): o APK fica com a chave de testes, que é pública."
           fi
       - name: Compilar
         if: steps.feito.outputs.cache-hit != 'true'
@@ -112,7 +110,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/mealheiro-${{ needs.testes.outputs.versao }}.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: apk-${{ github.event_name == 'push' && 'telemovel' || matrix.abi }}${{ steps.chave.outputs.tem == 'sim' && '-assinado' || '' }}
+          name: apk-${{ github.event_name == 'push' && 'telemovel' || matrix.abi }}
           path: ${{ runner.temp }}/mealheiro-*.apk
           if-no-files-found: error
 
@@ -157,13 +155,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        id: a
-        continue-on-error: true
         with:
-          name: apk-telemovel-assinado
+          name: apk-telemovel
           path: apk
       - name: Publicar o APK
-        if: steps.a.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           V: ${{ needs.testes.outputs.versao }}
