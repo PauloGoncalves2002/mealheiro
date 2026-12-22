@@ -10,6 +10,18 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.22.0 — 2026-12-22
+
+- Definições num só sítio, com um menu por grupos: A minha conta (Perfil e segurança, Aparência, Moeda e câmbios),
+  Ligações (Cotações, Bancos, Assistentes de IA), Dados (Cópias de segurança, Apagar dados), Administração
+  (Utilizadores, Diagnóstico do Yahoo) e Sobre. No telemóvel é uma lista que abre cada página.
+- Passam para as Definições: a moeda base e os câmbios e a chave da Alpha Vantage (antes no Património), a
+  configuração do Enable Banking (antes em Importar › Bancos, que fica só com os bancos ligados) e as chaves do MCP
+  (antes em Conta).
+- Cores personalizáveis em Aparência › Cores: destaque, rendimento, despesas, investido, saldo, positivos, negativos e
+  a barra lateral. Cada estilo traz as suas; as que mudares ficam só nesse estilo e modo, e «Repor» volta às de
+  origem. Substitui o botão «Cores» do Resumo; as cores que lá tinhas escolhido passam para o estilo em uso.
+
 ## 0.21.0 — 2026-12-22
 
 - Navegação nova: uma barra lateral com os destinos (Resumo, Movimentos, Património, Investimentos, Importar), as

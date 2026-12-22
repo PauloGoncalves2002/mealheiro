@@ -16,7 +16,27 @@
   ];
   // Largura máxima do conteúdo (a barra lateral não conta): normal 1120 px, média 1440 px, total.
   var WIDTHS = [['normal', 'Normal', '1120 px: portáteis e leitura confortável'], ['media', 'Média', '1440 px: monitores de 24 a 27 polegadas'], ['total', 'Total', 'Toda a largura: ecrãs ultra-largos e tabelas grandes']];
-  var DEF = { mode: 'auto', estilo: 'calmo', oled: false, wide: 'normal' };
+  // Cores que se podem mudar (Definições › Aparência › Cores). Cada estilo traz as suas; as mudadas guardam-se
+  // por estilo e por modo em cores[estilo][light|dark][chave], só as que foram mudadas.
+  var COLORS = [['s1', '--s1', 'Destaque', 'Botões, aba ativa e ligações'], ['ci', '--ci', 'Rendimento', 'Barras e categorias de rendimento'],
+    ['ce', '--ce', 'Despesas', 'Barras e categorias de despesa'], ['cv', '--cv', 'Investido', 'Dinheiro posto nos investimentos'],
+    ['cb', '--cb', 'Saldo', 'Linha do saldo no gráfico'], ['good', '--good', 'Valores positivos', 'Lucros e entradas'],
+    ['bad', '--bad', 'Valores negativos', 'Prejuízos e saídas'], ['sb', '--sb', 'Barra lateral', 'Fundo da barra lateral'],
+    ['sbact', '--sb-act', 'Entrada ativa', 'Destino aberto na barra lateral']];
+  var DEF = { mode: 'auto', estilo: 'calmo', oled: false, wide: 'normal', cores: {} };
+  var HEX = /^#[0-9a-fA-F]{6}$/;
+  function cleanCores(c) {
+    var out = {};
+    if (!c || typeof c !== 'object') return out;
+    STYLES.forEach(function (s) {
+      var e = c[s[0]]; if (!e || typeof e !== 'object') return;
+      ['light', 'dark'].forEach(function (m) {
+        var o = e[m]; if (!o || typeof o !== 'object') return;
+        COLORS.forEach(function (k) { if (HEX.test(o[k[0]] || '')) { out[s[0]] = out[s[0]] || {}; out[s[0]][m] = out[s[0]][m] || {}; out[s[0]][m][k[0]] = o[k[0]].toLowerCase(); } });
+      });
+    });
+    return out;
+  }
   var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   var has = function (L, k) { return L.some(function (x) { return x[0] === k; }); };
 
@@ -29,6 +49,7 @@
       estilo: has(STYLES, p.estilo) ? p.estilo : DEF.estilo,
       oled: !!p.oled,
       wide: has(WIDTHS, w) ? w : DEF.wide,
+      cores: cleanCores(p.cores),
     };
   }
   function get() { try { return clean(JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { return clean(); } }
@@ -41,6 +62,9 @@
     h.setAttribute('data-estilo', p.estilo);
     if (dark && p.oled) h.setAttribute('data-oled', '1'); else h.removeAttribute('data-oled');
     h.setAttribute('data-wide', p.wide);
+    // cores mudadas à mão: por cima das do estilo, só no estilo e modo em que foram escolhidas
+    var mine = (p.cores[p.estilo] || {})[dark ? 'dark' : 'light'] || {};
+    COLORS.forEach(function (k) { if (mine[k[0]]) h.style.setProperty(k[1], mine[k[0]]); else h.style.removeProperty(k[1]); });
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', dark && p.oled ? '#000000' : (dark ? st[4][0] : st[3][0]));
     paintSwitch(p);
@@ -109,5 +133,5 @@
   }
   apply();
   document.addEventListener('DOMContentLoaded', function () { apply(); });
-  window.MealheiroUI = { get: get, set: set, apply: apply, isDark: function () { return isDark(get()); }, STYLES: STYLES, WIDTHS: WIDTHS };
+  window.MealheiroUI = { get: get, set: set, apply: apply, isDark: function () { return isDark(get()); }, STYLES: STYLES, WIDTHS: WIDTHS, COLORS: COLORS };
 })();

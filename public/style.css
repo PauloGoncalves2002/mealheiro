@@ -302,3 +302,27 @@ main{padding-top:6px;padding-bottom:60px}
 .epv>i{width:14px;border-radius:4px;flex:none}
 .epv>span{flex:1;display:flex;align-items:flex-end;gap:5px;padding:6px 8px;border-radius:6px}
 .epv>span i{flex:1;border-radius:2px 2px 0 0}
+/* ---------- definições: menu por grupos à esquerda, página à direita ---------- */
+.setw{display:grid;grid-template-columns:220px minmax(0,1fr);gap:28px;align-items:start}
+.setnav{position:sticky;top:76px;display:flex;flex-direction:column;gap:1px}
+.setnav .sg{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--t2);padding:14px 10px 4px}
+.setnav .sg:first-child{padding-top:2px}
+.setnav button{border:0;background:none;text-align:left;font:inherit;font-size:14px;color:var(--t1);padding:7px 10px;border-radius:var(--r-s);cursor:pointer}
+.setnav button:hover{background:var(--chip)}
+.setnav button.on{background:color-mix(in srgb,var(--s1) 12%,var(--surface));color:var(--s1);font-weight:600}
+.setw .setback{display:none}
+/* cada opção numa linha: nome e frase à esquerda, controlo à direita */
+.srow{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0;border-top:1px solid var(--line)}
+.card>.srow:first-child{border-top:0;padding-top:2px}.card>.srow:last-child{padding-bottom:2px}
+.srow .mut{font-size:13px;margin-top:2px}
+.srow input[type=color]{width:44px;height:32px;padding:2px;cursor:pointer;flex:none}
+.dzone{border-color:color-mix(in srgb,var(--bad) 45%,var(--line))}
+.dzone h2{color:var(--bad)}
+@media (max-width:900px){
+ .setw{grid-template-columns:1fr;gap:0}
+ .setw:not(.monly) .setnav{display:none}
+ .setw.monly .setp{display:none}
+ .setw .setback{display:inline-flex;margin-bottom:10px}
+ .setnav{position:static}
+ .setnav button{padding:12px 10px;font-size:15px;border-bottom:1px solid var(--line);border-radius:0}
+}
