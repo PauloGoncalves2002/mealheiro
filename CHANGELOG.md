@@ -10,6 +10,16 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.24.0 — 2026-12-22
+
+- Movimentos com abas Todos · Por rever · Categorias · Regras. «Por rever» junta os movimentos sem categoria e as
+  transferências próprias sem par; os avisos do Resumo levam para lá.
+- Lista agrupada por dia, com o total de cada dia, a conta e etiquetas (transferência, terceiros, à mão) por baixo
+  da descrição, e a categoria a mudar-se na própria linha.
+- Filtros em pílulas (Conta, Tipo, Categoria, Mês) ao lado da pesquisa, com «Limpar filtros».
+- Tocar na descrição abre um painel com o detalhe: tipo, notas, dividir, abater e apagar.
+- A barra para mudar vários de uma vez só aparece quando há movimentos marcados, fixa no fundo do ecrã.
+
 ## 0.23.0 — 2026-12-22
 
 - Novo Resumo › Visão geral: avisos com o botão que os resolve, quatro números (património líquido, rendimento,

@@ -262,6 +262,7 @@ const UI_IC={
  ok:'<circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
  fail:'<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>',
  left:'<path d="m15 6-6 6 6 6"/>',
+ search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
  eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
  eyeoff:'<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
  redo:'<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
@@ -1187,24 +1188,55 @@ async function exportMov(D,kind){
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Movimentos');
   download(expName('xlsx'),XLSX.write(wb,{bookType:'xlsx',type:'array'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
+// movimentos a precisar de atenção: sem categoria, ou transferências próprias sem o outro lado
+const needsReview=(D,t)=>(t.category===OUT&&t.sub===NOCAT&&!t.manual)||(t.kind==='transfer'&&!D.paired.has(t.id));
+function movRows(D){ const rows=movFiltered(D); return S.sec.mov==='rever'?rows.filter(t=>needsReview(D,t)):rows; }
+const DOWL=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
+const dayLabel=s=>{ const d=pD(s), y=s.slice(0,4); return DOWL[d.getDay()]+', '+(+s.slice(8))+' '+MN[+s.slice(5,7)-1].toLowerCase()+(y!==today().slice(0,4)?' '+y:''); };
+// um filtro em forma de pílula: mostra o valor escolhido e abre um menu com as opções
+function fpill(k,label,cur,opts,extra){ const on=cur!=='';
+  return `<details class="dd fpill${on?' on':''}"><summary class="b pp">${on?`${label}: <b>${esc((opts.find(o=>o[0]===cur)||[0,cur])[1])}</b>`:label} ${ico('down')}</summary><div class="menu" role="menu">
+   ${extra||''}<button type="button" class="fpick" data-f="${k}" data-v="">Todas</button>${opts.map(([v,l])=>`<button type="button" class="fpick${v===cur?' on':''}" data-f="${k}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div></details>`; }
 function vMov(D){
-  if(S.sec.mov!=='lista') return vOrg(S.sec.mov);
-  const f=S.f, cn=catGroups().map(c=>c.name), rows=movFiltered(D);
-  const shown=rows.slice(0,S.limit);
-  const am=f.acc&&accFind(f.acc);
-  return pageHead('Movimentos',{sub:am?'Conta '+esc(f.acc):'Todas as contas',act:am?`<button class="b pri" id="faman" title="Adicionar um movimento à mão nesta conta">${ico('plus')} Movimento</button>`:'',
-    more:[{id:'exp',label:'Exportar CSV',icon:'dl'},{id:'expx',label:'Exportar Excel',icon:'dl'}]})+`<div class="row"><select id="fa"><option value="">Todas as contas</option>${D.wallet.filter(w=>w.n).sort((x,y)=>x.a.name.localeCompare(y.a.name)).map(w=>`<option value="${esc(w.a.name)}" ${f.acc===w.a.name?'selected':''}>${esc(w.a.name)}</option>`).join('')}</select>
-   <select id="fk"><option value="">Todos os tipos</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${f.kind===k?'selected':''}>${v}</option>`).join('')}</select>
-   <select id="fc"><option value="">Todas as categorias</option>${cn.map(c=>`<option ${f.cat===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
-   <input type="month" id="fm" value="${f.m}"><input type="search" id="fq" placeholder="Pesquisar…" value="${esc(f.q)}"></div>
-  <div class="mut" style="margin-bottom:6px">${rows.length} movimentos · entradas ${eur(sum(rows.filter(t=>t.amount>0),t=>t.amount))} · saídas ${eur(sum(rows.filter(t=>t.amount<0),t=>t.amount))}</div>
-  <div class="card" id="bulk"><div class="row" style="margin:0"><b id="bcount">${S.sel.size} selecionados</b>${catSelect('','bc',true)}<select class="bk"><option value="">Manter tipo</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="b pri" id="bapply">Aplicar aos selecionados</button><button class="b" id="bclear">Limpar seleção</button></div><div class="mut" style="margin-top:4px">Marca as linhas (ou o quadrado do cabeçalho para todas as ${rows.length} filtradas), escolhe a categoria e/ou o tipo e aplica.</div></div>
-  <div class="card tw"><table><thead><tr><th><input type="checkbox" id="selall"></th><th>Data</th><th>Conta</th><th>Descrição</th><th class="n">Valor</th><th>Categoria</th><th>Tipo</th><th></th></tr></thead><tbody>
-  ${shown.map(t=>{ const can=t.kind==='expense'||t.kind==='income';
-   return `<tr data-id="${esc(t.id)}"><td><input type="checkbox" class="sel" ${S.sel.has(t.id)?'checked':''}></td><td>${t.date}</td><td>${t.acc&&accById(t.acc)?accHtml(accById(t.acc)):esc(t.account)}${t.src==='manual'?' <span class="pill" title="Escrito à mão">à mão</span>':''}</td><td title="${esc([t.counterparty,t.memo].filter(Boolean).join(' '))}">${esc(t.desc.slice(0,60))}</td><td class="n ${cls(t.amount)}" ${t.ccy?`title="${esc(eur(t.amount))} na moeda base"`:''}>${t.ccy?money(t.amountOrig,t.ccy):eur(t.amount)}</td>
-   ${t.offA?abCells(D,t):`<td>${t.nparts?`<button class="b spl" title="Editar divisão">${ico('scissors')} Dividida em ${t.nparts}</button>`:catSelect(t.category+SEP+t.sub,'ic')}${t.offAmt?abNote(D,t):''}</td><td><select class="ik">${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${t.kind===k?'selected':''}>${v}</option>`).join('')}</select></td>`}
-   <td style="white-space:nowrap">${can&&!t.nparts?`<button class="b spl" title="Dividir por várias categorias" aria-label="Dividir">${ico('scissors')}</button>`:''}${t.amount>0&&!t.offA&&(t.kind==='income'||t.kind==='pass')?`<button class="b abat" title="Este dinheiro é um reembolso de terceiros (por exemplo, a parte de um amigo num jantar que pagaste): desconta-o de uma despesa">Abater</button>`:''}${t.src==='manual'?`<button class="b mrow" title="Apagar movimento escrito à mão" aria-label="Apagar">${ico('trash')}</button>`:''}</td></tr>`; }).join('')}
-  </tbody></table></div>${rows.length>shown.length?`<button class="b" id="more">Mostrar mais (${rows.length-shown.length})</button>`:''}`;
+  if(S.sec.mov!=='lista'&&S.sec.mov!=='rever') return vOrg(S.sec.mov);
+  const f=S.f, rev=S.sec.mov==='rever', rows=movRows(D), shown=rows.slice(0,S.limit), am=f.acc&&accFind(f.acc);
+  const nRev=D.bank.filter(t=>needsReview(D,t)).length, anyF=f.acc||f.kind||f.cat||f.m||f.q;
+  const accs=D.wallet.filter(w=>w.n).sort((x,y)=>x.a.name.localeCompare(y.a.name)).map(w=>[w.a.name,w.a.name]);
+  const months=[...new Set(D.bank.map(t=>t.date.slice(0,7)))].sort().reverse().map(m=>[m,mLabel(m)]);
+  const bar=`<div class="fbar movf"><label class="srch">${ico('search')}<input type="search" id="fq" placeholder="Pesquisar descrição, notas ou categoria…" value="${esc(f.q)}" aria-label="Pesquisar"></label>
+   ${fpill('acc','Conta',f.acc,accs)}${fpill('kind','Tipo',f.kind,Object.entries(KINDS))}${fpill('cat','Categoria',f.cat,catGroups().map(c=>[c.name,c.name]))}${fpill('m','Mês',f.m,months.slice(0,36))}
+   ${anyF?'<button type="button" class="lk" id="fclr">Limpar filtros</button>':''}</div>`;
+  const days=[]; let cur=null; for(const t of shown){ if(!cur||cur.d!==t.date){ cur={d:t.date,L:[]}; days.push(cur); } cur.L.push(t); }
+  const row=t=>{ const a=t.acc&&accById(t.acc), sp=t.nparts&&partsOf(t).length>1;
+    const cat=t.offA?`<span class="pill">Abate</span>`:sp?`<button class="b pp spl" title="Editar divisão">${ico('scissors')} Dividida em ${t.nparts}</button>`:catSelect(t.category+SEP+t.sub,'ic');
+    const tags=[t.kind==='transfer'?`<span class="pill">${KINDS.transfer}${D.paired.has(t.id)?'':' sem par'}</span>`:'',t.kind==='pass'?`<span class="pill">Terceiros</span>`:'',t.src==='manual'?'<span class="pill">à mão</span>':'',t.offAmt?'<span class="pill">abatida</span>':''].join('');
+    return `<tr data-id="${esc(t.id)}" class="mr${S.sel.has(t.id)?' sel-on':''}"><td class="cb"><input type="checkbox" class="sel" aria-label="Selecionar" ${S.sel.has(t.id)?'checked':''}></td>
+     <td class="ds"><button type="button" class="mopen" title="${esc([t.counterparty,t.memo].filter(Boolean).join(' ')||'Ver detalhes')}">${esc(t.desc.slice(0,70))}</button><small>${a?esc(a.name):esc(t.account||'')}${tags}</small></td>
+     <td class="ct">${cat}</td><td class="n ${t.amount>0?'pos':''}" ${t.ccy?`title="${esc(eur(t.amount))} na moeda base"`:''}>${t.amount>0?'+':''}${t.ccy?money(t.amountOrig,t.ccy):eur(t.amount)}</td></tr>`; };
+  const table=shown.length?`<div class="card tw mtab"><table class="mt"><thead><tr><th class="cb"><input type="checkbox" id="selall" aria-label="Selecionar todos os ${rows.length} filtrados"></th><th>Descrição</th><th>Categoria</th><th class="n">Valor</th></tr></thead><tbody>
+   ${days.map(g=>{ const tot=sum(g.L,t=>t.amount); return `<tr class="dayh"><td colspan="2">${dayLabel(g.d)}</td><td class="ct"></td><td class="n">${tot>0?'+':''}${eur(tot)}</td></tr>${g.L.map(row).join('')}`; }).join('')}
+   </tbody></table></div>${rows.length>shown.length?`<button class="b" id="more">Mostrar mais (${rows.length-shown.length})</button>`:''}`
+   :rev&&!anyF?emptyBox('Está tudo revisto','Não há movimentos sem categoria nem transferências sem par.',''):emptyBox('Nenhum movimento','Nenhum movimento com estes filtros.','');
+  return pageHead(rev?'Por rever':am?esc(f.acc):'Todas as contas',{sub:rev?`${nRev} movimentos sem categoria ou transferências sem par`:am?'Só os movimentos desta conta':'',act:am?`<button class="b pri" id="faman" title="Adicionar um movimento à mão nesta conta">${ico('plus')} Movimento</button>`:'',
+    more:[{id:'exp',label:'Exportar CSV',icon:'dl'},{id:'expx',label:'Exportar Excel',icon:'dl'}]})+bar+
+  `<div class="mut msum">${rows.length} movimentos · entradas ${eur(sum(rows.filter(t=>t.amount>0),t=>t.amount))} · saídas ${eur(sum(rows.filter(t=>t.amount<0),t=>t.amount))}</div>${table}
+  <div class="bulkbar${S.sel.size?'':' hide'}" id="bulk" role="region" aria-label="Ações para os selecionados"><b id="bcount">${S.sel.size} selecionados</b>${catSelect('','bc',true)}<select class="bk" aria-label="Tipo"><option value="">Manter tipo</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="b pri" id="bapply">Aplicar</button><button class="b" id="bclear">Cancelar</button></div>`;
+}
+// painel com o detalhe de um movimento: tudo o que não cabe na linha (tipo, notas, dividir, abater, apagar)
+function openMov(D,id){ const t=D.bank.find(x=>x.id===id); if(!t) return; const a=t.acc&&accById(t.acc), can=t.kind==='expense'||t.kind==='income';
+  const kv=(l,v)=>v?`<div class="kv"><span>${l}</span><div>${v}</div></div>`:'';
+  const pb=openPanel('Movimento',`<div data-id="${esc(t.id)}" class="mdet">
+   <div class="mamt ${t.amount>0?'pos':''}">${t.amount>0?'+':''}${t.ccy?money(t.amountOrig,t.ccy):eur(t.amount)}</div><div class="mdesc">${esc(t.desc)}</div>
+   ${kv('Data',dayLabel(t.date))}${kv('Conta',a?accHtml(a):esc(t.account||''))}${kv('Contraparte',esc(t.counterparty||''))}${kv('Notas',esc(t.memo||''))}${t.ccy?kv('Na moeda base',eur(t.amount)):''}
+   ${t.offA?kv('Abate',abCells(D,t).replace(/^<td[^>]*>|<\/td>$/g,'')):`<label class="fl">Categoria${t.nparts&&partsOf(t).length>1?`<div><button class="b spl">${ico('scissors')} Dividida em ${t.nparts}: editar</button></div>`:catSelect(t.category+SEP+t.sub,'ic')}</label>
+   <label class="fl">Tipo<select class="ik">${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${t.kind===k?'selected':''}>${v}</option>`).join('')}</select></label>${t.offAmt?abNote(D,t):''}`}
+   <div class="row" style="margin-top:14px">${can&&!t.nparts?`<button class="b spl">${ico('scissors')} Dividir por categorias</button>`:''}${t.amount>0&&!t.offA&&(t.kind==='income'||t.kind==='pass')?`<button class="b abat" title="Este dinheiro é um reembolso de terceiros: desconta-o de uma despesa">Abater numa despesa</button>`:''}${t.src==='manual'?`<button class="b dng mrow">${ico('trash')} Apagar</button>`:''}</div></div>`);
+  const q=s=>pb.querySelector(s), save=async()=>{ const ic=q('.ic'), ik=q('.ik'); let c=t.category,s=t.sub; if(ic) [c,s]=splitKey(ic.value); S.settings.overrides[id]={category:c,sub:s,kind:ik?ik.value:t.kind}; await saveSettings(); closePanel(); render(); toast('Movimento atualizado'); };
+  if(q('.ic')) q('.ic').addEventListener('change',save); if(q('.ik')) q('.ik').addEventListener('change',save);
+  pb.querySelectorAll('.spl').forEach(b=>b.addEventListener('click',()=>{ closePanel(); openSplit(D,id); }));
+  if(q('.abat')) q('.abat').addEventListener('click',()=>{ closePanel(); openAbate(D,id); });
+  if(q('.abundo')) q('.abundo').addEventListener('click',()=>{ closePanel(); undoAbate(id); });
+  if(q('.mrow')) q('.mrow').addEventListener('click',async()=>{ if(!confirm('Apagar este movimento escrito à mão?')) return; closePanel(); await delManual(id); render(); });
 }
 // símbolo do Yahoo: vazio = escolhido pelo ISIN (aparece em cinzento); escrito = fixo
 function symCell(p){ const it=S.mkt&&S.mkt.items&&S.mkt.items[p.isin], ov=yOver(p.isin), q=S.settings.quotes[p.isin], c=(it&&it.candidates)||[];
@@ -2185,7 +2217,7 @@ IC.invs=IC.inv; IC.mais='<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12"
 // chaves internas: inv = Património, invs = Investimentos
 const NAV=[['resumo','Resumo'],['mov','Movimentos'],['inv','Património'],['invs','Investimentos'],['imp','Importar']];
 const NAV_IC={resumo:'resumo',mov:'mov',inv:'pat',invs:'invs',imp:'imp',def:'def'};
-const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rendimentos']],mov:[['lista','Lista'],['cat','Categorias'],['rules','Regras']],
+const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rendimentos']],mov:[['lista','Todos'],['rever','Por rever'],['cat','Categorias'],['rules','Regras']],
   imp:[['imp','Importar ficheiros'],['bank','Bancos'],['fmt','Formatos de importação']],
   def:null};
 // Definições: um menu por grupos (o grupo Administração só aparece ao administrador)
@@ -2212,7 +2244,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',contas:'contas',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',watch:'watchlist'};
+const SUBPATH={rever:'por-rever',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',contas:'contas',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',watch:'watchlist'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
 // Investimentos: por agora uma aba por conta de investimento, mais a Watchlist
 const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
@@ -2338,15 +2370,15 @@ function bind(D){
   on('.fxin','change',async e=>{ const c=e.target.dataset.c, v=num(e.target.value); S.settings.fx=S.settings.fx||{}; if(v>0) S.settings.fx[c]={rate:v,date:today()}; else delete S.settings.fx[c]; await saveSettings(); render(); });
   on('.accsee','click',e=>{ const a=accById(accOf(e)); if(!a) return; S.f={acc:a.name,kind:'',cat:'',q:'',m:''}; S.limit=150; go('mov','lista'); });
   on('#faman','click',()=>{ const a=accFind(S.f.acc); if(a) openManual(a.id); });
-  on('.mrow','click',async e=>{ const id=e.currentTarget.closest('tr').dataset.id; if(!confirm('Apagar este movimento escrito à mão?')) return; await delManual(id); render(); });
+  on('.mrow','click',async e=>{ const id=e.currentTarget.closest('[data-id]').dataset.id; if(!confirm('Apagar este movimento escrito à mão?')) return; await delManual(id); render(); });
   on('#goimp','click',()=>go('imp','imp'));
   on('.sertog','click',e=>{ const k=e.currentTarget.dataset.s; S.ser[k]=!S.ser[k]; render(); reopen('.copts'); });
   on('.gran','click',e=>{ const g=e.currentTarget.dataset.g; if(g===S.gran) return; S.gran=g; S.dr.m=null; if(S.dr.from==='chart'&&!S.dr.cat&&!S.dr.kind) S.dr.from=null; render(); });
   on('.det','click',e=>{ S.det=e.currentTarget.dataset.v; render(); reopen('.copts'); });
   on('#hidev','click',()=>{ S.hideV=!S.hideV; try{ localStorage.setItem('mealheiro_hide',S.hideV?'1':''); }catch(_){} applyHide(); render(); });
   on('[data-go2]','click',e=>go(e.currentTarget.dataset.go2));
-  on('.gounc','click',()=>{ S.f={acc:'',kind:'',cat:OUT,q:'',m:''}; S.limit=150; go('mov','lista'); });
-  on('.gounp','click',()=>{ S.f={acc:'',kind:'transfer',cat:'',q:'',m:''}; S.limit=150; go('mov','lista'); });
+  on('.gounc','click',()=>{ S.f={acc:'',kind:'',cat:'',q:'',m:''}; S.limit=150; go('mov','rever'); });
+  on('.gounp','click',()=>{ S.f={acc:'',kind:'transfer',cat:'',q:'',m:''}; S.limit=150; go('mov','rever'); });
   on('.gobank','click',()=>go('imp','bank')); on('.goimp2','click',()=>go('imp','imp'));
   on('.mb[data-m]','click',e=>{ const m=e.currentTarget.dataset.m; S.dr.m=S.dr.m===m?null:m; if(!S.dr.kind) S.dr.kind=S.sec.resumo==='rend'?'income':'expense'; S.dr.from='month'; S.drLim=300; S.scrollDr=true; if(!drActive()) S.dr.from=null; render(); });
   on('#segtog','click',()=>{ S.segOpen=!S.segOpen; render(); reopen('.copts'); });
@@ -2376,14 +2408,16 @@ function bind(D){
   on('.dcat','change',async e=>{ const id=e.target.closest('tr').dataset.id, t=D.bank.find(x=>x.id===id); if(!t) return; const [c,s]=splitKey(e.target.value); S.settings.overrides[id]={category:c,sub:s,kind:t.kind}; await saveSettings(); render(); toast('Categoria alterada: '+label(c,s)); });
   on('.per','click',e=>{ [S.from,S.to]=presetRange(e.currentTarget.dataset.p,D); render(); });
   on('#pf','change',e=>{S.from=e.target.value||S.from;render();}); on('#pt','change',e=>{S.to=e.target.value||S.to;render();});
-  on('#fa','change',e=>{S.f.acc=e.target.value;S.limit=150;render();}); on('#fk','change',e=>{S.f.kind=e.target.value;S.limit=150;render();}); on('#fc','change',e=>{S.f.cat=e.target.value;S.limit=150;render();}); on('#fm','change',e=>{S.f.m=e.target.value;S.limit=150;render();});
+  on('.fpick','click',e=>{ const b=e.currentTarget; S.f[b.dataset.f]=b.dataset.v; S.limit=150; S.sel.clear(); render(); });
+  on('#fclr','click',()=>{ S.f={acc:'',kind:'',cat:'',q:'',m:''}; S.limit=150; render(); });
+  on('.mopen','click',e=>openMov(D,e.currentTarget.closest('tr').dataset.id));
   on('#fq','change',e=>{S.f.q=e.target.value;S.limit=150;render();}); on('#more','click',()=>{S.limit+=300;render();});
-  const saveOv=async tr=>{ const id=tr.dataset.id, ic=tr.querySelector('.ic'), t=D.bank.find(x=>x.id===id); let c=t.category, s=t.sub; if(ic){ [c,s]=splitKey(ic.value); } const kind=tr.querySelector('.ik').value; S.settings.overrides[id]={category:c,sub:s,kind}; await saveSettings(); render(); };
+  const saveOv=async tr=>{ const id=tr.dataset.id, ic=tr.querySelector('.ic'), ik=tr.querySelector('.ik'), t=D.bank.find(x=>x.id===id); let c=t.category, s=t.sub; if(ic){ [c,s]=splitKey(ic.value); } const kind=ik?ik.value:t.kind; S.settings.overrides[id]={category:c,sub:s,kind}; await saveSettings(); render(); };
   on('.ic','change',e=>saveOv(e.target.closest('tr'))); on('.ik','change',e=>saveOv(e.target.closest('tr')));
-  const bcount=()=>{ const el=$('#bcount'); if(el) el.textContent=S.sel.size+' selecionados'; };
-  on('.sel','change',e=>{ const id=e.target.closest('tr').dataset.id; e.target.checked?S.sel.add(id):S.sel.delete(id); bcount(); });
-  on('#selall','change',e=>{ const f=S.f; const ids=D.bank.filter(t=>(!f.acc||t.account===f.acc)&&(!f.kind||t.kind===f.kind)&&(!f.cat||partsOf(t).some(p=>p.category===f.cat))&&(!f.m||t.date.startsWith(f.m))&&(!f.q||([t.desc,t.counterparty,t.memo,t.category,t.sub].filter(Boolean).join(' ')).toLowerCase().includes(f.q.toLowerCase()))).map(t=>t.id);
-    if(e.target.checked) ids.forEach(i=>S.sel.add(i)); else ids.forEach(i=>S.sel.delete(i)); document.querySelectorAll('.sel').forEach(c=>c.checked=e.target.checked); bcount(); });
+  const bcount=()=>{ const el=$('#bcount'); if(el) el.textContent=S.sel.size+(S.sel.size===1?' selecionado':' selecionados'); const bb=$('#bulk'); if(bb) bb.classList.toggle('hide',!S.sel.size); };
+  on('.sel','change',e=>{ const tr=e.target.closest('tr'), id=tr.dataset.id; e.target.checked?S.sel.add(id):S.sel.delete(id); tr.classList.toggle('sel-on',e.target.checked); bcount(); });
+  on('#selall','change',e=>{ const ids=movRows(D).map(t=>t.id);
+    if(e.target.checked) ids.forEach(i=>S.sel.add(i)); else ids.forEach(i=>S.sel.delete(i)); document.querySelectorAll('.sel').forEach(c=>{ c.checked=e.target.checked; c.closest('tr').classList.toggle('sel-on',c.checked); }); bcount(); });
   on('#bclear','click',()=>{ S.sel.clear(); render(); });
   on('#bapply','click',async()=>{ if(!S.sel.size) return toast('Seleciona primeiro alguns movimentos'); const v=$('.bc').value, k=$('.bk').value; if(!v&&!k) return toast('Escolhe uma categoria e/ou um tipo');
     const byId=new Map(D.bank.map(t=>[t.id,t])); let n=0; for(const id of S.sel){ const t=byId.get(id); if(!t) continue; let c=t.category,s=t.sub; if(v) [c,s]=splitKey(v); S.settings.overrides[id]={category:c,sub:s,kind:k||t.kind}; n++; }

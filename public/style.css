@@ -377,3 +377,43 @@ details.dd.copts .menu{min-width:320px;max-width:min(520px,90vw);right:0;left:au
 html[data-hide] .kpi .v,html[data-hide] .kpi .s,html[data-hide] .hbt b,html[data-hide] .lr b,html[data-hide] .big b,html[data-hide] .big span,html[data-hide] td.n,html[data-hide] .ac b,html[data-hide] .ag b,html[data-hide] svg text{filter:blur(7px)}
 @media (max-width:900px){ .cols,.cols.c21{grid-template-columns:minmax(0,1fr)} .grid.g3{grid-template-columns:minmax(0,1fr)} }
 @media (max-width:720px){ .card .ch .leg{display:none} details.dd.copts .menu{position:fixed;left:8px;right:8px;top:auto;bottom:80px;min-width:0;max-height:75vh;overflow:auto} }
+
+/* ---------- Movimentos (0.24.0) ---------- */
+.movf .srch{display:flex;align-items:center;gap:8px;flex:1 1 260px;min-width:200px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-s);padding:0 10px}
+.movf .srch svg{color:var(--t2);flex:none}
+.movf .srch input{border:0;background:none;outline:0;flex:1;min-width:0;padding:8px 0;box-shadow:none}
+details.dd.fpill>summary b{font-weight:600}
+details.dd.fpill.on>summary{border-color:var(--s1);color:var(--s1)}
+details.dd.fpill .menu{max-height:340px;overflow:auto;min-width:220px}
+details.dd.fpill .menu .fpick.on{font-weight:600;color:var(--s1)}
+.msum{margin:0 0 8px;font-size:13px}
+table.mt{width:100%}
+table.mt th.cb,table.mt td.cb{width:34px}
+table.mt tr.dayh td{background:var(--chip);color:var(--t2);font-size:12px;font-weight:600;padding:6px 10px;border-top:0}
+table.mt tr.dayh td.n{font-family:var(--font-num)}
+table.mt tr.mr:hover td{background:color-mix(in srgb,var(--chip) 50%,transparent)}
+table.mt tr.sel-on td{background:color-mix(in srgb,var(--s1) 9%,transparent)}
+table.mt td.ds{min-width:0;max-width:420px}
+table.mt .mopen{background:none;border:0;padding:0;font:inherit;color:var(--t1);text-align:left;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+table.mt .mopen:hover{color:var(--s1);text-decoration:underline}
+table.mt td.ds small{display:flex;gap:6px;align-items:center;flex-wrap:wrap;color:var(--t2);font-size:12px;margin-top:2px}
+table.mt td.ct select{max-width:230px}
+table.mt td.n{font-family:var(--font-num);white-space:nowrap}
+table.mt td.n.pos{color:var(--good)}
+.bulkbar{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:30;display:flex;align-items:center;gap:8px;flex-wrap:nowrap;white-space:nowrap;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 10px 30px rgba(0,0,0,.18);padding:10px 14px;max-width:calc(100vw - 24px)}
+.bulkbar.hide{display:none}
+.bulkbar select{max-width:220px}
+.mdet .mamt{font-size:var(--kpi);font-family:var(--font-num);font-weight:var(--fw-h)}
+.mdet .mamt.pos{color:var(--good)}
+.mdet .mdesc{color:var(--t1);margin:2px 0 14px;word-break:break-word}
+.mdet .kv{display:grid;grid-template-columns:110px 1fr;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.mdet .kv>span{color:var(--t2)}
+.mdet .fl{display:flex;flex-direction:column;gap:4px;margin-top:12px;font-size:13px;color:var(--t2)}
+.mdet .fl select{width:100%}
+html[data-hide] table.mt td.n,html[data-hide] .msum,html[data-hide] .mdet .mamt{filter:blur(7px)}
+@media (max-width:720px){
+ .bulkbar{bottom:76px;left:8px;right:8px;transform:none;flex-wrap:wrap}
+ table.mt th:nth-child(3),table.mt td.ct{display:none}
+ table.mt tr.dayh td[colspan]{}
+ table.mt td.ds{max-width:200px}
+}
