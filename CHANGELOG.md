@@ -10,6 +10,13 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.25.0 — 2026-12-22
+
+- Investimentos › FIRE: o lucro anualizado passa a estar também na versão simples. Vem da tua carteira (TIR anual), quando
+  ela tem pelo menos um ano, e podes escrever outro valor. Acima de 10% a página avisa e mostra a data com 7%.
+- Investimentos › FIRE: tipos de FIRE com descrição (clássico, Lean, Fat, Barista e Coast), lado a lado com o capital
+  preciso e a data de cada um. Escolhe um para veres todas as contas com ele.
+
 ## 0.24.0 — 2026-12-22
 
 - Investimentos › FIRE: calculadora de independência financeira. Diz quanto precisas de ter investido, quando podes parar

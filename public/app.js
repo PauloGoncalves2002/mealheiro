@@ -1473,25 +1473,39 @@ function vDivs(D,ws){
 // ---------- Investimentos › FIRE ----------
 // Calculadora de independência financeira (contas em fire.js, as mesmas do MCP). Cada campo vem preenchido com os
 // dados da conta até alguém escrever outro valor; só o que foi escrito fica guardado, em S.settings.fire:
-//   { adv: versão avançada, born: ano de nascimento, liq: juntar a liquidez, v: {campo: valor} }
+//   { adv: versão avançada, born: ano de nascimento, liq: juntar a liquidez, type: tipo de FIRE, v: {campo: valor} }
 const fireSt=()=>{ const s=S.settings.fire; return s&&typeof s==='object'?{...s,v:{...(s.v||{})}}:{v:{}}; };
 // números escritos à portuguesa: 1.500 são mil e quinhentos, 1.500,50 e 1500.5 também se percebem
 function fnum(x){ let s=String(x).replace(/[\s€%]/g,''); if(!s) return null; if(s.includes(',')) s=s.replace(/\./g,'').replace(',','.'); else if(/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(s)) s=s.replace(/\./g,''); return /^-?\d*\.?\d+$/.test(s)?+s:NaN; }
 function fireAuto(D){
   const W=D.wallet.filter(w=>!w.a.hidden), iw=W.filter(w=>w.kind==='invest'), ids=iw.map(w=>w.a.id), inv=iw.length?sum(iw,w=>w.val||0):null;
-  const gain=sum(Invest.portfolio(S.settings,D.dg).positions.filter(x=>x.open&&ids.includes(x.acc)),x=>x.unreal||0);
-  return {inv,basis:inv==null?null:inv-gain,liq:sum(W,w=>w.byG.liq||0),avg:Fire.averages(D.bank.map(t=>({date:t.date,amount:t.amount,kind:t.kind,category:t.category,sub:t.sub,parts:t.nparts?partsOf(t):null})),today())};
+  const pf=Invest.performance(S.settings,D.dg,invMovs(D),{accs:ids}), gain=pf.unreal;
+  return {inv,basis:inv==null?null:inv-gain,liq:sum(W,w=>w.byG.liq||0),ret:{rate:pf.xirr,since:pf.since},avg:Fire.averages(D.bank.map(t=>({date:t.date,amount:t.amount,kind:t.kind,category:t.category,sub:t.sub,parts:t.nparts?partsOf(t):null})),today())};
 }
 // [campo, nome, unidade, ajuda]
-const FIRE_MAIN=[['inv','Já tens investido','€'],['monthly','Investes por mês','€'],['spend','Gastas por mês quando parares','€','Em dinheiro de hoje.']];
+const FIRE_MAIN=[['inv','Já tens investido','€'],['monthly','Investes por mês','€'],['spend','Gastas por mês quando parares','€','Em dinheiro de hoje.'],['ret','Lucro anualizado','%','Quanto rendem os teus investimentos por ano, antes da inflação.']];
+const FIRE_PART=['part','Ganhas por mês a tempo parcial','€','Líquido, desde que deixas o emprego até à idade da pensão.'];
 const FIRE_ADV=[
-  ['Objetivo e outros rendimentos',[['goal','Queria parar aos','anos','Opcional: diz quanto tens de investir por mês.'],['other','Outros rendimentos por mês','€','Rendas ou trabalho a tempo parcial que continuas a ter depois de parar.'],['pension','Pensão por mês','€','Líquida, em dinheiro de hoje.'],['pensionAge','Idade da pensão','anos']]],
-  ['Rentabilidade',[['ret','Rentabilidade por ano até parar','%'],['retAfter','Rentabilidade por ano depois','%','Costuma ser menor, com uma carteira mais calma.'],['fee','Custos dos fundos por ano','%'],['infl','Inflação por ano','%'],['growth','Aumento do que investes por ano','%','Acima da inflação.'],['vol','Volatilidade depois de parar','%','Altos e baixos dos mercados, para a probabilidade.']]],
+  ['Objetivo e outros rendimentos',[['goal','Queria parar aos','anos','Opcional: diz quanto tens de investir por mês.'],['other','Outros rendimentos por mês','€','Rendas, por exemplo, que continuas a ter depois de parar.'],['pension','Pensão por mês','€','Líquida, em dinheiro de hoje.'],['pensionAge','Idade da pensão','anos']]],
+  ['Rentabilidade',[['retAfter','Lucro anualizado depois de parar','%','Costuma ser menor, com uma carteira mais calma.'],['fee','Custos dos fundos por ano','%'],['infl','Inflação por ano','%'],['growth','Aumento do que investes por ano','%','Acima da inflação.'],['vol','Volatilidade depois de parar','%','Altos e baixos dos mercados, para a probabilidade.']]],
   ['Levantamentos e impostos',[['swr','Taxa de levantamento','%','Parte do capital que gastas no primeiro ano. 4% é a regra clássica, para 30 anos; para mais tempo, 3 a 3,5% é mais prudente.'],['tax','Imposto sobre os ganhos','%','28% em Portugal. Títulos cotados e fundos com mais de 8 anos pagam cerca de 19,6%.'],['basis','Quanto te custou o que tens','€','Serve para saber que parte é ganho.'],['endAge','O dinheiro tem de durar até aos','anos']]]];
+// tipos de FIRE: [nome, descrição, título da data, texto no gráfico, «Para … aos 50»]
+const FIRE_TYPES={
+  fire:['FIRE clássico','Deixas de trabalhar e vives só dos investimentos, com os gastos que indicaste.','Quando podes parar','Podes parar','parares'],
+  lean:['Lean FIRE','Igual ao clássico, mas com uma vida mais simples: 70% dos gastos. Chegas lá mais cedo, com menos folga.','Quando podes parar','Podes parar','parares'],
+  fat:['Fat FIRE','Uma reforma com mais conforto e margem: 150% dos gastos. Demora mais.','Quando podes parar','Podes parar','parares'],
+  barista:['Barista FIRE','Deixas o emprego e passas a um trabalho a tempo parcial, que paga parte das despesas. Os investimentos pagam o resto.','Quando podes passar a tempo parcial','Tempo parcial','passares a tempo parcial'],
+  coast:['Coast FIRE','Já juntaste o suficiente para crescer sozinho até à idade da pensão. Deixas de investir e só precisas de ganhar para as despesas.','Quando podes deixar de investir','Já não precisas de investir','deixares de investir']};
 const FIRE_ALL=[...FIRE_MAIN,...FIRE_ADV.flatMap(g=>g[1])];
 const fireFmt=(v,u)=>v==null?'':u==='€'?new Intl.NumberFormat('pt-PT',{maximumFractionDigits:0,useGrouping:'always'}).format(v):numFmt(v,2);
 function fireNote(k,s,p,a){
   const has=s.v[k]!=null, rst=l=>`<button type="button" class="lk frst" data-k="${k}">${l}</button>`;
+  if(k==='ret'){
+    if(has) return `Escrito por ti. ${rst(p.retData?'Usar os dados da conta':'Usar 7%')}`;
+    if(p.retFrom==='data') return `Da tua conta: TIR anual da carteira, desde ${mLabel(a.ret.since)}.`;
+    return p.retFrom==='short'?'A tua carteira ainda não tem um ano: uso 7%.':p.retFrom==='odd'?'O valor da tua carteira não serve para projetar: uso 7%.':'Sem dados na conta: uso 7%.';
+  }
+  if(k==='part') return has?`Escrito por ti. ${rst('Usar metade do que gastas')}`:'Metade do que gastas, até escreveres outro valor.';
   if(k==='inv'||k==='monthly'||k==='spend'||k==='basis'){
     if(has) return p.auto[k]!=null?`Escrito por ti. ${rst(k==='basis'?'Voltar ao calculado':'Usar os dados da conta')}`:'Escrito por ti.';
     if(p.auto[k]==null) return k==='basis'?'':'Sem dados na conta: escreve o valor.';
@@ -1500,9 +1514,10 @@ function fireNote(k,s,p,a){
     if(k==='monthly') return `Da tua conta: o que sobra por mês (${per}).${m&&m.sav<0?' <span class="neg">Gastaste mais do que recebeste.</span>':''}`;
     return k==='spend'?`Da tua conta: despesas (${per}).`:'Calculado da tua carteira.';
   }
-  return has&&k!=='goal'&&Number(s.v[k])!==Fire.DEFAULTS[k]?rst(`Repor ${fireFmt(Fire.DEFAULTS[k],(FIRE_ALL.find(f=>f[0]===k)||[])[2])}`):'';
+  const d=p.auto[k]??Fire.DEFAULTS[k];
+  return has&&k!=='goal'&&Number(s.v[k])!==d?rst(`Repor ${fireFmt(d,(FIRE_ALL.find(f=>f[0]===k)||[])[2])}`):'';
 }
-function fireField([k,l,u,h],s,p,a){ const v=p[k];
+function fireField([k,l,u,h],s,p,a){ const v=k==='part'?p.partIn:p[k];
   return `<div class="ff"><label for="fi-${k}">${l}</label><div class="fin"><input id="fi-${k}" class="fi" data-k="${k}" inputmode="decimal" autocomplete="off" value="${esc(fireFmt(v,u))}" aria-describedby="fn-${k}"><span>${u==='€'?esc((0).toLocaleString('pt-PT',{style:'currency',currency:BASE(),minimumFractionDigits:0}).replace(/[\d\s]/g,'')):u}</span></div><small id="fn-${k}">${[h,fireNote(k,s,p,a)].filter(Boolean).join(' ')}</small></div>`; }
 // grupos da versão avançada: abertos no computador, fechados no telemóvel (senão o resultado fica muito em baixo)
 const fireOpen=t=>S.fireOpen&&t in S.fireOpen?S.fireOpen[t]:innerWidth>900;
@@ -1511,40 +1526,41 @@ function vFire(D){
   return pageHead('Calculadora FIRE',{sub:'Quanto precisas de ter investido para viveres dos teus investimentos, e quando lá chegas.',act:seg('Versão',[['0','Simples'],['1','Avançada']],s.adv?'1':'0','fmode')})+
   `<div class="cols firec"><div class="card ffs"><div class="ch"><h2>Os teus dados</h2>${Object.keys(s.v).length?'<button type="button" class="lk" id="freset">Repor tudo</button>':''}</div>
     <div class="ff"><label for="fi-born">Ano de nascimento</label><div class="fin"><input id="fi-born" class="fi" data-k="born" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="ex.: 1990" value="${s.born?+s.born:''}"></div><small>${s.born?'':'Sem ele, não há idades nem reforma nas contas.'}</small></div>
-    ${FIRE_MAIN.map(f=>fireField(f,s,p,a)+(f[0]==='inv'&&s.v.inv==null&&a.liq>0?`<label class="fchk"><input type="checkbox" id="fliq" ${s.liq?'checked':''}><span>Juntar a liquidez (<b class="fval">${eur(a.liq,0)}</b>)</span></label>`:'')).join('')}
+    ${FIRE_MAIN.map(f=>fireField(f,s,p,a)+(f[0]==='inv'&&s.v.inv==null&&a.liq>0?`<label class="fchk"><input type="checkbox" id="fliq" ${s.liq?'checked':''}><span>Juntar a liquidez (<b class="fval">${eur(a.liq,0)}</b>)</span></label>`:'')).join('')}${p.type==='barista'?fireField(FIRE_PART,s,p,a):''}
     ${s.adv?FIRE_ADV.map(([t,L])=>`<details class="fgrp" data-g="${t}" ${fireOpen(t)?'open':''}><summary>${t}${ico('down')}</summary>${L.map(f=>fireField(f,s,p,a)).join('')}</details>`).join(''):''}</div>
    <div id="fireout">${fireOut(p)}</div></div>`;
 }
 const fireDur=k=>{ if(k===0) return 'já'; const y=Math.floor(k/12), m=k%12; return [y?y+(y===1?' ano':' anos'):'',m?m+(m===1?' mês':' meses'):''].filter(Boolean).join(' e '); };
 const fireWhen=k=>{ const m=Fire.monthAt(today(),k); return MN[+m.slice(5)-1].toLowerCase()+' de '+m.slice(0,4); };
-function fireOut(p){
+function fireOut(p0){
+  let p=p0;
   if(p.missing.length||!(p.spend>0)) return emptyBox('Falta preencher',`Escreve ${p.missing.length?p.missing.map(k=>'«'+FIRE_MAIN.find(f=>f[0]===k)[1]+'»').join(', '):'quanto gastas por mês'} para ver o resultado.`,'');
-  const R=Fire.run(p), n1=v=>numFmt(v,1), age=x=>p.age!=null&&x!=null?'aos '+Math.floor(p.age+x/12)+' anos':'';
+  const R=Fire.run(p); p=R.p; const T=FIRE_TYPES[p.type], n1=v=>numFmt(v,1), age=x=>p.age!=null&&x!=null?'aos '+Math.floor(p.age+x/12)+' anos':'';
   const k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${c||''}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
-  const pg=R.progress, kp=[k('Precisas de ter',eur(R.target,0),`para ${eur(R.gross/12,0)} por mês${R.taxYear>1?` (${eur(R.taxYear/12,0)} são impostos)`:''}`),
-    R.k==null?k('Quando podes parar','Não chegas lá','em 70 anos, com estes valores','neg'):R.k===0?k('Quando podes parar','Já podes','o que tens chega','pos'):k('Quando podes parar',fireWhen(R.k),[`daqui a ${fireDur(R.k)}`,age(R.k)].filter(Boolean).join(', ')),
+  const pg=R.progress, kp=[k('Precisas de ter',eur(R.target,0),`${p.coast?`para depois teres ${eur(R.gross/12,0)} por mês a partir dos ${n1(p.pensionAge)}`:p.part>0?`para tirares ${eur(R.gross/12,0)} por mês, mais ${eur(p.part,0)} do trabalho`:`para ${eur(R.gross/12,0)} por mês`}${R.taxYear>1?` (${eur(R.taxYear/12,0)} são impostos)`:''}`),
+    R.k==null?k(T[2],'Não chegas lá','em 70 anos, com estes valores','neg'):R.k===0?k(T[2],'Já podes','o que tens chega','pos'):k(T[2],fireWhen(R.k),[`daqui a ${fireDur(R.k)}`,age(R.k)].filter(Boolean).join(', ')),
     k('Já tens',pct(pg),`${eur(p.inv,0)} investidos<span class="hbb fpg"><i style="width:${(pg*100).toFixed(1)}%"></i></span>`)];
   if(R.success!=null) kp.push(k(`O dinheiro dura até aos ${n1(p.endAge)}`,pct(R.success),'dos 1000 mercados simulados',R.success>=.8?'pos':R.success<.6?'neg':''));
-  else if(R.coast!=null) kp.push(k('Coast FIRE',eur(R.coast,0),p.inv>=R.coast?`<span class="pos">Já tens.</span> Sem pôr mais nada, chegas aos ${n1(p.pensionAge)} com o suficiente`:`com isto, deixavas de investir e chegavas aos ${n1(p.pensionAge)} com o suficiente`));
+  else if(R.after) kp.push(k('O dinheiro dura até aos',R.after.out!=null?Math.floor(R.after.out)+' anos':n1(p.endAge)+' ou mais','se os mercados renderem sempre o mesmo',R.after.out!=null?'neg':''));
   const msg=[];
-  if(R.k==null&&R.monthly67!=null) msg.push(`Para parares aos ${n1(p.pensionAge)}, terias de investir cerca de <b>${eur(R.monthly67,0)} por mês</b>.`);
-  if(p.goal!=null) msg.push(p.age==null?'Escreve o ano de nascimento para saberes quanto investir para parares na idade que queres.':p.goal<=p.age?`A idade em que queres parar tem de ser maior do que a tua (${p.age}).`:R.goalMonthly===0?`Para parares aos ${n1(p.goal)}, <b>já não precisas de investir mais</b>.`:R.goalMonthly==null?`Não dá para parares aos ${n1(p.goal)} com estes valores.`:`Para parares aos ${n1(p.goal)}, tens de investir cerca de <b>${eur(R.goalMonthly,0)} por mês</b> (agora: ${eur(p.monthly,0)}).`);
-  if(p.adv&&R.coast!=null) msg.push(p.inv>=R.coast?`Já passaste o Coast FIRE (${eur(R.coast,0)}): sem pores mais nada, chegas aos ${n1(p.pensionAge)} com o suficiente.`:`Coast FIRE: com ${eur(R.coast,0)} hoje, podias deixar de investir e chegavas aos ${n1(p.pensionAge)} com o suficiente.`);
+  if(R.k==null&&R.monthly67!=null) msg.push(`Para ${T[4]} aos ${n1(p.pensionAge)}, terias de investir cerca de <b>${eur(R.monthly67,0)} por mês</b>.`);
+  if(p.goal!=null) msg.push(p.age==null?'Escreve o ano de nascimento para saberes quanto investir para lá chegares na idade que queres.':p.goal<=p.age?`A idade que escreveste em «Queria parar aos» tem de ser maior do que a tua (${p.age}).`:R.goalMonthly===0?`Para ${T[4]} aos ${n1(p.goal)}, <b>já não precisas de investir mais</b>.`:R.goalMonthly==null?`Não dá para ${T[4]} aos ${n1(p.goal)} com estes valores.`:`Para ${T[4]} aos ${n1(p.goal)}, tens de investir cerca de <b>${eur(R.goalMonthly,0)} por mês</b> (agora: ${eur(p.monthly,0)}).`);
   if(R.success!=null&&R.success<.8&&p.swr>3) msg.push('Uma taxa de levantamento mais baixa sobe a probabilidade de o dinheiro durar, mas obriga a juntar mais.');
   const wi={more:`Se investires mais ${eur(100,0)} por mês`,less:`Se gastares menos ${eur(100,0)} por mês`,both:'Se fizeres as duas coisas'};
-  const wr=R.k===0?'':R.whatIf.filter(w=>w.k!=null).map(w=>{ const d=R.k==null?null:R.k-w.k; return `<div class="lr"><span class="t">${wi[w.id]}<small>${w.k===0?'já podias parar':'paras em '+fireWhen(w.k)}</small></span><b class="${d>0?'pos':''}">${d==null?'chegas lá':d>0?fireDur(d)+' mais cedo':'igual'}</b></div>`; }).join('');
+  const wr=R.k===0?'':R.whatIf.filter(w=>w.k!=null).map(w=>{ const d=R.k==null?null:R.k-w.k; return `<div class="lr"><span class="t">${wi[w.id]}<small>${w.k===0?'já lá estavas':'chegas lá em '+fireWhen(w.k)}</small></span><b class="${d>0?'pos':''}">${d==null?'chegas lá':d>0?fireDur(d)+' mais cedo':'igual'}</b></div>`; }).join('');
   const row=(l,x,c)=>`<tr><td>${l}</td><td class="n">${c}</td><td class="n">${eur(x.target,0)}</td><td class="n"><b>${x.k==null?'não chega':x.k===0?'já':fireWhen(x.k)}</b></td>${p.age!=null?`<td class="n">${x.k==null?'–':Math.floor(p.age+x.k/12)}</td>`:''}</tr>`, th=c=>`<thead><tr><th></th><th class="n">${c}</th><th class="n">Capital preciso</th><th class="n">Quando</th>${p.age!=null?'<th class="n">Idade</th>':''}</tr></thead>`;
-  const LV={Lean:'Lean, 70% dos gastos',FIRE:'Os teus gastos',Fat:'Fat, 150% dos gastos'};
+  const tys=Object.keys(FIRE_TYPES).map(t=>{ const x=R.types.find(y=>y.type===t), on=p.type===t;
+    return `<button type="button" class="frt" role="radio" aria-checked="${on}" data-ty="${t}" ${x?'':'disabled'}><span class="frd"><b>${FIRE_TYPES[t][0]}</b><small>${FIRE_TYPES[t][1]}</small></span><span class="frv">${x?`<b>${eur(x.target,0)}</b><small>${x.k==null?'não chegas lá':x.k===0?'já lá estás':fireWhen(x.k)+(p.age!=null?', aos '+Math.floor(p.age+x.k/12):'')}</small>`:`<small>${p.age==null?'precisa do ano de nascimento':'já passaste a idade da pensão'}</small>`}</span></button>`; }).join('');
+  const warn=p.ret>Fire.HIGH?`<div class="warn alrt"><span>${ico('alert')}<span>Contar com ${numFmt(p.ret,1)}% por ano durante décadas é muito otimista: poucos investidores o conseguem. Para planear a longo prazo é habitual usar cerca de 7%${R.usual!=null?`, e assim ${R.usual===0?'já lá estavas':'chegavas lá em <b>'+fireWhen(R.usual)+'</b>'}`:''}.</span></span><button type="button" class="b pp" id="fusual">Usar 7%</button></div>`:'';
   const all=[...R.pts.map(x=>({...x})),...(R.after?R.after.pts.filter(x=>x.k>R.k):[])], yr=all.filter(x=>x.k%12===0);
-  return `<div class="grid g2">${kp.join('')}</div>${msg.length?`<div class="card fmsg">${msg.map(m=>`<p>${m}</p>`).join('')}</div>`:''}
+  return `${warn}<div class="grid g2">${kp.join('')}</div><div class="card"><div class="ch"><h2>Tipos de FIRE</h2></div><div class="frts" role="radiogroup" aria-label="Tipos de FIRE">${tys}</div><div class="mut hint">Escolhe um para veres as contas todas com ele.</div></div>${msg.length?`<div class="card fmsg">${msg.map(m=>`<p>${m}</p>`).join('')}</div>`:''}
   <div class="card"><div class="ch"><h2>O teu capital ao longo do tempo</h2><div class="leg"><span><i style="background:var(--cv)"></i>Capital</span><span><i style="background:var(--ce)"></i>Capital preciso</span></div></div>${fireChart(R,all)}
    ${R.after&&R.after.out!=null?`<div class="neg" style="font-size:13px;margin-top:6px">Com esta rentabilidade certinha todos os anos, o dinheiro acaba aos ${Math.floor(R.after.out)} anos.</div>`:''}<div class="mut" style="font-size:12px;margin-top:6px">Valores em dinheiro de hoje, já sem a inflação.</div></div>
   ${wr?`<div class="card"><div class="ch"><h2>E se…</h2></div>${wr}</div>`:''}
-  ${p.adv?`<div class="card"><div class="ch"><h2>Se os mercados renderem mais ou menos</h2></div><div class="tw"><table>${th('Rentabilidade até parar')}<tbody>${R.scenarios.map(x=>row(x.l,x,numFmt(x.ret,2)+'%')).join('')}</tbody></table></div></div>
-  <div class="card"><div class="ch"><h2>Se gastares menos ou mais</h2></div><div class="tw"><table>${th('Gastos por mês')}<tbody>${R.levels.map(x=>row(LV[x.l],x,eur(x.spend,0))).join('')}</tbody></table></div></div>
-  <details class="card help"><summary>Ver ano a ano</summary><div class="tw"><table><thead><tr><th>Ano</th>${p.age!=null?'<th class="n">Idade</th>':''}<th class="n">Capital</th><th class="n">Capital preciso</th><th>Fase</th></tr></thead><tbody>${yr.map(x=>`<tr><td>${Fire.monthAt(today(),x.k).slice(0,4)}</td>${p.age!=null?`<td class="n">${Math.floor(p.age+x.k/12)}</td>`:''}<td class="n">${eur(x.v,0)}</td><td class="n">${x.t!=null?eur(x.t,0):''}</td><td>${R.k!=null&&x.k>=R.k?'Parado':'A juntar'}</td></tr>`).join('')}</tbody></table></div></details>`:''}
-  <details class="card help"><summary>Como são feitas as contas</summary><div class="mut" style="margin-top:8px"><p>O capital preciso é o que gastas por ano a dividir pela taxa de levantamento (${numFmt(p.swr,2)}%): ${n1(100/p.swr)} vezes os gastos de um ano. ${p.adv?'Os gastos já levam o imposto sobre a parte que é ganho. A parte que a pensão vai pagar mais tarde conta só pelos anos que faltam até lá.':`A versão simples usa ${p.ret}% de rentabilidade por ano, ${p.infl}% de inflação e ${p.swr}% de taxa de levantamento, sem impostos nem pensão. Na avançada mudas tudo isto.`}</p>
-   <p>O que investes por mês sobe com a inflação. Os dividendos não entram no que sobra por mês, porque já estão na rentabilidade.${R.success!=null?` A probabilidade vem de 1000 simulações com os mercados aos altos e baixos (volatilidade de ${numFmt(p.vol,2)}%), a partir do dia em que paras.`:''}</p><p>É uma estimativa com pressupostos fixos, não uma garantia nem aconselhamento financeiro.</p></div></details>`;
+  ${p.adv?`<div class="card"><div class="ch"><h2>Se os mercados renderem mais ou menos</h2></div><div class="tw"><table>${th('Lucro anualizado')}<tbody>${R.scenarios.map(x=>row(x.l,x,numFmt(x.ret,2)+'%')).join('')}</tbody></table></div></div>
+  <details class="card help"><summary>Ver ano a ano</summary><div class="tw"><table><thead><tr><th>Ano</th>${p.age!=null?'<th class="n">Idade</th>':''}<th class="n">Capital</th><th class="n">Capital preciso</th><th>Fase</th></tr></thead><tbody>${yr.map(x=>`<tr><td>${Fire.monthAt(today(),x.k).slice(0,4)}</td>${p.age!=null?`<td class="n">${Math.floor(p.age+x.k/12)}</td>`:''}<td class="n">${eur(x.v,0)}</td><td class="n">${x.t!=null?eur(x.t,0):''}</td><td>${R.k==null||x.k<R.k?'A juntar':p.coast&&p.age+x.k/12<p.pensionAge?'A crescer sozinho':p.part>0&&p.age!=null&&p.age+x.k/12<p.pensionAge?'Tempo parcial':'Parado'}</td></tr>`).join('')}</tbody></table></div></details>`:''}
+  <details class="card help"><summary>Como são feitas as contas</summary><div class="mut" style="margin-top:8px"><p>O capital preciso é o que gastas por ano a dividir pela taxa de levantamento (${numFmt(p.swr,2)}%): ${n1(100/p.swr)} vezes os gastos de um ano. ${p.adv?'Os gastos já levam o imposto sobre a parte que é ganho. A parte que a pensão vai pagar mais tarde conta só pelos anos que faltam até lá.':`A versão simples usa o teu lucro anualizado até parares (depois, 7% no máximo), ${p.infl}% de inflação e ${p.swr}% de taxa de levantamento, sem impostos nem pensão. Na avançada mudas tudo isto.`}</p>
+   <p>O que investes por mês sobe com a inflação. Os dividendos não entram no que sobra por mês, porque já estão na rentabilidade.${R.success!=null?` A probabilidade vem de 1000 simulações com os mercados aos altos e baixos (volatilidade de ${numFmt(p.vol,2)}%), a partir do dia em que lá chegas.`:''}</p>${p.part>0?`<p>No Barista, o trabalho a tempo parcial acaba aos ${n1(p.pensionAge)}. O capital preciso garante que nessa idade ainda há o suficiente para o resto da vida.</p>`:''}${p.coast?`<p>No Coast, o capital cresce sem lhe mexeres até aos ${n1(p.pensionAge)}, e só aí começas a gastá-lo.</p>`:''}<p>O lucro anualizado da conta é a TIR: a taxa por ano que explica o que puseste, o que tiraste, os dividendos e o valor de hoje. É o que rendeu até agora, não uma previsão.</p><p>É uma estimativa com pressupostos fixos, não uma garantia nem aconselhamento financeiro.</p></div></details>`;
 }
 // capital (linha cheia) e capital preciso (tracejado) por ano, com o dia em que se pode parar assinalado
 function fireChart(R,all){
@@ -1557,7 +1573,7 @@ function fireChart(R,all){
   s+=`<path d="${pth(P,x=>x.v)}L${X(end).toFixed(1)},${Y(0)}L${X(0)},${Y(0)}Z" fill="var(--cv)" opacity=".12"/>`;
   if(tg.length>1) s+=`<path d="${pth(tg,x=>x.t)}" fill="none" stroke="var(--ce)" stroke-width="2" stroke-dasharray="5 4"/>`;
   s+=`<path d="${pth(P,x=>x.v)}" fill="none" stroke="var(--cv)" stroke-width="2.5" stroke-linejoin="round"/>`;
-  if(R.k!=null){ const x=X(R.k), an=x>W-130?'end':x<L+70?'start':'middle'; s+=`<line x1="${x}" x2="${x}" y1="${T}" y2="${T+ih}" stroke="var(--t1)" stroke-width="1" stroke-dasharray="2 3"/><circle cx="${x}" cy="${Y(R.value)}" r="4.5" fill="var(--cv)" stroke="var(--surface)" stroke-width="2"/><text x="${x}" y="${T-7}" text-anchor="${an}" style="fill:var(--t1);font-weight:600">${R.k===0?'Podes parar já':'Podes parar'+(p.age!=null?' aos '+Math.floor(R.age):'')}</text>`; }
+  if(R.k!=null){ const x=X(R.k), an=x>W-130?'end':x<L+70?'start':'middle'; s+=`<line x1="${x}" x2="${x}" y1="${T}" y2="${T+ih}" stroke="var(--t1)" stroke-width="1" stroke-dasharray="2 3"/><circle cx="${x}" cy="${Y(R.value)}" r="4.5" fill="var(--cv)" stroke="var(--surface)" stroke-width="2"/><text x="${x}" y="${T-7}" text-anchor="${an}" style="fill:var(--t1);font-weight:600">${FIRE_TYPES[p.type][3]+(R.k===0?' já':p.age!=null?' aos '+Math.floor(R.age):'')}</text>`; }
   const ny=Math.floor(end/12), st=Math.max(1,Math.ceil(ny/8)), by={}; for(const x of all) if(x.k%12===0) by[x.k/12]=x;
   for(let i=0;i<=ny;i++){ const x=by[i], c=X(i*12), w=(W-L-Rr)*12/end; const an=i===0?'start':c>W-30?'end':'middle'; if(i%st===0) s+=`<text x="${c>W-30?W-2:c}" y="${H-20}" text-anchor="${an}">${Fire.monthAt(today(),i*12).slice(0,4)}</text>${p.age!=null?`<text x="${c>W-30?W-2:c}" y="${H-7}" text-anchor="${an}">${p.age+i} anos</text>`:''}`;
     if(x) s+=`<rect x="${c-w/2}" y="${T}" width="${w}" height="${ih}" fill="transparent" data-tip="${esc(Fire.monthAt(today(),i*12).slice(0,4)+(p.age!=null?' · '+(p.age+i)+' anos':'')+'\nCapital: '+eur(x.v,0)+(x.t!=null?'\nCapital preciso: '+eur(x.t,0):''))}"/>`; }
@@ -1580,6 +1596,8 @@ function bindFire(D,on){
   on('#fliq','change',e=>save({...fireSt(),liq:e.target.checked}));
   on('.fmode','click',e=>save({...fireSt(),adv:e.currentTarget.dataset.v==='1'}));
   on('#freset','click',()=>save({...fireSt(),v:{}}));
+  // o resultado é redesenhado enquanto se escreve: os cliques apanham-se no contentor
+  on('#fireout','click',e=>{ const b=e.target.closest('button'); if(!b) return; if(b.id==='fusual') save(put(fireSt(),{k:'ret',v:Fire.SIMPLE.ret})); else if(b.dataset.ty) save({...fireSt(),type:b.dataset.ty}); });
 }
 // página de um título: a posição, o preço, as operações e as vendas
 function vTitulo(D,ws,secs,key){

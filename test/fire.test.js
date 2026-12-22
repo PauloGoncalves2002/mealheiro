@@ -47,7 +47,7 @@ test('avançada: idade desejada, Coast FIRE e simulações repetíveis', () => {
   const k = Fire.accumulate({ ...p, monthly: r.goalMonthly }).k; assert.ok(k <= 19 * 12);
   assert.ok(Fire.accumulate({ ...p, monthly: r.goalMonthly - 5 }).k > 19 * 12);
   // com o capital do Coast FIRE e sem pôr mais nada, chega aos 67
-  const c = Fire.accumulate({ ...p, inv: r.coast, basis: r.coast, monthly: 0 }).k; assert.ok(Math.abs(c - 36 * 12) <= 12, String(c));
+  const co = Fire.coast(p), c = Fire.accumulate({ ...p, inv: co, basis: co, monthly: 0 }).k; assert.ok(Math.abs(c - 36 * 12) <= 12, String(c));
   assert.strictEqual(r.success, Fire.run(p).success); assert.ok(r.success > 0 && r.success < 1);
   // gastar menos do capital dá mais segurança
   assert.ok(Fire.run(P({ inv: 30000, monthly: 800, spend: 1500, swr: 3 }, { adv: true, born: 1995 })).success > r.success);
@@ -67,6 +67,33 @@ test('médias da conta: só meses completos, sem dividendos nem transferências'
   const auto = { inv: 10000, basis: 8000, liq: 3000, avg: a };
   assert.deepStrictEqual([Fire.params({}, auto, T).inv, Fire.params({ liq: true }, auto, T).inv, Fire.params({ v: { inv: 5 } }, auto, T).inv], [10000, 13000, 5]);
   assert.strictEqual(Fire.params({ adv: true, v: { inv: 20000 } }, auto, T).basis, 16000);
+});
+
+test('lucro anualizado: a TIR da carteira com pelo menos um ano; o que se escreve ganha', () => {
+  const f = (ret, v = {}, o = {}) => Fire.params({ v: { inv: 1000, monthly: 100, spend: 1000, ...v }, ...o }, { ret }, T);
+  let p = f({ rate: 0.0812, since: '2023-05-01' }); assert.deepStrictEqual([p.ret, p.retFrom], [8.1, 'data']);
+  assert.deepStrictEqual([f({ rate: 0.4, since: '2026-06-01' }).ret, f({ rate: 0.4, since: '2026-06-01' }).retFrom], [7, 'short']);
+  assert.deepStrictEqual([f({ rate: 0.9, since: '2020-01-01' }).retFrom, f({ rate: null }).retFrom], ['odd', 'none']);
+  p = f({ rate: 0.0812, since: '2023-05-01' }, { ret: 5 }); assert.deepStrictEqual([p.ret, p.retFrom, p.retAfter], [5, 'user', 5]);
+  // a TIR já traz os custos dos fundos; depois de parar não se conta com mais do que o habitual
+  p = f({ rate: 0.2, since: '2023-05-01' }, {}, { adv: true }); assert.deepStrictEqual([p.fee, p.retAfter], [0, 6]);
+  const r = Fire.run(f({ rate: 0.2, since: '2023-05-01' })); assert.ok(r.usual > r.k);
+  assert.strictEqual(Fire.run(f({ rate: 0.08, since: '2023-05-01' })).usual, undefined);
+});
+
+test('tipos de FIRE', () => {
+  const v = { inv: 30000, monthly: 800, spend: 1500 }, run = (type, o = {}, x = {}) => Fire.run(P({ ...v, ...x }, { born: 1995, type, ...o })), by = Object.fromEntries(run('fire').types.map(t => [t.type, t]));
+  assert.strictEqual(by.lean.target, 450000 * 0.7); assert.strictEqual(by.fat.target, 450000 * 1.5);
+  assert.ok(by.coast.k < by.barista.k && by.barista.k < by.fire.k && by.lean.k < by.fire.k && by.fire.k < by.fat.k);
+  // escolher um tipo dá o mesmo que a linha dele
+  for (const t of Object.keys(Fire.TYPES)) { const r = run(t); assert.deepStrictEqual([r.k, r.target], [by[t].k, by[t].target]); }
+  // Coast: aos 67 há pelo menos o capital do FIRE clássico, sem se investir mais nada, e só aí começa a descer
+  const c = run('coast'), i67 = (67 - 31) * 12, at = c.after.pts.find(x => x.k === i67); near(at.v, 450000, 1500); assert.strictEqual(c.net, 18000);
+  // Barista: ao fim do trabalho a tempo parcial ainda há o suficiente para o resto
+  const b = run('barista'), b67 = b.after.pts.find(x => x.k === i67); assert.ok(b67.v >= 449000, String(b67.v)); assert.strictEqual(b.p.part, 750); assert.ok(b.target >= 750 * 12 * 25);
+  assert.strictEqual(run('barista', {}, { part: 0 }).target, 450000);
+  // sem idade não há Coast, e um tipo desconhecido é o clássico
+  assert.ok(!Fire.run(P(v)).types.some(t => t.type === 'coast')); assert.strictEqual(Fire.run(P(v, { type: 'coast' })).p.type, 'fire'); assert.strictEqual(P(v, { type: 'toString' }).type, 'fire');
 });
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mealheiro-fire-')); let base, server;
@@ -91,6 +118,10 @@ test('ferramenta MCP calculadora_fire: dados da conta, simulação e o que ficou
   assert.strictEqual(r.versao, 'simples'); assert.strictEqual(r.dados.investido, 15000); assert.strictEqual(r.capital_preciso, 300000); assert.match(r.pode_parar_em, /^\d{4}-\d{2}$/);
   const v = await call({ investe_por_mes: 500, gasta_por_mes: 1000, ano_nascimento: 1990, taxa_levantamento: 3.5 });
   assert.strictEqual(v.versao, 'avançada'); assert.ok(v.probabilidade_de_o_dinheiro_durar_pct > 0); assert.ok(v.capital_preciso > 300000);
+  // a carteira do teste tem mais de um ano: a rentabilidade é a TIR dela
+  const de = Object.fromEntries(r.tipos.map(t => [t.tipo, t])); assert.match(r.dados.rentabilidade_de, /TIR/); assert.ok(r.pressupostos.rentabilidade > 10); assert.match(r.aviso, /otimista/); assert.strictEqual(de.lean.capital_preciso, 210000);
+  const bar = await call({ investe_por_mes: 500, gasta_por_mes: 1000, tipo: 'barista', ganho_tempo_parcial_mes: 600, rentabilidade: 6 }); assert.strictEqual(bar.tipo, 'barista'); assert.strictEqual(bar.versao, 'simples'); assert.strictEqual(bar.capital_preciso, 120000);
+  assert.match((await call({ tipo: 'x' })).error, /barista/);
   assert.match((await call({ gasta_por_mes: -1 })).error, /gasta_por_mes/);
   // o que está guardado na app vale sem argumentos, e simular não o muda
   await a('PUT', 'api/settings', { ...st, fire: { v: { monthly: 700, spend: 900 } } });

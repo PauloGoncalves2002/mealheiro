@@ -476,7 +476,12 @@ main .card a:not(.b){color:var(--s1)}
 .firec .grid.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.firec .lr .t{white-space:normal}
 .fchk b{font-weight:400}.fchk{display:flex;align-items:center;gap:6px;font-size:13px;margin:-6px 0 14px}
 .fpg{display:block;margin-top:6px}.fpg i{background:var(--cv)}
+.frts{display:grid;gap:8px}
+.frt{display:flex;gap:16px;justify-content:space-between;align-items:center;width:100%;text-align:left;font:inherit;color:var(--t1);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-s);padding:10px 12px;cursor:pointer}
+.frt:hover:not(:disabled){border-color:color-mix(in srgb,var(--s1) 45%,var(--line))}.frt:disabled{cursor:not-allowed;opacity:.65}
+.frt[aria-checked="true"]{border-color:var(--s1);background:color-mix(in srgb,var(--s1) 7%,var(--surface));box-shadow:0 0 0 1px var(--s1)}
+.frt b{font-size:14px;font-weight:600}.frt small{display:block;color:var(--t2);font-size:12px;margin-top:2px}.frv{flex:none;text-align:right;max-width:40%}.frv b{font-family:var(--font-num)}
 .fmsg p{margin:0 0 6px;font-size:14px}.fmsg p:last-child{margin:0}
 details.help p{margin:0 0 8px}
-html[data-hide] .fin input,html[data-hide] .fval,html[data-hide] .fmsg b{filter:blur(7px)}
+html[data-hide] .fin input,html[data-hide] .fval,html[data-hide] .fmsg b,html[data-hide] .frv b{filter:blur(7px)}
 @media (max-width:900px){ .cols.firec{grid-template-columns:minmax(0,1fr)} }

@@ -225,7 +225,7 @@
     const F = I.flows(st, dg, D.list, accIds); if (val > 0) F.push([td, val]);
     const real = sumN(x => x.real), unreal = sumN(x => x.unreal), fees = sumN(x => x.fees);
     return { base: P.base, value: val, unpriced: open.filter(x => x.val == null).length, cost: sumN(x => x.open ? x.cost : 0), bought: sumN(x => x.bought),
-      real, unreal, dividends: D.net, divGross: D.gross, divTax: D.tax, fees, total: real + unreal + D.net, xirr: I.xirr(F), flows: F.length, positions: pos, div: D };
+      real, unreal, dividends: D.net, divGross: D.gross, divTax: D.tax, fees, total: real + unreal + D.net, xirr: I.xirr(F), since: F.reduce((d, f) => (!d || f[0] < d ? f[0] : d), null), flows: F.length, positions: pos, div: D };
   };
   // alocação das posições abertas: por título, classe, conta e moeda (valor e peso; sem preço conta pelo custo)
   I.allocation = function (positions) {
