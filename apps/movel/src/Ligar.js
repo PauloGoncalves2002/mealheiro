@@ -28,7 +28,9 @@ export default function Ligar({ convite, onLigado, onCancelar }) {
     else Alert.alert('Câmara desligada', 'Dá acesso à câmara nas definições do Android, ou escreve o endereço.', [{ text: 'Agora não' }, { text: 'Abrir definições', onPress: () => Linking.openSettings() }]);
   };
   const lido = ({ data }) => {
-    if (passo !== 'qr' || jaLido.current) return;   // a câmara repete o mesmo código várias vezes, e ele só serve uma let q = null; try { q = lerQR(data); } catch (x) { setErro(x.message); }
+    // a câmara repete o mesmo código várias vezes, e ele só serve uma
+    if (passo !== 'qr' || jaLido.current) return;
+    let q = null; try { q = lerQR(data); } catch (x) { setErro(x.message); }
     if (!q) return setErro('Este código não é do Mealheiro. Abre Definições › Dispositivos no computador.');
     jaLido.current = true; setErro(''); setQr(q); setPasso('convite'); usarCodigo(q);
   };

@@ -3,14 +3,14 @@
     "name": "Mealheiro",
     "slug": "mealheiro",
     "scheme": "mealheiro",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "platforms": ["android"],
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "net.mealheiro.movel",
-      "versionCode": 100,
+      "versionCode": 101,
       "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#257de0",
@@ -35,6 +35,7 @@
         { "name": "Investimentos", "label": "Investimentos", "description": "Valor da carteira e variação do dia", "minWidth": "180dp", "minHeight": "80dp", "targetCellWidth": 3, "targetCellHeight": 2, "maxResizeWidth": "520dp", "maxResizeHeight": "420dp", "resizeMode": "horizontal|vertical", "updatePeriodMillis": 1800000, "previewImage": "./assets/widget-investimentos.png" },
         { "name": "Watchlist", "label": "Watchlist", "description": "Preço e variação do dia dos ativos que segues", "minWidth": "180dp", "minHeight": "110dp", "targetCellWidth": 3, "targetCellHeight": 3, "maxResizeWidth": "520dp", "maxResizeHeight": "520dp", "resizeMode": "horizontal|vertical", "updatePeriodMillis": 1800000, "previewImage": "./assets/widget-watchlist.png" }
       ] }],
+      "./plugins/rede.js",
       "./plugins/assinatura.js"
     ]
   }

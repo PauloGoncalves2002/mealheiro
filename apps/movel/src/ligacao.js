@@ -49,7 +49,7 @@ export function lerAbrir(texto) {
 export class ErroServidor extends Error { constructor(msg, status) { super(msg); this.status = status; } }
 // a mensagem mais funda costuma ser a do Android (DNS, certificado, ligação recusada)
 const causa = (e) => { let x = e; while (x && x.cause && x.cause.message) x = x.cause; return String((x && x.message) || x).slice(0, 300); };
-async function pedir(url, opt = {}, ms = 15000) {
+async function pedir(url, opt = {}, ms = 30000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
   let r, texto;
   try { r = await fetch(url, { ...opt, credentials: 'omit', signal: c.signal, headers: { 'X-Requested-With': 'mealheiro', ...(opt.body ? { 'Content-Type': 'application/json' } : {}), ...opt.headers } }); texto = await r.text(); }
@@ -75,7 +75,7 @@ export const ligarComCodigo = (url, codigo, dispositivo) => pedir(url + '/api/de
 export const ligarComPalavra = (url, username, password, dispositivo) => pedir(url + '/api/devices/login', corpo({ username, password, ...dispositivo }));
 const chave = (s) => ({ headers: { Authorization: 'Bearer ' + s.token } });
 export const desligar = (s) => pedir(s.url + '/api/devices/self', { method: 'DELETE', ...chave(s) });
-export const lerResumo = (s) => pedir(s.url + '/api/widget', chave(s), 20000);
+export const lerResumo = (s) => pedir(s.url + '/api/widget', chave(s));
 
 // versão mais recente da app nas releases do GitHub (etiquetas movel-vX.Y.Z)
 const num = v => String(v).split('.').map(Number), maior = (a, b) => { const x = num(a), y = num(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };

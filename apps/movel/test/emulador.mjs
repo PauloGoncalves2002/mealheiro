@@ -18,10 +18,12 @@ function ver() {
   return ecra = [...x.matchAll(/<node [^>]*>/g)].map(([m]) => { const a = k => limpa((m.match(new RegExp(` ${k}="([^"]*)"`)) || [])[1] || ''), b = a('bounds').match(/\d+/g) || [0, 0, 0, 0]; return { t: a('text'), d: a('content-desc'), x: (+b[0] + +b[2]) >> 1, y: (+b[1] + +b[3]) >> 1, visivel: +b[2] > +b[0] && +b[3] > +b[1] }; });
 }
 const igual = (o, q) => (q instanceof RegExp ? q.test(o.t) || q.test(o.d) : o.t === q || o.d === q);
-async function acha(q, s = 40) { for (const fim = Date.now() + s * 1000; ;) { const o = ver().find(o => o.visivel && igual(o, q)); if (o) return o; if (Date.now() > fim) throw new Error(`não apareceu: ${q}. No ecrã: ${[...new Set(ecra.map(o => o.t || o.d).filter(Boolean))].join(' | ').slice(0, 1500)}`); await espera(1); } }
+async function acha(q, s = 40) { for (const fim = Date.now() + s * 1000; ;) { const o = ver().find(o => o.visivel && igual(o, q)); if (o) return o; const anr = /isn't responding/.test(ecra.map(o => o.t).join(' ')) && ecra.find(o => o.t === 'Wait'); if (anr) sh('input', 'tap', String(anr.x), String(anr.y)); if (Date.now() > fim) throw new Error(`não apareceu: ${q}. No ecrã: ${[...new Set(ecra.map(o => o.t || o.d).filter(Boolean))].join(' | ').slice(0, 1500)}`); await espera(1); } }
 const toca = async (q, s) => { const o = await acha(q, s); sh('input', 'tap', String(o.x), String(o.y)); await espera(1); return o; };
 const abre = (url) => sh(`am start -W -a android.intent.action.VIEW -d '${url}' ${APP}`);
-const passo = async (nome, fn) => { console.log('· ' + nome); await fn(); console.log('  ok'); };
+// um passo que falha não impede os seguintes, para cada ensaio mostrar tudo o que há a corrigir; os essenciais param
+const falhas = [];
+const passo = async (nome, fn, essencial) => { console.log('· ' + nome); try { await fn(); console.log('  ok'); } catch (e) { falhas.push(nome); console.log('  FALHOU: ' + e.message); try { foto('falha'); } catch (x) {} if (essencial) throw e; } };
 
 const dados = fs.mkdtempSync(path.join(os.tmpdir(), 'mealheiro-emu-'));
 const srv = spawn('node', ['server/server.js'], { cwd: RAIZ, env: { ...process.env, PORT: String(PORTA), DATA_DIR: dados, YAHOO: 'off' }, stdio: 'inherit' });
@@ -31,14 +33,14 @@ async function api(m, p, b) {
   const r = await fetch(`http://127.0.0.1:${PORTA}/api/${p}`, { method: m, headers: { 'content-type': 'application/json', 'x-requested-with': 'mealheiro', connection: 'close', ...(cookie ? { cookie } : {}) }, body: b ? JSON.stringify(b) : undefined });
   const c = r.headers.get('set-cookie'); if (c) cookie = c.split(';')[0]; if (!r.ok) throw new Error(`${p}: ${r.status} ${await r.text()}`); return r.json();
 }
-let falhou = null;
 try {
   for (let i = 0; ; i++) { try { await api('GET', 'version'); break; } catch (e) { if (i > 20) throw e; await espera(0.5); } }
   await api('POST', 'auth/setup', { username: 'ana', password: 'palavra-passe-1' });
   await api('PUT', 'settings', { accounts: [{ id: 'a_1', name: 'Conta de ensaio', kind: 'cash', open: 1234.5 }, { id: 'a_2', name: 'Poupança', kind: 'cash', open: 5000 }] });
+  sh('settings', 'put', 'global', 'hide_error_dialogs', '1'); await espera(10);   // o emulador ainda está a acabar de arrancar
   adb('install', '-r', '-g', apk);
 
-  await passo('ecrã de boas-vindas', async () => { sh('monkey', '-p', APP, '-c', 'android.intent.category.LAUNCHER', '1'); await acha('Ler o código QR', 90); foto('ligar'); });
+  await passo('ecrã de boas-vindas', async () => { sh('monkey', '-p', APP, '-c', 'android.intent.category.LAUNCHER', '1'); await acha('Ler o código QR', 90); foto('ligar'); }, true);
   await passo('https: chega a um servidor na Internet que não é um Mealheiro', async () => {
     await toca('Endereço do servidor'); sh('input', 'text', 'api.github.com'); await toca('Continuar'); console.log('  ' + (await acha(/erro 40\d|não responde um Mealheiro/, 40)).t);
   });
@@ -46,7 +48,7 @@ try {
     const { code } = await api('POST', 'devices/pair', {}); abre(`mealheiro://ligar?u=${encodeURIComponent(`http://10.0.2.2:${PORTA}`)}&c=${code}`);
     await acha('Ligar a este servidor?'); foto('confirmar'); await toca('Ligar'); await acha(/^Resumo$/, 60);
     const d = await api('GET', 'devices'); if (d.devices.length !== 1) throw new Error('o servidor não tem o dispositivo'); console.log('  dispositivo:', d.devices[0].name, '·', d.devices[0].platform);
-  });
+  }, true);
   await passo('definições da app', async () => { await toca(/^Mais$/); await toca('Definições da app'); await toca('Esconder nas apps recentes'); await espera(1); foto('definicoes'); await toca('Fechar'); await espera(2); foto('pagina'); });
   await passo('«voltar» fecha o painel antes de sair da página', async () => { await toca(/^Mais$/); await acha('Definições da app'); sh('input', 'keyevent', '4'); await espera(2); if (ver().some(o => o.t === 'Definições da app')) throw new Error('o painel ficou aberto'); await acha(/^Mais$/); });
   await passo('ligação de um widget abre a página certa', async () => { abre('mealheiro://abrir?p=%2Fpatrimonio'); await acha('Conta de ensaio', 30); foto('patrimonio'); });
@@ -65,7 +67,8 @@ try {
     const d = await api('GET', 'devices'); await api('DELETE', 'devices/' + d.devices[0].id); sh('am', 'force-stop', APP); sh('monkey', '-p', APP, '-c', 'android.intent.category.LAUNCHER', '1'); await espera(8); sh('input', 'text', '1234'); sh('input', 'keyevent', '66');
     await acha('Este telemóvel foi desligado', 60); foto('desligado');
   });
-} catch (e) { falhou = e; console.error('FALHOU: ' + e.message); try { foto('falha'); } catch (x) {} }
-try { const l = adb('logcat', '-d', '-v', 'brief', '*:E', 'ReactNativeJS:V'); fs.writeFileSync(path.join(pasta, 'logcat.txt'), l); if (falhou) console.log(l.split('\n').filter(x => /ReactNative|AndroidRuntime|mealheiro/i.test(x)).slice(-60).join('\n')); } catch (e) {}
+} catch (e) { if (!falhas.length) falhas.push('preparação'); console.error('PAROU: ' + e.message); }
+try { const l = adb('logcat', '-d', '-v', 'brief', '*:E', 'ReactNativeJS:V'); fs.writeFileSync(path.join(pasta, 'logcat.txt'), l); if (falhas.length) console.log(l.split('\n').filter(x => /ReactNative|AndroidRuntime|mealheiro|FATAL|DEBUG/i.test(x)).slice(-60).join('\n')); } catch (e) {}
 try { sh('locksettings', 'clear', '--old', '1234'); } catch (e) {}
-srv.kill(); fs.rmSync(dados, { recursive: true, force: true }); process.exit(falhou ? 1 : 0);
+await new Promise(r => { srv.once('exit', r); srv.kill(); }); fs.rmSync(dados, { recursive: true, force: true });
+console.log(falhas.length ? 'Falharam: ' + falhas.join('; ') : 'Passou tudo.'); process.exit(falhas.length ? 1 : 0);

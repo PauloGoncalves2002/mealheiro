@@ -1,6 +1,6 @@
 {
   "name": "mealheiro-movel",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "main": "index.js",
   "dependencies": {
     "expo": "~58.1.4",
@@ -32,7 +32,12 @@
     "android": "expo run:android",
     "prebuild": "expo prebuild -p android --clean",
     "versao": "node versao.js",
-    "test": "node --test test/*.test.js"
+    "test": "eslint . && node --test test/*.test.js"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "eslint": "9.39.5",
+    "globals": "17.15.1",
+    "react-test-renderer": "19.3.0"
+  }
 }
