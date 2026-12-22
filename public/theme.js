@@ -1,27 +1,34 @@
-// Aparência: modo (claro, escuro ou automático), tema de cores, preto OLED e modo largo.
+// Aparência: estilo, modo (claro, escuro ou automático), preto OLED e largura do conteúdo.
 // Corre no <head>, antes de a página ser desenhada, para não haver um "flash" com as cores erradas.
 // A escolha fica neste browser (localStorage) e a app também a guarda na conta (settings.ui).
 (function () {
   'use strict';
   var KEY = 'mealheiro_ui';
-  var THEMES = [
-    ['oceano', 'Oceano', ['#257de0', '#f47230', '#8a63d2'], ['#4a9bf0', '#f0874f', '#ab8df0']],
-    ['floresta', 'Floresta', ['#1f8a5b', '#e0662e', '#3f6fd1'], ['#3fbf85', '#f08a55', '#6f98f0']],
-    ['ametista', 'Ametista', ['#7b4fd6', '#e0567a', '#2f8fb8'], ['#a385f5', '#f07c9a', '#4fb6dc']],
-    ['coral', 'Coral', ['#e0565b', '#3f7fd6', '#d99a1f'], ['#f47d81', '#6aa2f2', '#f0b84a']],
-    ['ambar', 'Âmbar', ['#c77d0a', '#3f73c4', '#2f9a8a'], ['#f0a73a', '#6e9ef0', '#4fc4b2']],
-    ['grafite', 'Grafite', ['#4b5563', '#c2410c', '#0f766e'], ['#b8c0cc', '#f08a55', '#3fc0b0']],
+  // Estilos: só mudam variáveis CSS (cores, cantos, letra, espaços); a estrutura da app é a mesma em todos.
+  // [id, nome, frase, [fundo, superfície, destaque, rendimento, despesa] no claro, idem no escuro]
+  var STYLES = [
+    ['calmo', 'Calmo', 'Cartões brancos arredondados, azul e laranja', ['#F4F5F8', '#FFFFFF', '#2563EB', '#2563EB', '#E8772E'], ['#0E1116', '#161B22', '#6B9BFF', '#6B9BFF', '#F2954B']],
+    ['tecnico', 'Técnico', 'Cantos retos, linhas finas, números alinhados', ['#FFFFFF', '#FFFFFF', '#0F766E', '#0F766E', '#B45309'], ['#0A0C0F', '#0A0C0F', '#2DD4BF', '#2DD4BF', '#F59E0B']],
+    ['arrojado', 'Arrojado', 'Barra verde-escura, lima e números grandes', ['#EEF1EA', '#FFFFFF', '#123528', '#1F6F5B', '#E57A2E'], ['#0B110E', '#131C17', '#C8F25A', '#5FD3B2', '#F49A55']],
+    ['papel', 'Papel', 'Creme, serifa e terracota, como um relatório', ['#F7F3EC', '#FFFDF8', '#9A3412', '#2F4B7C', '#C2410C'], ['#17140F', '#1F1B15', '#F0A070', '#8FB0E8', '#F08A5A']],
+    ['nordico', 'Nórdico', 'Quase sem bordas, cinzentos e um só roxo', ['#FFFFFF', '#F7F7F8', '#6D28D9', '#27272A', '#8B5CF6'], ['#09090B', '#131316', '#A78BFA', '#E4E4E7', '#A78BFA']],
+    ['vivo', 'Vivo', 'Pastel, com cada indicador na sua cor', ['#F6F4FF', '#FFFFFF', '#5B47E0', '#5B47E0', '#F2645A'], ['#120F24', '#1B1736', '#9C8FFF', '#9C8FFF', '#FF8A80']],
   ];
-  var DEF = { mode: 'auto', theme: 'oceano', oled: false, wide: false };
+  // Largura máxima do conteúdo (a barra lateral não conta): normal 1120 px, média 1440 px, total.
+  var WIDTHS = [['normal', 'Normal', '1120 px: portáteis e leitura confortável'], ['media', 'Média', '1440 px: monitores de 24 a 27 polegadas'], ['total', 'Total', 'Toda a largura: ecrãs ultra-largos e tabelas grandes']];
+  var DEF = { mode: 'auto', estilo: 'calmo', oled: false, wide: 'normal' };
   var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  var has = function (L, k) { return L.some(function (x) { return x[0] === k; }); };
 
   function clean(p) {
     p = p || {};
+    // o modo largo antigo era um interruptor: ligado passa a "total"
+    var w = p.wide === true ? 'total' : p.wide;
     return {
       mode: ['auto', 'light', 'dark'].indexOf(p.mode) >= 0 ? p.mode : DEF.mode,
-      theme: THEMES.some(function (t) { return t[0] === p.theme; }) ? p.theme : DEF.theme,
+      estilo: has(STYLES, p.estilo) ? p.estilo : DEF.estilo,
       oled: !!p.oled,
-      wide: !!p.wide,
+      wide: has(WIDTHS, w) ? w : DEF.wide,
     };
   }
   function get() { try { return clean(JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { return clean(); } }
@@ -29,13 +36,13 @@
 
   function apply(p) {
     p = clean(p || get());
-    var h = document.documentElement, dark = isDark(p);
+    var h = document.documentElement, dark = isDark(p), st = STYLES.filter(function (s) { return s[0] === p.estilo; })[0];
     h.setAttribute('data-mode', dark ? 'dark' : 'light');
-    h.setAttribute('data-theme', p.theme);
+    h.setAttribute('data-estilo', p.estilo);
     if (dark && p.oled) h.setAttribute('data-oled', '1'); else h.removeAttribute('data-oled');
-    if (p.wide) h.setAttribute('data-wide', '1'); else h.removeAttribute('data-wide');
+    h.setAttribute('data-wide', p.wide);
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', dark ? (p.oled ? '#000000' : '#131417') : '#f5f6f8');
+    if (meta) meta.setAttribute('content', dark && p.oled ? '#000000' : (dark ? st[4][0] : st[3][0]));
     paintSwitch(p);
     paintWide(p);
     return p;
@@ -73,21 +80,26 @@
     }
   }
 
-  // botão do modo largo, ao lado do botão do modo de cor: o conteúdo ocupa a largura toda do ecrã
-  var WIDE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6v12M21 6v12M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3"/></svg>';
+  // botão da largura, ao lado do botão do modo de cor: cada clique passa ao nível seguinte (normal → média → total)
+  var WIDE_ICON = {
+    normal: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12M16 6v12"/></svg>',
+    media: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6v12M19 6v12M9 12h6"/></svg>',
+    total: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6v12M21 6v12M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3"/></svg>',
+  };
+  function nextWide(w) { var i = WIDTHS.map(function (x) { return x[0]; }).indexOf(w); return WIDTHS[(i + 1) % WIDTHS.length][0]; }
   function paintWide(p) {
     var els = document.querySelectorAll('[data-widesw]');
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
       if (!el.getAttribute('data-ready')) {
         el.className = (el.className + ' modesw widesw').trim();
-        el.innerHTML = '<button type="button" aria-pressed="false">' + WIDE_ICON + '</button>';
-        el.addEventListener('click', function () { set({ wide: !get().wide }); });
+        el.innerHTML = '<button type="button"></button>';
+        el.addEventListener('click', function () { set({ wide: nextWide(get().wide) }); });
         el.setAttribute('data-ready', '1');
       }
-      var b = el.querySelector('button');
-      var t = p.wide ? 'Modo largo ligado: voltar à largura normal' : 'Modo largo: usar a largura toda do ecrã';
-      b.setAttribute('aria-pressed', String(p.wide)); b.setAttribute('title', t); b.setAttribute('aria-label', t);
+      var b = el.querySelector('button'), cur = WIDTHS.filter(function (x) { return x[0] === p.wide; })[0], nx = WIDTHS.filter(function (x) { return x[0] === nextWide(p.wide); })[0];
+      var t = 'Largura: ' + cur[1] + '. Clica para passar a ' + nx[1].toLowerCase();
+      b.innerHTML = WIDE_ICON[p.wide]; b.setAttribute('title', t); b.setAttribute('aria-label', t);
     }
   }
 
@@ -97,5 +109,5 @@
   }
   apply();
   document.addEventListener('DOMContentLoaded', function () { apply(); });
-  window.MealheiroUI = { get: get, set: set, apply: apply, isDark: function () { return isDark(get()); }, THEMES: THEMES };
+  window.MealheiroUI = { get: get, set: set, apply: apply, isDark: function () { return isDark(get()); }, STYLES: STYLES, WIDTHS: WIDTHS };
 })();

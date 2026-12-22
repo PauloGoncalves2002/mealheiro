@@ -12,7 +12,7 @@ const PTM = {janeiro:1,fevereiro:2,março:3,marco:3,abril:4,maio:5,junho:6,julho
 const KINDS = {income:'Rendimento',expense:'Despesa',transfer:'Transf. própria',pass:'Terceiros (neutro)'};
 
 // ---------- estado ----------
-const S = { qmsg:"", sel:new Set(), batches:{}, settings:{rules:[],overrides:{},prices:{},eurusd:null,cats:null,splits:{},catAlias:{},subAlias:{},catDel:[],tickers:{},quotes:{}}, db:null, base:null, dbOk:false, tab:'resumo', sec:{mov:'lista',imp:'imp',def:'look',inv:'geral'}, range:'YTD', ser:{inc:true,exp:true,inv:true,bal:true}, gran:'m', det:'sub', hid:new Set(), segOpen:true, segCats:{income:[],expense:[]}, dr:{m:null,cat:null,sub:null,kind:null,from:null}, open:new Set(), sort:{k:'date',d:-1}, drLim:300, showCol:false, scrollDr:false, log:[], busy:'', split:null,
+const S = { qmsg:"", sel:new Set(), batches:{}, settings:{rules:[],overrides:{},prices:{},eurusd:null,cats:null,splits:{},catAlias:{},subAlias:{},catDel:[],tickers:{},quotes:{}}, db:null, base:null, dbOk:false, tab:'resumo', sec:{resumo:'geral',mov:'lista',imp:'imp',def:'look',inv:'geral',invs:null}, range:'YTD', ser:{inc:true,exp:true,inv:true,bal:true}, gran:'m', det:'sub', hid:new Set(), segOpen:true, segCats:{income:[],expense:[]}, dr:{m:null,cat:null,sub:null,kind:null,from:null}, open:new Set(), sort:{k:'date',d:-1}, drLim:300, showCol:false, scrollDr:false, log:[], busy:'', split:null,
   from:null, to:null, f:{acc:'',kind:'',cat:'',q:'',m:''}, limit:150 };
 
 // ---------- categorias ----------
@@ -782,7 +782,7 @@ function mktItems(D){ const first={}, last={};
   return D.inv.pos.filter(p=>first[p.isin]).map(p=>({isin:p.isin,symbol:yOver(p.isin),ex:last[p.isin].refEx||'',venue:last[p.isin].exchange||'',ccy:p.ccy||'',from:first[p.isin]})); }
 async function loadMarket(D,force){
   if(!S.dbOk||!D.inv.n||S.mktBusy) return; const items=mktItems(D); if(!items.length) return;
-  S.mktBusy=true; S.mktKey=JSON.stringify(items); S.qmsg='A obter cotações do Yahoo Finance…'; if(S.tab==='inv') render();
+  S.mktBusy=true; S.mktKey=JSON.stringify(items); S.qmsg='A obter cotações do Yahoo Finance…'; if(S.tab==='inv'||S.tab==='invs') render();
   try{
     const fx=[...new Set(D.inv.pos.filter(p=>p.qty>1e-6&&p.ccy&&p.ccy!=='EUR').map(p=>p.ccy))];
     const r=await api('market/history',{method:'POST',body:{items,fx,refresh:!!force}});
@@ -1153,11 +1153,11 @@ async function exportMov(D,kind){
   download(expName('xlsx'),XLSX.write(wb,{bookType:'xlsx',type:'array'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 function vMov(D){
-  if(S.sec.mov!=='lista') return subnav('mov')+vOrg(S.sec.mov);
+  if(S.sec.mov!=='lista') return vOrg(S.sec.mov);
   const f=S.f, cn=catGroups().map(c=>c.name), rows=movFiltered(D);
   const shown=rows.slice(0,S.limit);
   const am=f.acc&&accFind(f.acc);
-  return subnav('mov')+pageHead('Movimentos',{sub:am?'Conta '+esc(f.acc):'Todas as contas',act:am?`<button class="b pri" id="faman" title="Adicionar um movimento à mão nesta conta">${ico('plus')} Movimento</button>`:'',
+  return pageHead('Movimentos',{sub:am?'Conta '+esc(f.acc):'Todas as contas',act:am?`<button class="b pri" id="faman" title="Adicionar um movimento à mão nesta conta">${ico('plus')} Movimento</button>`:'',
     more:[{id:'exp',label:'Exportar CSV',icon:'dl'},{id:'expx',label:'Exportar Excel',icon:'dl'}]})+`<div class="row"><select id="fa"><option value="">Todas as contas</option>${D.wallet.filter(w=>w.n).sort((x,y)=>x.a.name.localeCompare(y.a.name)).map(w=>`<option value="${esc(w.a.name)}" ${f.acc===w.a.name?'selected':''}>${esc(w.a.name)}</option>`).join('')}</select>
    <select id="fk"><option value="">Todos os tipos</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${f.kind===k?'selected':''}>${v}</option>`).join('')}</select>
    <select id="fc"><option value="">Todas as categorias</option>${cn.map(c=>`<option ${f.cat===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
@@ -1294,7 +1294,14 @@ function invView(D,w){
 function vPat(D){
   const sec=S.sec.inv||'geral', id=sec.startsWith('a:')?sec.slice(2):null, a=id&&accById(id);
   if(id&&!a) S.sec.inv='geral';
-  return subnav('inv')+(sec==='watch'?vWatch():a?vPatAcc(D,a):vPatGeral(D));
+  return a?vPatAcc(D,a):vPatGeral(D);
+}
+// Investimentos: a conta escolhida na aba (por agora o conteúdo de antes), ou a Watchlist
+function vInvs(D){
+  const sec=S.sec.invs||'watch';
+  if(sec==='watch') return vWatch();
+  const a=accById(sec.slice(2)), w=a&&D.wallet.find(x=>x.a.id===a.id);
+  return w?invView(D,w):'<div class="card mut">Conta sem dados.</div>';
 }
 function vPatGeral(D){
   const W=D.wallet, vis=W.filter(w=>!w.a.hidden), hid=W.filter(w=>w.a.hidden), tot=sum(vis,w=>w.val||0), G=g=>sum(vis,w=>w.byG[g]||0);
@@ -1323,7 +1330,7 @@ function accSeries(D,w){
 }
 // ---------- Património › Watchlist: ativos que se seguem sem os ter (cotações do Yahoo, na moeda de cada um) ----------
 const wList=()=>Array.isArray(S.settings.watchlist)?S.settings.watchlist:(S.settings.watchlist=[]);
-const wShown=()=>S.tab==='inv'&&S.sec.inv==='watch';
+const wShown=()=>S.tab==='invs'&&S.sec.invs==='watch';
 const WRANGES=[['1M','1 M'],['3M','3 M'],['6M','6 M'],['YTD','YTD'],['1A','1 A'],['5A','5 A']];
 const wStart=r=>{ if(r!=='5A') return rangeStart(r,'0000-01-01'); const d=new Date(); d.setFullYear(d.getFullYear()-5); return dstr(d); };
 const sgn=v=>v>0?'pos':v<0?'neg':'';
@@ -1447,13 +1454,13 @@ function vPatAcc(D,a){
   <div class="card"><h2>Evolução do valor</h2>${lineChart(ser,{aria:'Evolução do valor de '+a.name,tip:p=>mLabel(p.k)+'\nValor: '+eur(p.v)+'\nVariação no mês: '+eur(p.f)})}<div class="mut">${w.kind==='asset'||(w.kind==='debt'&&!isCard(a))?'Valor que registaste em cada data (o último registo até ao fim de cada mês).':'Saldo no fim de cada mês.'}</div></div>`;
 }
 function vImp(D){
-  if(S.sec.imp==='fmt') return subnav('imp')+vFormats(D);
-  if(S.sec.imp==='bank') return subnav('imp')+vBanks(D);
+  if(S.sec.imp==='fmt') return vFormats(D);
+  if(S.sec.imp==='bank') return vBanks(D);
   const bl=batchList().filter(b=>b.id!==MANUAL_BATCH).reverse();
   const accs=Object.values(D.accs);
   const pz=S.settings.parsers, fm=S.settings.formats||[], cur=S.impFmt||'auto';
   const known=[...Object.entries(BUILTIN).filter(([k])=>pz[k]).map(([k,[l]])=>l.split(' · ')[0]),...fm.map(x=>x.name)];
-  return subnav('imp')+`<div class="card"><div class="row"><span class="mut">Formato</span><select id="impfmt"><option value="auto">Detetar automaticamente</option>${Object.entries(BUILTIN).map(([k,[l]])=>`<option value="${k}" ${cur===k?'selected':''}>${esc(l)}</option>`).join('')}${fm.map(x=>`<option value="f:${esc(x.id)}" ${cur==='f:'+x.id?'selected':''}>${esc(x.name)} (personalizado)</option>`).join('')}</select><button class="b" id="gofmt">Gerir formatos</button></div>
+  return `<div class="card"><div class="row"><span class="mut">Formato</span><select id="impfmt"><option value="auto">Detetar automaticamente</option>${Object.entries(BUILTIN).map(([k,[l]])=>`<option value="${k}" ${cur===k?'selected':''}>${esc(l)}</option>`).join('')}${fm.map(x=>`<option value="f:${esc(x.id)}" ${cur==='f:'+x.id?'selected':''}>${esc(x.name)} (personalizado)</option>`).join('')}</select><button class="b" id="gofmt">Gerir formatos</button></div>
    <div class="drop" id="drop" style="cursor:default">${S.busy?esc(S.busy):'Escolhe ou arrasta os ficheiros'}<br><small>Reconhecidos automaticamente: ${esc(known.join(', ')||'nenhum')} — podes escolher vários de uma vez</small><div style="margin-top:12px"><input type="file" id="file" multiple accept=".csv,.txt,.xlsx,.xls,.ods,.pdf" style="max-width:100%"></div></div>
    <details style="margin-top:10px"><summary class="mut">O seletor de ficheiros não abre? Cola aqui o conteúdo de um CSV</summary><textarea id="paste" rows="5" style="width:100%;margin-top:6px;font:12px monospace;background:var(--surface);color:var(--t1);border:1px solid var(--line);border-radius:8px" placeholder="Cola o conteúdo do ficheiro CSV (usa o formato escolhido acima)"></textarea><button class="b pri" id="pastego">Importar texto colado</button></details>
    <div class="mut" style="margin-top:8px">Duplicados são ignorados automaticamente, por isso podes reenviar extratos sobrepostos.${S.dbOk?'':' <b class="neg">Servidor indisponível: os dados só ficam nesta sessão.</b>'}</div></div>
@@ -1572,7 +1579,7 @@ function foreignCcys(){ const b=BASE(), s=new Set(); for(const a of (S.settings.
 function holdingRow(w,h){
   const qty=h.qty!=null?numFmt(h.qty,8)+(h.asset&&h.asset.unit?' '+esc(h.asset.unit):''):'', other=h.ccy&&h.ccy!==BASE();
   const name=h.k==='cash'?`Dinheiro${other?' ('+esc(h.ccy)+')':''}`:esc(h.name);
-  const sub=h.k==='cash'?`${h.n} movimentos`:h.k==='degiro'?`${h.n} posições${S.tab==='inv'?'':` · <a href="#/patrimonio/${esc(w.a.id)}" class="goinv" data-acc-go="${esc(w.a.id)}">ver em Património</a>`}`:`${h.price!=null?money(h.price,h.ccy)+' por unidade':'sem preço'}${h.cost!=null&&h.qty>0?' · custo '+money(h.cost,h.ccy):''}`;
+  const sub=h.k==='cash'?`${h.n} movimentos`:h.k==='degiro'?`${h.n} posições${S.tab==='invs'?'':` · <a href="#/investimentos/${esc(w.a.id)}" class="goinv" data-acc-go="${esc(w.a.id)}">ver nos Investimentos</a>`}`:`${h.price!=null?money(h.price,h.ccy)+' por unidade':'sem preço'}${h.cost!=null&&h.qty>0?' · custo '+money(h.cost,h.ccy):''}`;
   return `<tr data-acc="${esc(w.a.id)}" ${h.asset?`data-asset="${esc(h.asset.id)}"`:''}><td><span class="pill">${esc((CLASSES[h.cls]||CLASSES.security).l.split(' (')[0])}</span> ${name}<div class="mut" style="font-size:11px">${sub}</div></td><td class="n">${qty}</td>
    <td class="n">${other?money(h.valCcy,h.ccy):''}</td><td class="n ${cls(h.val||0)}"><b>${h.val==null?(h.valCcy!=null?'<span class="neg" title="Falta o câmbio">sem câmbio</span>':'–'):eur(h.val)}</b></td>
    <td style="white-space:nowrap;text-align:right">${h.asset?`<button class="b hedit" title="Editar ou ver o histórico">Editar</button>`:''}</td></tr>`;
@@ -1832,13 +1839,14 @@ function vLook(){
   const dots=c=>`<span class="dots">${c.map(x=>`<i style="background:${x}"></i>`).join('')}</span>`;
   return `<div class="card"><h2>Modo</h2><div class="mut" style="margin-bottom:10px">Também mudas o modo no botão do cabeçalho, em qualquer página.</div>
    <div class="opts" role="radiogroup" aria-label="Modo">${modes.map(([k,l,d,c])=>`<button type="button" class="opt lmode" role="radio" data-m="${k}" aria-checked="${p.mode===k}">${pv(c)}<span><b>${l}</b><br><small>${d}</small></span></button>`).join('')}</div></div>
-  <div class="card"><h2>Tema de cores</h2><div class="mut" style="margin-bottom:10px">Cada tema tem tons próprios para o modo claro e para o escuro: muda a cor principal, os gráficos (rendimento, despesas e investimento) e o fundo.</div>
-   <div class="opts" role="radiogroup" aria-label="Tema de cores">${UI.THEMES.map(([k,l,lc,dc])=>`<button type="button" class="opt lthm" role="radio" data-t="${k}" aria-checked="${p.theme===k}"><b>${esc(l)}</b><span style="display:flex;justify-content:space-between;align-items:center;gap:6px"><small>Claro</small>${dots(lc)}</span><span style="display:flex;justify-content:space-between;align-items:center;gap:6px"><small>Escuro</small>${dots(dc)}</span></button>`).join('')}</div>
-   ${custom?`<div class="warn" style="margin:12px 0 0">Tens cores personalizadas nos gráficos (Resumo › gráfico › Cores), que se sobrepõem às do tema. <button class="b pp" id="lcolreset">Usar as cores do tema</button></div>`:''}</div>
+  <div class="card"><h2>Estilo</h2><div class="mut" style="margin-bottom:10px">Muda as cores, a letra, os cantos e os espaços de toda a app. A arrumação das páginas é a mesma em todos. Cada estilo tem versão clara e escura.</div>
+   <div class="opts estilos" role="radiogroup" aria-label="Estilo">${UI.STYLES.map(([k,l,d,lc,dc])=>{ const c=dark?dc:lc;
+     return `<button type="button" class="opt lest" role="radio" data-e="${k}" aria-checked="${p.estilo===k}"><span class="epv" style="background:${c[0]}"><i style="background:${c[2]}"></i><span style="background:${c[1]}"><i style="background:${c[3]};height:60%"></i><i style="background:${c[4]};height:35%"></i><i style="background:${c[3]};height:80%"></i><i style="background:${c[4]};height:45%"></i></span></span><span><b>${esc(l)}</b><br><small>${esc(d)}</small></span></button>`; }).join('')}</div>
+   ${custom?`<div class="warn" style="margin:12px 0 0">Tens cores personalizadas nos gráficos (Resumo › gráfico › Cores), que se sobrepõem às do estilo. <button class="b pp" id="lcolreset">Usar as cores do estilo</button></div>`:''}</div>
   <div class="card"><div class="tgl"><div><h2 style="margin:0 0 4px">Preto OLED</h2><div class="mut">No modo escuro, usa preto puro no fundo. Poupa bateria em ecrãs OLED e dá mais contraste.${dark?'':' <b>Só se nota quando o modo escuro está ativo.</b>'}</div></div>
    <label class="switch"><input type="checkbox" id="loled" ${p.oled?'checked':''} aria-label="Preto OLED"><span></span></label></div></div>
-  <div class="card"><div class="tgl"><div><h2 style="margin:0 0 4px">Modo largo</h2><div class="mut">Usa a largura toda do ecrã em vez de uma coluna central, para caberem mais colunas e gráficos maiores em monitores grandes. Também o ligas no botão ao lado do modo de cor, no cabeçalho.</div></div>
-   <label class="switch"><input type="checkbox" id="lwide" ${p.wide?'checked':''} aria-label="Modo largo"><span></span></label></div></div>
+  <div class="card"><h2>Largura</h2><div class="mut" style="margin-bottom:10px">Até onde o conteúdo se estica em ecrãs grandes (a barra lateral não conta). Também mudas no botão ao lado do modo de cor: cada clique passa ao nível seguinte. No telemóvel não faz diferença.</div>
+   <div class="opts" role="radiogroup" aria-label="Largura">${UI.WIDTHS.map(([k,l,d])=>`<button type="button" class="opt lwide" role="radio" data-w="${k}" aria-checked="${p.wide===k}"><span><b>${l}</b><br><small>${esc(d)}</small></span></button>`).join('')}</div></div>
   <div class="mut" style="margin:-4px 2px 14px;font-size:12px">A aparência fica guardada na tua conta, por isso é igual em todos os dispositivos onde entras.</div>`;
 }
 // ---------- definições: formatos, cotações, dados, conta, utilizadores ----------
@@ -1887,7 +1895,7 @@ function renderFmt(){
 }
 function vDef(D){
   const sec=S.sec.def, f={data:()=>vData(D),acct:vAccount,users:()=>S.me&&S.me.admin?vUsers():vLook(),mkt:vMkt,about:vAbout}[sec]||vLook;
-  return subnav('def')+f();
+  return f();
 }
 // Definições › Cotações: registo dos pedidos ao Yahoo e teste de ligação (só administradores)
 async function loadMktLog(){ try{ S.mktLog=await api('market/log'); }catch(e){ S.mktLog={error:e.message}; } render(); }
@@ -1942,11 +1950,11 @@ function vUsers(){
 }
 function bindExtra(D,on){
   on('.lmode','click',e=>MealheiroUI.set({mode:e.currentTarget.dataset.m}));
-  on('.lthm','click',e=>MealheiroUI.set({theme:e.currentTarget.dataset.t}));
+  on('.lest','click',e=>MealheiroUI.set({estilo:e.currentTarget.dataset.e}));
   on('#loled','change',e=>MealheiroUI.set({oled:e.target.checked}));
-  on('#lwide','change',e=>MealheiroUI.set({wide:e.target.checked}));
+  on('.lwide','click',e=>MealheiroUI.set({wide:e.currentTarget.dataset.w}));
   on('#lcolreset','click',async()=>{ S.settings.colors={}; await saveSettings(); render(); toast('Os gráficos voltaram às cores do tema'); });
-  on('.who-out,#logout2','click',async()=>{ try{ await api('auth/logout',{method:'POST',body:{}}); }catch(_){} location.href='login'; });
+  on('.who-out,#logout2','click',logout);
   // formatos
   on('.bion','change',async e=>{ S.settings.parsers[e.target.dataset.k]=e.target.checked; await saveSettings(); render(); });
   on('.bian','change',async e=>{ const v=e.target.value.trim(); if(v) S.settings.accNames[e.target.dataset.k]=v; else delete S.settings.accNames[e.target.dataset.k]; await saveSettings(); toast('Nome da conta guardado (vale para as próximas importações)'); });
@@ -2106,14 +2114,16 @@ const IC={
  mov:'<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
  imp:'<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 18v-6"/><path d="m9 15 3-3 3 3"/>',
  def:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'};
-const NAV_L=[['resumo','Resumo'],['rend','Rendimentos'],['gastos','Despesas'],['inv','Património']];
-const NAV_R=[['mov','Movimentos'],['imp','Importar'],['def','Definições']];
-// endereços antigos que continuam a abrir a página certa
-const OLD_PATH={gastos:'gastos',investimentos:'inv'};
-const SUBS={mov:[['lista','Lista'],['cat','Categorias'],['rules','Regras']],
+IC.pat='<path d="M3 10l9-6 9 6"/><path d="M5 10v9h14v-9"/><path d="M10 19v-5h4v5"/>';
+IC.invs=IC.inv; IC.mais='<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>';
+// destinos da barra lateral (no telemóvel, os 4 primeiros vão para a barra de baixo, com «Mais» para o resto)
+// chaves internas: inv = Património, invs = Investimentos
+const NAV=[['resumo','Resumo'],['mov','Movimentos'],['inv','Património'],['invs','Investimentos'],['imp','Importar']];
+const NAV_IC={resumo:'resumo',mov:'mov',inv:'pat',invs:'invs',imp:'imp',def:'def'};
+const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rendimentos']],mov:[['lista','Lista'],['cat','Categorias'],['rules','Regras']],
   imp:[['imp','Importar ficheiros'],['bank','Bancos'],['fmt','Formatos de importação']],
   def:[['look','Aparência'],['data','Dados e cópias'],['acct','Conta'],['users','Utilizadores'],['mkt','Cotações'],['about','Sobre']]};
-const PATH={resumo:'resumo',rend:'rendimentos',gastos:'despesas',inv:'patrimonio',mov:'movimentos',imp:'importar',def:'definicoes'};
+const PATH={resumo:'resumo',inv:'patrimonio',invs:'investimentos',mov:'movimentos',imp:'importar',def:'definicoes'};
 // projeto no GitHub: código, novidades, problemas e licença
 const REPO='https://github.com/PauloGoncalves2002/mealheiro';
 const LINKS={changelog:REPO+'/blob/main/CHANGELOG.md',issues:REPO+'/issues',newIssue:REPO+'/issues/new',roadmap:REPO+'#roadmap',license:REPO+'/blob/main/LICENSE'};
@@ -2130,49 +2140,96 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={bank:'bancos',lista:'lista',contas:'contas',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'dados',acct:'conta',users:'utilizadores',mkt:'cotacoes',about:'sobre',watch:'watchlist'};
-const TITLE=Object.fromEntries([...NAV_L,...NAV_R]);
-// Património: a visão geral e uma sub-aba por conta de investimento e por bem
-const patAccs=()=>{ const L=(S.settings.accounts||[]).filter(a=>!a.hidden&&['invest','asset'].includes(accKind(a))); return [...L.filter(a=>accKind(a)==='invest'),...L.filter(a=>accKind(a)==='asset')]; };
-// (uma conta de outro tipo aberta pelo botão Detalhe aparece como sub-aba enquanto está aberta)
-const subsOf=tab=>{ if(tab!=='inv') return SUBS[tab]; const L=patAccs(), c=S.sec.inv, x=c&&c.startsWith('a:')&&accById(c.slice(2));
-  if(x&&!L.includes(x)) L.push(x); return [['geral','Visão geral'],...L.map(a=>['a:'+a.id,accIcon(a)+esc(a.name)]),['watch','Watchlist']]; };
+const SUBPATH={gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',contas:'contas',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'dados',acct:'conta',users:'utilizadores',mkt:'cotacoes',about:'sobre',watch:'watchlist'};
+const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
+// Investimentos: por agora uma aba por conta de investimento, mais a Watchlist
+const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
+const subsOf=tab=>tab==='invs'?[...invAccs().map(a=>['a:'+a.id,accIcon(a)+esc(a.name)]),['watch','Watchlist']]:tab==='inv'?null:SUBS[tab];
 const subPath=k=>k.startsWith('a:')?k.slice(2):SUBPATH[k];
 function subnav(tab){
-  const list=subsOf(tab).filter(([k])=>k!=='users'||(S.me&&S.me.admin));
+  const list=(subsOf(tab)||[]).filter(([k])=>k!=='users'||(S.me&&S.me.admin));
+  if(list.length<2) return '';
   return `<nav class="tabs" aria-label="Abas">${list.map(([k,l])=>`<button type="button" class="tab subsec${S.sec[tab]===k?' on':''}" data-t="${tab}" data-s="${k}" ${S.sec[tab]===k?'aria-current="page"':''}>${l}</button>`).join('')}</nav>`;
 }
-const hashOf=()=>'#/'+PATH[S.tab]+(subsOf(S.tab)&&S.sec[S.tab]&&S.sec[S.tab]!=='geral'?'/'+subPath(S.sec[S.tab]):'');
+const hashOf=()=>{ const s=S.sec[S.tab]; return '#/'+PATH[S.tab]+(s&&s!=='geral'&&(subsOf(S.tab)||S.tab==='inv')?'/'+subPath(s):''); };
+// uma conta de investimento abre nos Investimentos; as outras na sua página do Património
+function accDest(id){ const a=accById(id); return a&&accKind(a)==='invest'?['invs','a:'+id]:['inv','a:'+id]; }
 function fromHash(){
-  const [a,b]=location.hash.replace(/^#\/?/,'').split('/'), tab=Object.keys(PATH).find(k=>PATH[k]===a)||OLD_PATH[a];
-  if(!tab) return false; S.tab=tab; if(OLD_PATH[a]) setTimeout(()=>history.replaceState(null,'',hashOf()),0);
-  // no Património, as sub-abas são as contas (que podem ainda não ter carregado): fica o id e vê-se ao mostrar
-  if(tab==='inv'){ S.sec.inv=b==='watchlist'?'watch':b?'a:'+b:'geral'; return true; }
+  const [a,b]=location.hash.replace(/^#\/?/,'').split('/'), fix=()=>setTimeout(()=>history.replaceState(null,'',hashOf()),0);
+  // endereços antigos: #/despesas e #/rendimentos passaram a abas do Resumo; a Watchlist passou para os Investimentos
+  if(a==='despesas'||a==='gastos'||a==='rendimentos'){ S.tab='resumo'; S.sec.resumo=a==='rendimentos'?'rend':'gastos'; fix(); return true; }
+  if(a==='patrimonio'&&b==='watchlist'){ S.tab='invs'; S.sec.invs='watch'; fix(); return true; }
+  const tab=Object.keys(PATH).find(k=>PATH[k]===a); if(!tab) return false; S.tab=tab;
+  // as contas podem ainda não ter carregado: fica o id e decide-se ao mostrar (render)
+  if(tab==='inv'){ S.sec.inv=b?'a:'+b:'geral'; return true; }
+  if(tab==='invs'){ S.sec.invs=b==='watchlist'?'watch':b?'a:'+b:null; return true; }
   // Movimentos › Contas passou para a Visão geral do Património
-  if(tab==='mov'&&b==='contas'){ S.tab='inv'; S.sec.inv='geral'; setTimeout(()=>history.replaceState(null,'',hashOf()),0); return true; }
-  const sec=SUBS[tab]&&SUBS[tab].find(([k])=>SUBPATH[k]===b); if(sec) S.sec[tab]=sec[0];
+  if(tab==='mov'&&b==='contas'){ S.tab='inv'; S.sec.inv='geral'; fix(); return true; }
+  const sec=SUBS[tab]&&SUBS[tab].find(([k])=>SUBPATH[k]===b); S.sec[tab]=sec?sec[0]:SUBS[tab]?SUBS[tab][0][0]:S.sec[tab];
   return true;
 }
 function go(tab,sec){
+  if(tab==='rend'||tab==='gastos'){ sec=tab; tab='resumo'; }
+  if(tab==='resumo'&&!sec) sec='geral';
+  if(tab==='inv'&&sec==='watch') tab='invs';
+  if(tab==='inv'&&sec&&sec.startsWith('a:')) [tab,sec]=accDest(sec.slice(2));
   if(S.tab!==tab) S.dr={m:null,cat:null,sub:null,kind:null,from:null};
-  if(sec) S.sec[tab]=sec; S.tab=tab;
+  if(sec) S.sec[tab]=sec; else if(tab==='inv') S.sec.inv='geral'; S.tab=tab;
   if(tab==='def'&&S.sec.def==='users') S.users=null;
+  closePanel();
   if(location.hash!==hashOf()) history.pushState(null,'',hashOf());
   render(); window.scrollTo(0,0);
 }
-window.addEventListener('popstate',()=>{ if(fromHash()){ S.dr={m:null,cat:null,sub:null,kind:null,from:null}; render(); } });
-function navHtml(){
-  const btn=([k,l])=>`<button type="button" class="tabb${k==='def'?' gear':''}${S.tab===k?' on':''}" data-t="${k}" ${S.tab===k?'aria-current="page"':''} title="${l}" aria-label="${l}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>${k==='def'?'':`<span class="lb">${l}</span>`}</button>`;
-  return `<div class="ng">${NAV_L.map(btn).join('')}</div><div class="ng nr">${NAV_R.map(btn).join('')}</div>`;
+window.addEventListener('popstate',()=>{ if(fromHash()){ S.dr={m:null,cat:null,sub:null,kind:null,from:null}; closePanel(); render(); } });
+const svgIc=k=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
+// barra lateral: destinos em cima, contas agrupadas com o saldo ao meio, Definições e utilizador no fundo
+function sideHtml(D){
+  const cur=S.sec[S.tab]||'', curAcc=(S.tab==='inv'||S.tab==='invs')&&cur.startsWith('a:')?cur.slice(2):null;
+  const link=([k,l])=>`<a href="#/${PATH[k]}" class="${S.tab===k?'on':''}" data-t="${k}" ${S.tab===k?'aria-current="page"':''} title="${l}">${svgIc(NAV_IC[k])}<span>${l}</span></a>`;
+  const vis=D.wallet.filter(w=>!w.a.hidden), grp=w=>(KINDS_ACC[w.kind]||{}).g||'liq';
+  const accs=ACC_GROUPS.map(([g,l])=>{ const L=vis.filter(w=>grp(w)===g).sort((a,b)=>Math.abs(b.val||0)-Math.abs(a.val||0)); if(!L.length) return '';
+    return `<div class="ag"><span>${l}</span><b>${eur(sum(L,w=>w.val||0))}</b></div>${L.map(w=>`<a href="#/${PATH[accDest(w.a.id)[0]]}/${esc(w.a.id)}" class="ac${curAcc===w.a.id?' on':''}" data-acc="${esc(w.a.id)}"><span>${esc(w.a.name)}</span><b>${w.val==null?'–':eur(w.val)}</b></a>`).join('')}`; }).join('');
+  const me=S.me?esc(S.me.username):'';
+  return `<a class="brand" href="#/resumo" data-t="resumo"><i aria-hidden="true">M</i><span>Mealheiro</span></a>
+   <nav class="nv" aria-label="Páginas">${NAV.map(link).join('')}</nav>
+   ${accs?`<div class="sep acs"></div><div class="lab">Contas</div>${accs}`:''}
+   <div class="grow"></div>
+   <nav class="nv" aria-label="Definições">${link(['def','Definições'])}</nav>
+   ${me?`<div class="me"><span class="av" aria-hidden="true">${esc(me[0].toUpperCase())}</span><span class="nm">${me}</span><button type="button" class="who-out" title="Terminar sessão">Sair</button></div>`:''}`;
+}
+// telemóvel: barra de baixo; «Mais» abre Importar, Definições e a sessão
+function bnavHtml(){
+  const b=([k,l])=>`<button type="button" class="${S.tab===k?'on':''}" data-t="${k}" ${S.tab===k?'aria-current="page"':''}>${svgIc(NAV_IC[k])}<span>${l}</span></button>`;
+  return NAV.slice(0,4).map(b).join('')+`<button type="button" class="${['imp','def'].includes(S.tab)?'on':''}" id="bmore">${svgIc('mais')}<span>Mais</span></button>`;
+}
+function openMore(){
+  const it=(k,l)=>`<button type="button" data-t="${k}">${svgIc(NAV_IC[k])}${l}</button>`;
+  const pb=openPanel('Mais',`<div class="mlist">${it('imp','Importar')}${it('def','Definições')}<hr>
+    <div class="row" style="justify-content:space-between;margin:4px 10px"><span>Modo</span><div data-modesw></div></div>
+    ${S.me?`<hr><button type="button" class="who-out">${ico('x')}Terminar sessão (${esc(S.me.username)})</button>`:''}</div>`);
+  if(window.MealheiroUI) MealheiroUI.apply();
+  pb.querySelectorAll('[data-t]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.t)));
+  pb.querySelectorAll('.who-out').forEach(b=>b.addEventListener('click',logout));
+}
+async function logout(){ try{ await api('auth/logout',{method:'POST',body:{}}); }catch(_){} location.href='login'; }
+// título da página; numa conta, com o trilho «Património › Conta»
+function titleHtml(){
+  const sec=S.sec[S.tab]||'', a=S.tab==='inv'&&sec.startsWith('a:')&&accById(sec.slice(2));
+  if(a) return `<a href="#/patrimonio" class="crumb" data-t="inv">Património ›</a> ${accIcon(a)}${esc(a.name)}`;
+  return esc(TITLE[S.tab]||'');
 }
 function render(){
   CACHE=null; rebuildRules(); const D=derive();
-  $('#nav').innerHTML=navHtml();
-  const pg=$('#pg'); if(pg) pg.textContent=TITLE[S.tab]||'';
-  document.title=(S.tab==='resumo'?'':TITLE[S.tab]+' · ')+'Mealheiro';
+  // uma conta de investimento aberta por um endereço do Património passa para os Investimentos
+  if(S.tab==='inv'&&(S.sec.inv||'').startsWith('a:')){ const x=accById(S.sec.inv.slice(2)); if(!x) S.sec.inv='geral'; else if(accKind(x)==='invest'){ S.tab='invs'; S.sec.invs=S.sec.inv; S.sec.inv='geral'; history.replaceState(null,'',hashOf()); } }
+  if(S.tab==='invs'){ const L=subsOf('invs'); if(!L.some(([k])=>k===S.sec.invs)){ S.sec.invs=L[0][0]; history.replaceState(null,'',hashOf()); } }
+  $('#side').innerHTML=sideHtml(D); $('#bnav').innerHTML=bnavHtml();
+  const pg=$('#pg'); if(pg) pg.innerHTML=titleHtml();
+  const sub=(SUBS[S.tab]||subsOf(S.tab)||[]).find(([k])=>k===S.sec[S.tab]);
+  document.title=[sub&&sub[0]!=='geral'&&S.tab!=='invs'?sub[1]:'',TITLE[S.tab],'Mealheiro'].filter(Boolean).join(' · ');
   const vr=$('#ver'); if(vr) vr.innerHTML=S.version?`<a href="${LINKS.changelog}" target="_blank" rel="noopener" title="Novidades desta versão${S.build?' (build '+esc(S.build)+')':''}">Mealheiro v${esc(S.version)}${S.build?' · '+esc(S.build):''}</a><span aria-hidden="true">·</span><a href="${REPO}" target="_blank" rel="noopener" title="Código no GitHub" aria-label="Código no GitHub"><svg viewBox="0 0 16 16" aria-hidden="true">${GH_ICON}</svg></a>`:'';
-  const who=$('#who'); if(who) who.innerHTML=S.me?`<span class="mut">${esc(S.me.username)}</span> <button class="b pp who-out">Sair</button>`:'';
-  applyColors(); const v={resumo:vResumo,rend:vRend,gastos:vGastos,inv:vPat,mov:vMov,imp:vImp,def:vDef}[S.tab](D); $('#main').innerHTML=v; bind(D);
+  applyColors(); const RES={geral:vResumo,gastos:vGastos,rend:vRend};
+  const v={resumo:RES[S.sec.resumo]||vResumo,inv:vPat,invs:vInvs,mov:vMov,imp:vImp,def:vDef}[S.tab](D); $('#main').innerHTML=subnav(S.tab)+v; bind(D);
   if(S.scrollDr){ S.scrollDr=false; const el=$('#drill'); if(el){ const r=el.getBoundingClientRect(); if(r.top<0||r.top>innerHeight-120) el.scrollIntoView({block:'start'}); } }
   if(S.pendingSave&&!S.pendingCls){ S.pendingSave=false; saveSettings(); }
   if(S.pendingAcc&&!S.pendingCls){ const n=S.pendingAcc; S.pendingAcc=0; saveSettings().then(()=>logAdd(true,n+(n===1?' conta nova criada':' contas novas criadas')+' (vê Património)')); }
@@ -2183,7 +2240,9 @@ function render(){
 }
 function bind(D){
   const on=(s,ev,fn)=>document.querySelectorAll(s).forEach(e=>e.addEventListener(ev,fn));
-  on('#nav .tabb','click',e=>go(e.currentTarget.dataset.t));
+  on('#side [data-t],#bnav [data-t],#pg [data-t]','click',e=>{ e.preventDefault(); go(e.currentTarget.dataset.t); });
+  on('#side .ac','click',e=>{ e.preventDefault(); go(...accDest(e.currentTarget.dataset.acc)); });
+  on('#bmore','click',openMore);
   on('.subsec','click',e=>go(e.currentTarget.dataset.t,e.currentTarget.dataset.s));
   const goKpi=e=>go(e.currentTarget.dataset.go);
   on('.kpi[data-go]','click',goKpi); on('.kpi[data-go]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goKpi(e); } });

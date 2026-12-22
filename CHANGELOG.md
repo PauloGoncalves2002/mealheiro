@@ -10,6 +10,21 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.21.0 — 2026-12-22
+
+- Navegação nova: uma barra lateral com os destinos (Resumo, Movimentos, Património, Investimentos, Importar), as
+  contas agrupadas com o saldo de cada uma e, em baixo, Definições e o utilizador. Em ecrãs estreitos fica só com
+  os ícones; no telemóvel passa a uma barra de baixo com 5 entradas com nome (Resumo, Movimentos, Património,
+  Investimentos e Mais).
+- Despesas e Rendimentos passam a abas do Resumo (Visão geral · Despesas · Rendimentos). Os endereços antigos
+  (`#/despesas`, `#/rendimentos`) continuam a abrir a página certa.
+- Investimentos passa a destino próprio, com a Watchlist; por agora com o conteúdo de antes (uma aba por conta).
+  Cada conta abre na sua página, com o trilho «Património › Conta».
+- Estilos à escolha em Definições › Aparência: Calmo, Técnico, Arrojado, Papel, Nórdico e Vivo, cada um em claro e
+  escuro. Substituem os temas de cores. As letras vêm da própria app (sem pedidos a terceiros).
+- Largura com 3 níveis: Normal (1120 px), Média (1440 px) e Total. O botão ao lado do modo de cor passa ao nível
+  seguinte. O modo largo antigo passa a Total.
+
 ## 0.20.0 — 2026-12-22
 
 - Período: um só botão («Período: Ano até hoje · por mês») com os atalhos, as datas e o agrupamento, em vez de duas
