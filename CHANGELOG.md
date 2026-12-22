@@ -10,6 +10,18 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.26.0 — 2026-12-22
+
+- Investimentos juntam todas as contas de investimento, com filtro de conta e abas Visão geral · Posições ·
+  Operações · Watchlist. A visão geral mostra o valor, o custo e o lucro/prejuízo da carteira toda, o gráfico, as
+  maiores posições e o valor por conta; com uma conta escolhida, mostra a página completa dessa conta.
+- Página de cada título: valor, preço, custo, lucro/prejuízo, o gráfico do preço (quando há cotações do Yahoo),
+  as operações e as vendas.
+- O cartão Investimentos do Resumo conta todas as contas de investimento e a watchlist.
+- MCP: novas ferramentas portfolio, posicoes, titulo, listar_operacoes, registar_operacao, definir_simbolo e
+  atualizar_cotacoes; o resumo mostra a carteira e a watchlist. O cálculo da carteira está em `public/invest.js`
+  e é o mesmo na app e no MCP.
+
 ## 0.25.0 — 2026-12-22
 
 - Património › Visão geral: o património líquido em grande com a variação, o gráfico da evolução com 1 ano, 5 anos

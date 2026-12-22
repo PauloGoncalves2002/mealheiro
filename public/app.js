@@ -12,7 +12,7 @@ const PTM = {janeiro:1,fevereiro:2,março:3,marco:3,abril:4,maio:5,junho:6,julho
 const KINDS = {income:'Rendimento',expense:'Despesa',transfer:'Transf. própria',pass:'Terceiros (neutro)'};
 
 // ---------- estado ----------
-const S = { qmsg:"", sel:new Set(), batches:{}, settings:{rules:[],overrides:{},prices:{},eurusd:null,cats:null,splits:{},catAlias:{},subAlias:{},catDel:[],tickers:{},quotes:{}}, db:null, base:null, dbOk:false, tab:'resumo', sec:{resumo:'geral',mov:'lista',imp:'imp',def:'look',inv:'geral',invs:null}, range:'YTD', ser:{inc:true,exp:true,inv:false,bal:true}, gran:'m', det:'sub', hid:new Set(), segOpen:true, segCats:{income:[],expense:[]}, dr:{m:null,cat:null,sub:null,kind:null,from:null}, open:new Set(), sort:{k:'date',d:-1}, drLim:300, showCol:false, scrollDr:false, log:[], busy:'', split:null,
+const S = { qmsg:"", sel:new Set(), batches:{}, settings:{rules:[],overrides:{},prices:{},eurusd:null,cats:null,splits:{},catAlias:{},subAlias:{},catDel:[],tickers:{},quotes:{}}, db:null, base:null, dbOk:false, tab:'resumo', sec:{resumo:'geral',mov:'lista',imp:'imp',def:'look',inv:'geral',invs:'geral'}, range:'YTD', ser:{inc:true,exp:true,inv:false,bal:true}, gran:'m', det:'sub', hid:new Set(), segOpen:true, segCats:{income:[],expense:[]}, dr:{m:null,cat:null,sub:null,kind:null,from:null}, open:new Set(), sort:{k:'date',d:-1}, drLim:300, showCol:false, scrollDr:false, log:[], busy:'', split:null,
   from:null, to:null, f:{acc:'',kind:'',cat:'',q:'',m:''}, limit:150 };
 
 // ---------- categorias ----------
@@ -419,11 +419,7 @@ function migrateKinds(st){
 }
 const qtyFactor=as=>as.qsrc==='fx'&&METALS.includes(String(as.sym||'').toUpperCase())&&as.unit==='g'?1/OZ_G:1;
 // preço de um ativo numa data: último preço conhecido até lá (histórico de cotações e preços das operações)
-function priceAt(as,d,trs){ let p=null, pd='';
-  for(const h of (as.hist||[])) if(h.date<=d&&h.date>=pd&&h.price!=null){ p=h.price; pd=h.date; }
-  for(const t of trs) if(t.price!=null&&t.date<=d&&t.date>pd){ p=t.price; pd=t.date; }
-  if(d>=(as.priceDate||'9999')&&as.price!=null) p=as.price;
-  return p; }
+const priceAt=(as,d,trs)=>Invest.priceAt(as,d,trs);
 // posições de cada conta e o seu valor ao longo do tempo (em moeda base). Tudo o que está numa conta entra no
 // grupo do tipo da conta (o dinheiro parado numa corretora conta como investimento; o saldo do cartão como dívida).
 function buildWallet(D){
@@ -587,28 +583,8 @@ function linkOffsets(bank){
     b.offA=a.id; a.offAmt=r2((a.offAmt||0)+b.amount); (a.offBy||(a.offBy=[])).push(b.id); }
 }
 function investments(dg){
-  const tx = dg.slice().sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
-  const by={}, realized=[], feeYear={};
-  for(const t of tx){
-    const p = by[t.isin] || (by[t.isin]={isin:t.isin,name:t.product,ccy:t.priceCcy,lots:[],qty:0,fees:0,uncovered:0,realized:0,lastFx:null,lastPrice:null});
-    p.name=t.product; p.ccy=t.priceCcy; p.lastPrice=t.price; if(t.fx) p.lastFx=t.fx;
-    const fee = -((t.fee||0)+(t.autofx||0)); p.fees+=fee; const y=t.date.slice(0,4); feeYear[y]=(feeYear[y]||0)+fee;
-    if(t.qty>0){ p.lots.push({qty:t.qty,cost:-t.totalEur}); p.qty+=t.qty; }
-    else if(t.qty<0){
-      const q=-t.qty; let rem=q, cost=0;
-      while(rem>1e-9 && p.lots.length){ const l=p.lots[0], take=Math.min(l.qty,rem), c=l.cost*take/l.qty; cost+=c; l.cost-=c; l.qty-=take; rem-=take; if(l.qty<1e-9) p.lots.shift(); }
-      const cov=(q-rem)/q, proceeds=t.totalEur*cov; if(rem>1e-9) p.uncovered+=rem;
-      p.qty-=q; const pl=proceeds-cost; p.realized+=pl;
-      realized.push({proceeds0:proceeds,date:t.date,year:y,isin:t.isin,name:t.product,proceeds,cost,pl,uncovered:rem>1e-9});
-    }
-  }
-  const pos=Object.values(by);
-  const lastUsd = [...dg].reverse().find(t=>t.priceCcy==='USD' && t.fx);
-  const eurusd = S.settings.eurusd || (lastUsd?lastUsd.fx:null);
-  // capital líquido investido por mês
-  const flow={}; let cum=0; for(const t of tx){ const k=t.date.slice(0,7); flow[k]=(flow[k]||0)-t.totalEur; }
-  const keys=Object.keys(flow).sort(), series=[]; for(const k of keys){ cum+=flow[k]; series.push({k,v:cum,f:flow[k]}); }
-  return {pos,realized,feeYear,eurusd,series,n:tx.length};
+  const F=Invest.fifo(dg);
+  return {pos:F.pos,realized:F.realized,feeYear:F.feeYear,eurusd:S.settings.eurusd||F.eurusdTx,series:F.series,n:F.n};
 }
 
 // ---------- persistência (API do servidor) ----------
@@ -1111,7 +1087,7 @@ function vResumo(D){
   const inv=D.inv, months=monthsBetween(S.from,S.to).length||1;
   for(const t of D.bank) if(D.invIds.has(t.id)){ const m=M[bucketOf(t.date,g)]; if(m) m.inv+=D.invAmt(t); }
   const be=bucketEndBalances(D,keys,ends); for(const k of keys) M[k].bal=be[k];
-  const saved=sum(D.bank.filter(t=>D.invIds.has(t.id)),D.invAmt), ps=posSummary(D), netFlow=inv.series.length?inv.series.at(-1).v:0, profit=ps.val-netFlow;
+  // (os investimentos do Resumo contam todas as contas de investimento, mais abaixo)
   // avisos: cada um com o botão que o resolve
   const alerts=[]; const unp=D.bank.filter(t=>t.kind==='transfer'&&!D.paired.has(t.id));
   const unc=D.bank.filter(t=>t.category===OUT&&t.sub===NOCAT&&!t.manual).length;
@@ -1121,7 +1097,8 @@ function vResumo(D){
   for(const mo of Object.values(D.accs)){ if(mo.src!=='moey'||!mo.months.size) continue; const ms=[...mo.months].sort(), miss=monthsBetween(ms[0],ms.at(-1)).filter(m=>!mo.months.has(m)); if(miss.length) alerts.push(['Meses em falta em '+mo.name+': '+miss.map(mLabel).join(', '),'Importar','goimp2']); }
   const topE=catTotals(tx,'expense'), totE=sum(topE,x=>x[1].t), maxE=topE[0]?topE[0][1].t:1;
   const last=D.bank.slice().sort((a,b)=>b.date.localeCompare(a.date)||(b.order||0)-(a.order||0)).slice(0,8);
-  const rec=recurring(D), unpriced=ps.n-ps.priced;
+  const rec=recurring(D), iw=invAccs().map(a=>D.wallet.find(w=>w.a.id===a.id)).filter(Boolean), isecs=iw.flatMap(w=>invSecs(D,w)), iopen=isecs.filter(x=>x.open);
+  const ival=sum(iopen,x=>x.val||0), itot=isecs.every(x=>x.tot!=null)?sum(isecs,x=>x.tot):null, ibought=sum(isecs,x=>x.bought||0), unpriced=iopen.filter(x=>x.val==null).length, WL=Array.isArray(S.settings.watchlist)?S.settings.watchlist:[];
   const kp=(go,l,v,s,c)=>`<div class="kpi${go?' clk':''}" ${go?`data-go="${go}" role="link" tabindex="0"`:''}><div class="l">${l}</div><div class="v ${c||''}">${v}</div><div class="s">${s}</div></div>`;
   return `${alerts.map(([t,b,id])=>`<div class="warn alrt"><span>${ico('alert')}${esc(t)}</span><button type="button" class="b pp ${id}">${b} ${ico('right')}</button></div>`).join('')}
   <div class="fbar">${periodBar(D,true)}${hideBtn()}</div>
@@ -1142,8 +1119,8 @@ function vResumo(D){
   </div>
   <div class="cols">
    <div class="card"><div class="ch"><h2>Investimentos</h2><button type="button" class="lk" data-go2="invs">Abrir</button></div>
-    ${ps.n||saved?`<div class="big"><b>${eur(ps.val,0)}</b><span class="${cls(profit)}">${profit>=0?'+':''}${eur(profit,0)}${netFlow>0?' · '+(profit>=0?'+':'')+pct(profit/netFlow):''}</span></div>
-    <div class="mut">${ps.n} posições${unpriced?` · <span class="neg">${unpriced} sem preço atual</span>`:''} · ${eur(saved,0)} postos na corretora</div>`:'<div class="mut">Ainda sem investimentos.</div>'}</div>
+    ${iopen.length||isecs.length?`<div class="big"><b>${eur(ival,0)}</b>${itot!=null?`<span class="${cls(itot)}">${itot>=0?'+':''}${eur(itot,0)}${ibought>0?' · '+(itot>=0?'+':'')+pct(itot/ibought):''}</span>`:''}</div>
+    <div class="mut">${iopen.length} posições em ${iw.length} ${iw.length===1?'conta':'contas'}${unpriced?` · <span class="neg">${unpriced} sem preço atual</span>`:''}${WL.length?` · ${WL.length} na watchlist`:''}</div>`:'<div class="mut">Ainda sem investimentos.</div>'}</div>
    <div class="card"><div class="ch"><h2>Próximos e recorrentes</h2></div>
     ${rec.map(o=>`<div class="lr"><span class="t">${esc(o.name.slice(0,34))}<small>todos os meses, por volta do dia ${o.day}</small></span><b>${eur(-o.amt)}</b></div>`).join('')||'<div class="mut">Ainda não encontrei pagamentos que se repitam todos os meses.</div>'}</div>
   </div>`;
@@ -1248,12 +1225,8 @@ function tradesByAsset(accId){ const o={}; for(const t of (S.settings.trades||[]
   for(const k in o) o[k].sort((x,y)=>x.date.localeCompare(y.date)); return o; }
 // um ativo com operações à mão, até à data d: custo médio, lucro realizado nas vendas, valor (na moeda base).
 // Sem o preço de alguma operação, o custo e o lucro ficam por saber (null).
-function manualPL(as,trs,d){ let qty=0,cost=0,real=0,bought=0,known=true; const ev=[];
-  for(const t of trs){ if(t.date>d) break; const p=t.price, fee=+t.fee||0;
-    if(t.qty>0){ if(p==null) known=false; else { cost+=t.qty*p+fee; bought+=t.qty*p+fee; } qty+=t.qty; }
-    else if(t.qty<0&&qty>0){ const q=Math.min(-t.qty,qty), c=cost*q/qty; if(p==null) known=false; else { const r=q*p-fee-c; real+=r; ev.push({date:t.date,pl:r}); } cost-=c; qty-=q; } }
-  const open=qty>1e-9, pr=open?priceAt(as,d,trs):null, B=v=>known?toBase(v,as.ccy):null;
-  return {qty:open?qty:0,open,cost:open?B(cost):0,real:B(real),bought:B(bought),price:pr,val:open?(pr!=null?toBase(qty*pr,as.ccy):null):0,ev:known?ev.map(e=>({date:e.date,pl:toBase(e.pl,as.ccy)})):[]}; }
+function manualPL(as,trs,d){ const m=Invest.avgCost(trs,d), pr=m.open?priceAt(as,d,trs):null, B=v=>m.known?toBase(v,as.ccy):null;
+  return {qty:m.qty,open:m.open,cost:m.open?B(m.cost):0,real:B(m.real),bought:B(m.bought),price:pr,val:m.open?(pr!=null?toBase(m.qty*pr,as.ccy):null):0,ev:m.known?m.ev.map(e=>({date:e.date,pl:toBase(e.pl,as.ccy)})):[]}; }
 // todos os títulos de uma conta de investimento (DEGIRO e operações à mão), abertos e fechados, com o lucro
 // realizado (FIFO na DEGIRO, custo médio nas operações à mão), o não realizado e o total, na moeda base
 function invSecs(D,w){
@@ -1364,11 +1337,60 @@ function vPat(D){
   return a?vPatAcc(D,a):vPatGeral(D);
 }
 // Investimentos: a conta escolhida na aba (por agora o conteúdo de antes), ou a Watchlist
+// ---------- Investimentos: todas as contas de investimento juntas, com filtro de conta ----------
+function aggTimeline(D,ws){ const Ps=ws.map(w=>invTimeline(D,w)).filter(P=>P.length); if(Ps.length<2) return Ps[0]||[];
+  const ds=[...new Set(Ps.flatMap(P=>P.map(x=>x.d)))].sort(), ix=Ps.map(()=>-1);
+  return ds.map(d=>{ const o={d,real:0,cost:0,val:0,missing:0,by:{}}; Ps.forEach((P,i)=>{ while(ix[i]+1<P.length&&P[ix[i]+1].d<=d) ix[i]++; const g=ix[i]>=0?P[ix[i]]:null; if(!g) return; o.real+=g.real; o.cost+=g.cost; o.val+=g.val; o.missing+=g.missing||0; Object.assign(o.by,g.by); }); o.unreal=o.val-o.cost; return o; }); }
+// operações de compra e venda das contas escolhidas (DEGIRO em euros, à mão na moeda do ativo)
+function invOps(D,ws,key){ const out=[];
+  for(const w of ws){ if(isDegiroAcc(w.a)) for(const t of D.dg) if(!key||t.isin===key) out.push({date:t.date,name:t.product,key:t.isin,acc:w.a,qty:t.qty,price:t.price,ccy:t.priceCcy,total:t.totalEur,tccy:'EUR',fee:-((t.fee||0)+(t.autofx||0))});
+    for(const t of (S.settings.trades||[])) if(t.acc===w.a.id&&(!key||t.asset===key)){ const as=assetById(t.asset); if(!as) continue; out.push({date:t.date,name:as.name,key:as.id,acc:w.a,qty:t.qty,price:t.price,ccy:as.ccy,total:t.price!=null?-(t.qty*t.price)-(+t.fee||0):null,tccy:as.ccy,fee:+t.fee||0,note:t.note}); } }
+  return out.sort((a,b)=>b.date.localeCompare(a.date)); }
+function opsTable(L){ return L.length?`<div class="tw"><table><thead><tr><th>Data</th><th>Título</th><th>Conta</th><th>Operação</th><th class="n">Quantidade</th><th class="n">Preço</th><th class="n">Total</th></tr></thead><tbody>
+  ${L.map(o=>`<tr><td>${fdate(o.date)}</td><td><button type="button" class="mopen tgo" data-k="${esc(o.key)}">${esc(o.name.slice(0,40))}</button></td><td>${esc(o.acc.name)}</td><td><span class="pill">${o.qty>0?'Compra':'Venda'}</span>${o.note?` <span class="mut">${esc(o.note)}</span>`:''}</td><td class="n">${numFmt(Math.abs(o.qty),6)}</td><td class="n">${o.price!=null?money(o.price,o.ccy):'–'}</td><td class="n ${o.total!=null?cls(o.total):''}">${o.total!=null?money(o.total,o.tccy):'–'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="mut">Sem operações.</div>'; }
 function vInvs(D){
-  const sec=S.sec.invs||'watch';
-  if(sec==='watch') return vWatch();
-  const a=accById(sec.slice(2)), w=a&&D.wallet.find(x=>x.a.id===a.id);
-  return w?invView(D,w):'<div class="card mut">Conta sem dados.</div>';
+  const sec=S.sec.invs||'geral'; if(sec==='watch') return vWatch();
+  const accs=invAccs(), ws=accs.map(a=>D.wallet.find(w=>w.a.id===a.id)).filter(Boolean);
+  if(!ws.length) return emptyBox('Ainda sem contas de investimento','Importa as transações da DEGIRO ou cria uma conta de investimento no Património para registares operações à mão.','#goimp Importar');
+  const one=S.invAcc?ws.find(w=>w.a.id===S.invAcc):null; if(S.invAcc&&!one) S.invAcc='';
+  const sel=one?[one]:ws, manual=one&&!isDegiroAcc(one.a);
+  const bar=`<div class="fbar">${ws.length>1?fpill('invacc','Conta',S.invAcc,ws.map(w=>[w.a.id,w.a.name])):`<span class="mut">${esc(ws[0].a.name)}</span>`}${manual?`<span data-acc="${esc(one.a.id)}" style="margin-left:auto"><button class="b pri acctrade">${ico('plus')} Operação</button></span>`:''}</div>`;
+  const secs=sel.flatMap(w=>invSecs(D,w).map(x=>({...x,w})));
+  if(sec.startsWith('t:')) return vTitulo(D,ws,secs,sec.slice(2));
+  if(sec==='ops') return bar+`<div class="card">${opsTable(invOps(D,sel))}</div>`;
+  const open=secs.filter(x=>x.open), totV=sum(open,x=>x.val||0);
+  if(sec==='pos'){ const sh=S.allClosed, L=secs.filter(x=>x.open||sh).sort((a,b)=>(b.val||0)-(a.val||0)||a.name.localeCompare(b.name)), n=v=>v==null?'–':eur(v), pc=v=>v==null?'':` <span class="mut" style="font-size:11px">${pct(v)}</span>`;
+    return bar+`<div class="card"><div class="ch"><h2>Posições</h2><label class="row" style="margin:0;gap:6px;font-size:13px"><input type="checkbox" id="allclosed" ${sh?'checked':''}> Mostrar as fechadas (${secs.length-open.length})</label></div>
+     ${L.length?`<div class="tw"><table><thead><tr><th>Título</th>${one?'':'<th>Conta</th>'}<th class="n">Quantidade</th><th class="n">Preço</th><th class="n">Valor</th><th class="n">Peso</th><th class="n">L/P não realizado</th><th class="n">L/P total</th></tr></thead><tbody>
+     ${L.map(x=>`<tr class="${x.open?'':'mut'}"><td><button type="button" class="mopen tgo" data-k="${esc(x.key)}">${esc(x.name.slice(0,44))}</button>${x.open?'':' <span class="pill">fechada</span>'}</td>${one?'':`<td>${esc(x.w.a.name)}</td>`}<td class="n">${x.open?numFmt(x.qty,6):''}</td><td class="n">${x.open&&x.price!=null?money(x.price,x.ccy):x.open?'<span class="neg">sem preço</span>':''}</td><td class="n"><b>${x.open?n(x.val):''}</b></td><td class="n">${x.open&&totV>0&&x.val!=null?pct(x.val/totV):''}</td><td class="n ${x.unreal?cls(x.unreal):''}">${x.open?n(x.unreal)+(x.unreal!=null&&x.cost>0?pc(x.unreal/x.cost):''):''}</td><td class="n ${x.tot?cls(x.tot):''}"><b>${n(x.tot)}</b>${pc(x.pct)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="mut">Sem posições abertas.</div>'}
+     <div class="mut" style="margin-top:6px">Os preços e os símbolos do Yahoo de cada título da DEGIRO editam-se na página da conta (filtro Conta › ${esc((ws.find(w=>isDegiroAcc(w.a))||ws[0]).a.name)}).</div></div>`; }
+  // Visão geral: uma conta escolhida mostra a página completa da conta
+  if(one) return bar+invView(D,one);
+  const S0=f=>{ let t=0; for(const x of secs){ const v=f(x); if(v==null) return null; t+=v; } return t; };
+  const val=S0(x=>x.val), cost=S0(x=>x.open?x.cost:0), real=S0(x=>x.real), unreal=S0(x=>x.unreal), tot=real!=null&&unreal!=null?real+unreal:null, bought=sum(secs,x=>x.bought||0);
+  const P=aggTimeline(D,sel), I=D.inv, mode=S.invMode==='pl'?'pl':'val';
+  const ev=[...(I.n?I.realized.map(r=>({date:r.date,pl:toBase(r.pl,'EUR')})):[]),...secs.flatMap(x=>x.ev||[])];
+  const k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${c&&v!=null?cls(v):''}">${v==null?'–':eur(v,0)}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
+  const byAcc=ws.map(w=>[w,sum(secs.filter(x=>x.w===w&&x.open),x=>x.val||0)]).sort((a,b)=>b[1]-a[1]), mxA=Math.max(1,...byAcc.map(x=>x[1]));
+  const top=open.slice().sort((a,b)=>(b.val||0)-(a.val||0)).slice(0,6), mxT=Math.max(1,...top.map(x=>x.val||0)), unp=open.filter(x=>x.val==null).length;
+  const rg=`<div class="row" style="gap:4px;margin:0">${RANGES.map(([k,l])=>`<button class="b pp rg ${S.range===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div>`;
+  return bar+`<div class="grid">${k('Valor da carteira',val,open.length+(open.length===1?' posição':' posições')+(unp?` · <span class="neg">${unp} sem preço</span>`:''))}${k('Custo',cost)}${k('L/P não realizado',unreal,unreal!=null&&cost>0?pct(unreal/cost):'',1)}${k('L/P realizado',real,'',1)}${k('L/P total',tot,tot!=null&&bought>0?pct(tot/bought)+' do que compraste':'',1)}</div>
+  <div class="card"><div class="row" style="justify-content:space-between">${seg('Gráfico',[['val','Valor'],['pl','Lucro/prejuízo']],mode,'imode2')}${rg}</div>${invChart(P,ev,bought,mode)}</div>
+  <div class="cols"><div class="card"><div class="ch"><h2>Maiores posições</h2><button type="button" class="lk" data-gos2="pos">Ver todas</button></div>${top.map(x=>`<div class="hb tgo" data-k="${esc(x.key)}" role="link" tabindex="0" style="cursor:pointer"><div class="hbt"><span>${esc(x.name.slice(0,36))}</span><b>${x.val!=null?eur(x.val,0):'–'}${totV>0&&x.val!=null?` <small class="mut">${pct(x.val/totV)}</small>`:''}</b></div><div class="hbb"><i style="width:${((x.val||0)/mxT*100).toFixed(1)}%;background:var(--cv)"></i></div></div>`).join('')||'<div class="mut">Sem posições abertas.</div>'}</div>
+   <div class="card"><div class="ch"><h2>Por conta</h2></div>${byAcc.map(([w,v])=>`<div class="hb fpick" data-f="invacc" data-v="${esc(w.a.id)}" role="button" tabindex="0" style="cursor:pointer"><div class="hbt"><span>${esc(w.a.name)}</span><b>${eur(v,0)}</b></div><div class="hbb"><i style="width:${(v/mxA*100).toFixed(1)}%;background:var(--cv)"></i></div></div>`).join('')}</div></div>`;
+}
+// página de um título: a posição, o preço, as operações e as vendas
+function vTitulo(D,ws,secs,key){
+  const x=secs.find(s=>s.key===key)||ws.flatMap(w=>invSecs(D,w).map(s=>({...s,w}))).find(s=>s.key===key);
+  const back=`<button type="button" class="b setback" data-gos2="pos" style="display:inline-flex">${ico('left')} Posições</button>`;
+  if(!x) return back+emptyBox('Título não encontrado','Este título já não aparece em nenhuma conta de investimento.','');
+  const it=x.dg&&S.mkt&&S.mkt.items&&S.mkt.items[x.dg.isin], k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${c&&typeof c==='number'?cls(c):''}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
+  const sells=x.dg?D.inv.realized.filter(r=>r.isin===x.key):(x.ev||[]).map(e=>({date:e.date,pl:e.pl}));
+  return back+pageHead(esc(x.name),{sub:[esc(x.w.a.name),x.dg?esc(x.dg.isin):'',x.dg&&S.settings.quotes[x.dg.isin]?esc(S.settings.quotes[x.dg.isin].sym||''):x.asset&&x.asset.sym?esc(x.asset.sym):''].filter(Boolean).join(' · ')})+
+  `<div class="grid">${k('Valor',x.open?(x.val!=null?eur(x.val):'sem preço'):'fechada',x.open?numFmt(x.qty,6)+' unidades':'')}${k('Preço',x.open&&x.price!=null?money(x.price,x.ccy):'–',x.open&&x.dg&&S.settings.quotes[x.dg.isin]?'a '+fdate(S.settings.quotes[x.dg.isin].date):'')}${k('Custo',x.open&&x.cost!=null?eur(x.cost):'–')}${k('L/P não realizado',x.unreal!=null?eur(x.unreal):'–',x.unreal!=null&&x.cost>0?pct(x.unreal/x.cost):'',x.unreal||0)}${k('L/P total',x.tot!=null?eur(x.tot):'–',x.pct!=null?pct(x.pct)+' do que compraste':'',x.tot||0)}</div>
+  ${it&&it.prices&&it.prices.length>1?`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Preço</h2><div class="row" style="gap:4px;margin:0">${WRANGES.map(([k,l])=>`<button class="b pp wrange ${(S.wRange||'1A')===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div></div>${watchChart({sym:it.symbol,name:x.name,ccy:it.currency},it)}</div>`:''}
+  <div class="card"><h2>Operações</h2>${opsTable(invOps(D,[x.w],x.key))}</div>
+  ${sells.length?`<div class="card"><h2>Vendas</h2><div class="tw"><table><thead><tr><th>Data</th>${x.dg?'<th class="n">Vendido</th><th class="n">Custo</th>':''}<th class="n">Lucro</th></tr></thead><tbody>${sells.map(s=>`<tr><td>${fdate(s.date)}</td>${x.dg?`<td class="n">${eur(toBase(s.proceeds,'EUR'))}</td><td class="n">${eur(toBase(s.cost,'EUR'))}</td>`:''}<td class="n ${cls(s.pl)}">${eur(x.dg?toBase(s.pl,'EUR'):s.pl)}</td></tr>`).join('')}</tbody></table></div></div>`:''}`;
 }
 function vPatGeral(D){
   const W=D.wallet, vis=W.filter(w=>!w.a.hidden), hid=W.filter(w=>w.a.hidden), tot=sum(vis,w=>w.val||0), G=g=>sum(vis,w=>w.byG[g]||0);
@@ -2235,6 +2257,7 @@ const NAV=[['resumo','Resumo'],['mov','Movimentos'],['inv','Património'],['invs
 const NAV_IC={resumo:'resumo',mov:'mov',inv:'pat',invs:'invs',imp:'imp',def:'def'};
 const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rendimentos']],mov:[['lista','Todos'],['rever','Por rever'],['cat','Categorias'],['rules','Regras']],
   imp:[['imp','Ficheiros'],['bank','Bancos'],['hist','Histórico'],['fmt','Formatos']],
+  invs:[['geral','Visão geral'],['pos','Posições'],['ops','Operações'],['watch','Watchlist']],
   def:null};
 // Definições: um menu por grupos (o grupo Administração só aparece ao administrador)
 const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios']]],
@@ -2260,18 +2283,18 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={rever:'por-rever',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',contas:'contas',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',watch:'watchlist'};
+const SUBPATH={pos:'posicoes',ops:'operacoes',watch:'watchlist',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',contas:'contas',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',watch:'watchlist'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
 // Investimentos: por agora uma aba por conta de investimento, mais a Watchlist
 const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
-const subsOf=tab=>tab==='invs'?[...invAccs().map(a=>['a:'+a.id,accIcon(a)+esc(a.name)]),['watch','Watchlist']]:tab==='inv'?null:SUBS[tab];
+const subsOf=tab=>tab==='inv'?null:SUBS[tab];
 const subPath=k=>k.startsWith('a:')?k.slice(2):SUBPATH[k];
 function subnav(tab){
   const list=(subsOf(tab)||[]).filter(([k])=>k!=='users'||(S.me&&S.me.admin));
   if(list.length<2) return '';
   return `<nav class="tabs" aria-label="Abas">${list.map(([k,l])=>`<button type="button" class="tab subsec${S.sec[tab]===k?' on':''}" data-t="${tab}" data-s="${k}" ${S.sec[tab]===k?'aria-current="page"':''}>${l}</button>`).join('')}</nav>`;
 }
-const hashOf=()=>{ const s=S.sec[S.tab]; if(S.tab==='def') return '#/definicoes'+(s?'/'+SUBPATH[s]:''); return '#/'+PATH[S.tab]+(s&&s!=='geral'&&(subsOf(S.tab)||S.tab==='inv')?'/'+subPath(s):''); };
+const hashOf=()=>{ const s=S.sec[S.tab]; if(S.tab==='invs') return '#/investimentos'+(s&&s.startsWith('t:')?'/titulo/'+encodeURIComponent(s.slice(2)):s&&s!=='geral'?'/'+SUBPATH[s]:S.invAcc?'/'+S.invAcc:''); if(S.tab==='def') return '#/definicoes'+(s?'/'+SUBPATH[s]:''); return '#/'+PATH[S.tab]+(s&&s!=='geral'&&(subsOf(S.tab)||S.tab==='inv')?'/'+subPath(s):''); };
 // uma conta de investimento abre nos Investimentos; as outras na sua página do Património
 function accDest(id){ const a=accById(id); return a&&accKind(a)==='invest'?['invs','a:'+id]:['inv','a:'+id]; }
 function fromHash(){
@@ -2282,7 +2305,7 @@ function fromHash(){
   const tab=Object.keys(PATH).find(k=>PATH[k]===a); if(!tab) return false; S.tab=tab;
   // as contas podem ainda não ter carregado: fica o id e decide-se ao mostrar (render)
   if(tab==='inv'){ S.sec.inv=b?'a:'+b:'geral'; return true; }
-  if(tab==='invs'){ S.sec.invs=b==='watchlist'?'watch':b?'a:'+b:null; return true; }
+  if(tab==='invs'){ const c=location.hash.split('/')[3], s=SUBS.invs.find(([k])=>SUBPATH[k]===b); S.invAcc=s||b==='titulo'||!b?S.invAcc||'':b; S.sec.invs=b==='titulo'&&c?'t:'+decodeURIComponent(c):s?s[0]:'geral'; if(!s&&b&&b!=='titulo') S.invAcc=b; return true; }
   // Definições: endereços antigos (conta, dados) e o menu sem página escolhida (no telemóvel mostra a lista)
   if(tab==='def'){ const old={conta:'perfil',dados:'data'}[b]; const sec=old||(SUBS.def.find(([k])=>SUBPATH[k]===b)||[])[0]; S.sec.def=sec||''; if(old) fix(); return true; }
   // Movimentos › Contas passou para a Visão geral do Património
@@ -2307,7 +2330,7 @@ window.addEventListener('popstate',()=>{ if(fromHash()){ S.dr={m:null,cat:null,s
 const svgIc=k=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
 // barra lateral: destinos em cima, contas agrupadas com o saldo ao meio, Definições e utilizador no fundo
 function sideHtml(D){
-  const cur=S.sec[S.tab]||'', curAcc=(S.tab==='inv'||S.tab==='invs')&&cur.startsWith('a:')?cur.slice(2):null;
+  const cur=S.sec[S.tab]||'', curAcc=S.tab==='invs'?S.invAcc||null:S.tab==='inv'&&cur.startsWith('a:')?cur.slice(2):null;
   const link=([k,l])=>`<a href="#/${PATH[k]}" class="${S.tab===k?'on':''}" data-t="${k}" ${S.tab===k?'aria-current="page"':''} title="${l}">${svgIc(NAV_IC[k])}<span>${l}</span></a>`;
   const vis=D.wallet.filter(w=>!w.a.hidden), grp=w=>(KINDS_ACC[w.kind]||{}).g||'liq';
   const accs=ACC_GROUPS.map(([g,l])=>{ const L=vis.filter(w=>grp(w)===g).sort((a,b)=>Math.abs(b.val||0)-Math.abs(a.val||0)); if(!L.length) return '';
@@ -2345,7 +2368,7 @@ function render(){
   CACHE=null; rebuildRules(); const D=derive();
   // uma conta de investimento aberta por um endereço do Património passa para os Investimentos
   if(S.tab==='inv'&&(S.sec.inv||'').startsWith('a:')){ const x=accById(S.sec.inv.slice(2)); if(!x) S.sec.inv='geral'; else if(accKind(x)==='invest'){ S.tab='invs'; S.sec.invs=S.sec.inv; S.sec.inv='geral'; history.replaceState(null,'',hashOf()); } }
-  if(S.tab==='invs'){ const L=subsOf('invs'); if(!L.some(([k])=>k===S.sec.invs)){ S.sec.invs=L[0][0]; history.replaceState(null,'',hashOf()); } }
+  if(S.tab==='invs'){ const s=S.sec.invs||''; if(s.startsWith('a:')){ S.invAcc=s.slice(2); S.sec.invs='geral'; history.replaceState(null,'',hashOf()); } else if(!s.startsWith('t:')&&!SUBS.invs.some(([k])=>k===s)){ S.sec.invs='geral'; history.replaceState(null,'',hashOf()); } }
   $('#side').innerHTML=sideHtml(D); $('#bnav').innerHTML=bnavHtml();
   const pg=$('#pg'); if(pg) pg.innerHTML=titleHtml();
   const sub=(SUBS[S.tab]||subsOf(S.tab)||[]).find(([k])=>k===S.sec[S.tab]);
@@ -2427,7 +2450,12 @@ function bind(D){
   on('.dcat','change',async e=>{ const id=e.target.closest('tr').dataset.id, t=D.bank.find(x=>x.id===id); if(!t) return; const [c,s]=splitKey(e.target.value); S.settings.overrides[id]={category:c,sub:s,kind:t.kind}; await saveSettings(); render(); toast('Categoria alterada: '+label(c,s)); });
   on('.per','click',e=>{ [S.from,S.to]=presetRange(e.currentTarget.dataset.p,D); render(); });
   on('#pf','change',e=>{S.from=e.target.value||S.from;render();}); on('#pt','change',e=>{S.to=e.target.value||S.to;render();});
-  on('.fpick','click',e=>{ const b=e.currentTarget; S.f[b.dataset.f]=b.dataset.v; S.limit=150; S.sel.clear(); render(); });
+  on('.fpick[data-f=invacc]','click',e=>{ S.invAcc=e.currentTarget.dataset.v; if(S.sec.invs.startsWith('t:')) S.sec.invs='geral'; history.replaceState(null,'',hashOf()); render(); });
+  on('.tgo','click',e=>go('invs','t:'+e.currentTarget.dataset.k));
+  on('[data-gos2]','click',e=>go('invs',e.currentTarget.dataset.gos2));
+  on('#allclosed','change',e=>{ S.allClosed=e.target.checked; render(); });
+  on('.imode2','click',e=>{ S.invMode=e.currentTarget.dataset.v; render(); });
+  on('.fpick:not([data-f=invacc])','click',e=>{ const b=e.currentTarget; S.f[b.dataset.f]=b.dataset.v; S.limit=150; S.sel.clear(); render(); });
   on('#fclr','click',()=>{ S.f={acc:'',kind:'',cat:'',q:'',m:''}; S.limit=150; render(); });
   on('.mopen','click',e=>openMov(D,e.currentTarget.closest('tr').dataset.id));
   on('#fq','change',e=>{S.f.q=e.target.value;S.limit=150;render();}); on('#more','click',()=>{S.limit+=300;render();});

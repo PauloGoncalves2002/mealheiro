@@ -86,6 +86,28 @@ const TOOLS = [
     description: 'Lê as definições guardadas, inteiras ou só uma parte. Chaves principais: ' + SETTINGS_ROOT_KEYS.join(', ') +
       '. accounts = contas; assets/trades/vals = ativos, operações e valores registados (investimentos, bens, dívidas); fx = câmbios; prices/quotes = cotações; formats = formatos de importação; overrides = classificação de cada movimento por id; splits = divisões; offsets = abates. A chave da Alpha Vantage nunca é mostrada.',
     inputSchema: S.obj({ caminho: S.str('Caminho separado por pontos, ex.: "accounts", "accounts.0", "rules.3.conds". Vazio = tudo.') }) },
+  { name: 'portfolio', ro: true, title: 'Ver a carteira de investimentos',
+    description: 'A carteira toda (DEGIRO e operações registadas à mão, todas as contas de investimento): valor, custo, lucro/prejuízo realizado e não realizado, rentabilidade, as posições abertas ordenadas por valor (com o peso) e um resumo da watchlist. Valores na moeda base com os preços guardados (usa atualizar_cotacoes para os renovar).',
+    inputSchema: S.obj({ conta: S.str('Só esta conta de investimento (nome ou id).') }) },
+  { name: 'posicoes', ro: true, title: 'Listar posições',
+    description: 'Todas as posições, abertas e (opcionalmente) fechadas, com quantidade, preço na moeda do título, custo, valor, L/P realizado e não realizado, rentabilidade e peso. Valores na moeda base.',
+    inputSchema: S.obj({ conta: S.str('Só esta conta (nome ou id).'), fechadas: S.bool('Incluir as posições fechadas (por omissão não).'), ordenar: S.str('valor (omissão), lp, rentabilidade ou nome.') }) },
+  { name: 'titulo', ro: true, title: 'Ver um título da carteira',
+    description: 'Um título (ISIN, símbolo do Yahoo ou parte do nome): a posição, todas as operações (compras, vendas, comissões) e as vendas com o lucro de cada uma.',
+    inputSchema: S.obj({ titulo: S.str('ISIN, símbolo ou parte do nome.') }, ['titulo']) },
+  { name: 'listar_operacoes', ro: true, title: 'Listar operações de investimento',
+    description: 'Compras e vendas (da DEGIRO e registadas à mão), da mais recente para a mais antiga. Quantidade negativa = venda; valor em euros na DEGIRO, na moeda do ativo nas operações à mão.',
+    inputSchema: S.obj({ conta: S.str('Só esta conta.'), titulo: S.str('Só este título (ISIN, símbolo ou parte do nome).'), desde: S.str('AAAA-MM-DD'), ate: S.str('AAAA-MM-DD'), limite: S.num('Máximo de operações (omissão 200).') }) },
+  { name: 'registar_operacao', title: 'Registar uma compra ou venda',
+    description: 'Regista uma operação à mão numa conta de investimento (não DEGIRO: essas vêm da importação). O ativo é procurado pelo nome ou símbolo; se não existir, é criado com classe, moeda e símbolo indicados. Quantidade negativa = venda.',
+    inputSchema: S.obj({ conta: S.str('Conta de investimento (nome ou id).'), ativo: S.str('Nome ou símbolo do ativo.'), data: S.str('AAAA-MM-DD'), quantidade: S.num('Unidades; negativo para vender.'), preco: S.num('Preço por unidade na moeda do ativo.'),
+      comissao: S.num('Comissão (na moeda do ativo).'), classe: S.str('Para ativos novos: security, crypto ou metal.'), moeda: S.str('Para ativos novos: EUR, USD…'), simbolo: S.str('Para ativos novos: símbolo do Yahoo.') }, ['conta', 'ativo', 'data', 'quantidade', 'preco']) },
+  { name: 'definir_simbolo', title: 'Definir o símbolo do Yahoo de um título da DEGIRO',
+    description: 'Fixa o símbolo do Yahoo Finance usado para as cotações de um título da DEGIRO (por ISIN). Vazio volta à escolha automática pelo ISIN.',
+    inputSchema: S.obj({ isin: S.str('ISIN do título.'), simbolo: S.str('Símbolo do Yahoo (ex.: VWCE.DE); vazio = automático.') }, ['isin']) },
+  { name: 'atualizar_cotacoes', title: 'Atualizar as cotações da carteira',
+    description: 'Pede ao Yahoo Finance os preços de hoje das posições abertas da DEGIRO e guarda-os (como o botão «Atualizar cotações» da app). Devolve quantas ficaram com preço e as que falharam.',
+    inputSchema: S.obj({}) },
   { name: 'watchlist', ro: true, title: 'Ver a watchlist de investimentos',
     description: 'Ativos que o utilizador segue sem os ter (ações, ETF, índices, cripto, câmbios), com o último preço do Yahoo Finance na moeda do ativo e a variação no dia, num mês, no ano (YTD), num ano e em 5 anos, o mínimo e máximo de 52 semanas, o preço alvo e a variação desde que foi acrescentado.',
     inputSchema: S.obj({ atualizar: S.bool('Pedir preços novos ao Yahoo em vez de usar a cache (no máximo a cada 10 minutos).') }) },
@@ -296,6 +318,8 @@ function create(ctx) {
       sem_categoria: movs.filter(t => t.category === R.OUT && t.sub === R.NOCAT).length, por_guardar: movs.filter(t => t.how === 'pending').length,
       importacoes: d.batches.length, ordens_degiro: R.mergedRows(d.batches).filter(r => r.src === 'degiro').length,
       categorias: (d.st.cats || []).length, regras: (d.st.rules || []).length, formatos_personalizados: (d.st.formats || []).length,
+      carteira: (() => { const P = Invest.portfolio(d.st, R.mergedRows(d.batches).filter(x => x.src === 'degiro')), t = P.totals; return t.open || t.closed ? { valor: t.val == null ? null : Math.round(t.val * 100) / 100, posicoes_abertas: t.open, sem_preco: t.unpriced, nota: 'Usa portfolio, posicoes e titulo para o detalhe.' } : null; })(),
+      watchlist: Array.isArray(d.st.watchlist) ? d.st.watchlist.map(w => w.sym) : [],
       ...(d.raw ? {} : { aviso: 'Ainda não há definições guardadas: abre a app no browser uma vez.' }),
     };
   };
@@ -382,6 +406,86 @@ function create(ctx) {
     if (act === 'editar') { setOpt(L[i]); await saveSettings(u, st); return { ok: true, ativo: L[i] }; }
     if (act === 'remover') { const [w] = L.splice(i, 1); await saveSettings(u, st); return { ok: true, removido: w }; }
     fail('Ação: adicionar, editar, remover ou pesquisar');
+  };
+  // ---------- carteira ----------
+  const dgRows = (batches) => R.mergedRows(batches).filter(x => x.src === 'degiro');
+  const r2 = v => v == null ? null : Math.round(v * 100) / 100, pc = v => v == null ? null : Math.round(v * 10000) / 100;
+  async function pf(u, conta) {
+    const d = await load(u), st = d.st, P = Invest.portfolio(st, dgRows(d.batches));
+    if (conta) { const a = accRequired(st, conta); P.positions = P.positions.filter(x => x.acc === a.id); }
+    return { d, st, P };
+  }
+  const outPos = x => ({ id: x.key, nome: x.name, isin: x.isin || null, simbolo: x.symbol || null, conta: x.accName, classe: x.cls, aberta: x.open, quantidade: x.qty, moeda: x.ccy,
+    preco: x.price, data_preco: x.priceDate, custo: r2(x.cost), valor: r2(x.val), peso_pct: pc(x.weight), lp_nao_realizado: r2(x.unreal), lp_realizado: r2(x.real), lp_total: r2(x.tot), rentabilidade_pct: pc(x.pct),
+    ...(x.val == null && x.open ? { aviso: 'sem preço atual' } : {}), ...(x.incomplete ? { aviso: 'histórico incompleto (vendas sem compra no ficheiro)' } : {}) });
+  const findPos = (P, q) => { const n = R.norm(q); return P.positions.find(x => x.isin === q || x.key === q) || P.positions.find(x => x.symbol && x.symbol.toUpperCase() === String(q).toUpperCase()) || P.positions.find(x => R.norm(x.name).includes(n)); };
+  H.portfolio = async (u, a) => {
+    const { st, P } = await pf(u, a.conta), open = P.positions.filter(x => x.open).sort((x, y) => (y.val || 0) - (x.val || 0));
+    const S0 = f => { let t = 0; for (const x of P.positions) { const v = f(x); if (v == null) return null; t += v; } return t; };
+    const val = S0(x => x.open ? x.val : 0), cost = S0(x => x.open ? x.cost : 0), real = S0(x => x.real), unreal = S0(x => x.unreal), bought = P.positions.reduce((s, x) => s + (x.bought || 0), 0);
+    const W = Array.isArray(st.watchlist) ? st.watchlist : [];
+    return { moeda_base: P.base, valor: r2(val), custo: r2(cost), lp_nao_realizado: r2(unreal), lp_realizado: r2(real), lp_total: r2(real != null && unreal != null ? real + unreal : null),
+      rentabilidade_pct: real != null && unreal != null && bought > 0 ? pc((real + unreal) / bought) : null, comprado_total: r2(bought), posicoes_abertas: open.length, posicoes_fechadas: P.positions.length - open.length,
+      sem_preco: open.filter(x => x.val == null).map(x => x.name), posicoes: open.map(outPos),
+      watchlist: { ativos: W.length, simbolos: W.map(w => w.sym), nota: W.length ? 'Usa a ferramenta watchlist para ver preços e variações.' : 'Vazia.' } };
+  };
+  H.posicoes = async (u, a) => {
+    const { P } = await pf(u, a.conta); let L = P.positions.filter(x => x.open || a.fechadas);
+    const k = { lp: x => x.tot, rentabilidade: x => x.pct, nome: null }[a.ordenar || ''];
+    if (a.ordenar === 'nome') L.sort((x, y) => x.name.localeCompare(y.name)); else L.sort((x, y) => ((k ? k(y) : y.val) ?? -Infinity) - ((k ? k(x) : x.val) ?? -Infinity));
+    return { moeda_base: P.base, posicoes: L.map(outPos) };
+  };
+  function opsOf(d, st, P, a) {
+    const acc = a.conta ? accRequired(st, a.conta) : null, x = a.titulo ? findPos(P, a.titulo) : null; if (a.titulo && !x) fail('Título não encontrado: ' + a.titulo);
+    const dgAcc = P.positions.find(p => p.src === 'degiro'), out = [];
+    if (!acc || (dgAcc && acc.id === dgAcc.acc)) for (const t of dgRows(d.batches)) if (!x || t.isin === x.isin)
+      out.push({ data: t.date, conta: dgAcc ? dgAcc.accName : 'DEGIRO', titulo: t.product, isin: t.isin, quantidade: t.qty, preco: t.price, moeda: t.priceCcy, total_eur: t.totalEur, comissao_eur: r2(-((t.fee || 0) + (t.autofx || 0))), origem: 'degiro' });
+    for (const t of st.trades || []) { if (acc && t.acc !== acc.id) continue; if (x && t.asset !== x.key) continue; const as = (st.assets || []).find(y => y.id === t.asset); if (!as) continue;
+      out.push({ id: t.id, data: t.date, conta: ((st.accounts || []).find(y => y.id === t.acc) || {}).name || t.acc, titulo: as.name, ativo_id: as.id, quantidade: t.qty, preco: t.price, moeda: as.ccy, comissao: +t.fee || 0, origem: 'manual', ...(t.note ? { nota: t.note } : {}) }); }
+    return out.filter(o => (!a.desde || o.data >= a.desde) && (!a.ate || o.data <= a.ate)).sort((p, q) => q.data.localeCompare(p.data));
+  }
+  H.titulo = async (u, a) => {
+    const { d, st, P } = await pf(u); const x = findPos(P, a.titulo); if (!x) fail('Título não encontrado: ' + a.titulo + '. Títulos: ' + P.positions.map(p => p.name).slice(0, 40).join(', '));
+    const sells = x.src === 'degiro' ? P.fifo.realized.filter(s => s.isin === x.isin).map(s => ({ data: s.date, vendido_eur: r2(s.proceeds), custo_eur: r2(s.cost), lucro_eur: r2(s.pl) })) : (x.ev || []).map(e => ({ data: e.date, lucro: r2(e.pl) }));
+    return { posicao: outPos(x), operacoes: opsOf(d, st, P, { titulo: x.key }), vendas: sells };
+  };
+  H.listar_operacoes = async (u, a) => { const { d, st, P } = await pf(u); const L = opsOf(d, st, P, a), n = Math.max(1, Math.min(+a.limite || 200, 2000)); return { total: L.length, operacoes: L.slice(0, n) }; };
+  H.registar_operacao = async (u, a) => {
+    const d = await load(u); need(d); const st = clone(d.raw); st.assets = st.assets || []; st.trades = st.trades || [];
+    const acc = accRequired(st, a.conta); if ((acc.kind || 'cash') !== 'invest') fail(`«${acc.name}» não é uma conta de investimento`);
+    const dgName = (st.accNames && st.accNames.degiro) || 'DEGIRO'; if ((acc.aliases || []).includes(dgName)) fail('As operações da DEGIRO vêm da importação dos ficheiros da DEGIRO; regista à mão só noutras contas.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(a.data || ''))) fail('Data inválida (AAAA-MM-DD)');
+    const qty = +a.quantidade, price = +a.preco, fee = +a.comissao || 0; if (!qty || !isFinite(qty)) fail('Quantidade inválida'); if (!(price >= 0)) fail('Preço inválido');
+    const q = String(a.ativo || '').trim(), n = R.norm(q);
+    let as = st.assets.find(x => x.id === q) || st.assets.find(x => x.sym && x.sym.toUpperCase() === q.toUpperCase()) || st.assets.find(x => R.norm(x.name) === n);
+    let novo = false;
+    if (!as) { const cls = a.classe || 'security'; if (!['security', 'crypto', 'metal'].includes(cls)) fail('Classe: security, crypto ou metal');
+      as = { id: rid('s_'), cls, name: q.slice(0, 80), ccy: /^[A-Z]{3}$/.test(a.moeda || '') ? a.moeda : R.baseCcy(st), ...(a.simbolo ? { sym: String(a.simbolo).slice(0, 25) } : {}) }; st.assets.push(as); novo = true; }
+    if (qty < 0) { const held = st.trades.filter(t => t.acc === acc.id && t.asset === as.id && t.date <= a.data).reduce((s, t) => s + t.qty, 0); if (held + qty < -1e-9) fail(`Só tens ${held} unidades de ${as.name} nessa data`); }
+    const t = { id: rid('t_'), acc: acc.id, asset: as.id, date: a.data, qty, price, fee };
+    st.trades.push(t); await saveSettings(u, st);
+    return { ok: true, operacao: t, ativo: as, ativo_novo: novo };
+  };
+  H.definir_simbolo = async (u, a) => {
+    const d = await load(u); need(d); const st = clone(d.raw), isin = String(a.isin || '').trim().toUpperCase(), sym = String(a.simbolo || '').trim();
+    if (!/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(isin)) fail('ISIN inválido');
+    if (!dgRows(d.batches).some(t => t.isin === isin)) fail('Esse ISIN não aparece nas transações da DEGIRO');
+    if (sym && !/^[A-Za-z0-9.\-=^&]{1,25}$/.test(sym)) fail('Símbolo inválido');
+    st.yahoo = st.yahoo || {}; if (sym) st.yahoo[isin] = sym; else delete st.yahoo[isin];
+    await saveSettings(u, st); return { ok: true, isin, simbolo: sym || '(automático)' };
+  };
+  H.atualizar_cotacoes = async (u) => {
+    const M = watchMarket(), d = await load(u); need(d); const st = clone(d.raw), dg = dgRows(d.batches), F = Invest.fifo(dg), first = {}, last = {};
+    for (const t of dg.slice().sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')))) { if (!t.isin) continue; if (!first[t.isin]) first[t.isin] = t.date; last[t.isin] = t; }
+    const open = F.pos.filter(p => p.qty > 1e-6 && first[p.isin]); if (!open.length) return { ok: true, nota: 'Não há posições abertas da DEGIRO.' };
+    const yo = st.yahoo || {}, items = open.map(p => ({ isin: p.isin, symbol: yo[p.isin] || '', ex: last[p.isin].refEx || '', venue: last[p.isin].exchange || '', ccy: p.ccy || '', from: first[p.isin] }));
+    const r = await M.load({ items, fx: [...new Set(open.map(p => p.ccy).filter(c => c && c !== 'EUR'))] });
+    st.prices = st.prices || {}; st.quotes = st.quotes || {}; const okL = [], bad = [];
+    for (const p of open) { const it = r.items && r.items[p.isin]; const q = it && it.prices && it.prices.length ? Invest.lastIn(it, r.fx, p.ccy) : null;
+      if (!q) { bad.push({ titulo: p.name, erro: (it && it.error) || 'sem preço' }); continue; }
+      st.prices[p.isin] = +q.price.toPrecision(8); st.quotes[p.isin] = { sym: it.symbol, date: q.date, src: 'yahoo' }; okL.push({ titulo: p.name, simbolo: it.symbol, preco: st.prices[p.isin], moeda: p.ccy, data: q.date }); }
+    const usd = r.fx && r.fx.USD && r.fx.USD.prices; if (usd && usd.length) st.eurusd = +(1 / usd.at(-1)[1]).toFixed(4);
+    await saveSettings(u, st); return { ok: true, com_preco: okL.length, de: open.length, precos: okL, falharam: bad };
   };
   H.exportar_dados = async (u) => { const st = await ctx.loadState(u); if (st.settings) delete st.settings.avKey; return { app: 'mealheiro', version: 1, exportedAt: new Date().toISOString(), ...st }; };
 

@@ -76,6 +76,85 @@
     return { date: d, last, day: ch(prev), m1: has(m1) ? ch(at(m1)) : null, ytd: has(ys) ? ch(at(ys)) : null, y1: has(y1) ? ch(at(y1)) : null, y5: has(y5) ? ch(at(y5)) : null,
       lo: win.length ? Math.min(...win) : null, hi: win.length ? Math.max(...win) : null };
   };
+
+  // ---------- carteira (a mesma conta na app e no MCP) ----------
+  // FIFO das transações da DEGIRO: posições (quantidade, lotes, lucro realizado, comissões), vendas e capital
+  // posto por mês. tx: linhas da DEGIRO [{date, time, isin, product, qty, price, priceCcy, totalEur, fee, autofx, fx}]
+  I.fifo = function (dg) {
+    const tx = (dg || []).slice().sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+    const by = {}, realized = [], feeYear = {};
+    for (const t of tx) {
+      const p = by[t.isin] || (by[t.isin] = { isin: t.isin, name: t.product, ccy: t.priceCcy, lots: [], qty: 0, fees: 0, uncovered: 0, realized: 0, lastFx: null, lastPrice: null });
+      p.name = t.product; p.ccy = t.priceCcy; p.lastPrice = t.price; if (t.fx) p.lastFx = t.fx;
+      const fee = -((t.fee || 0) + (t.autofx || 0)); p.fees += fee; const y = t.date.slice(0, 4); feeYear[y] = (feeYear[y] || 0) + fee;
+      if (t.qty > 0) { p.lots.push({ qty: t.qty, cost: -t.totalEur }); p.qty += t.qty; }
+      else if (t.qty < 0) {
+        const q = -t.qty; let rem = q, cost = 0;
+        while (rem > 1e-9 && p.lots.length) { const l = p.lots[0], take = Math.min(l.qty, rem), c = l.cost * take / l.qty; cost += c; l.cost -= c; l.qty -= take; rem -= take; if (l.qty < 1e-9) p.lots.shift(); }
+        const cov = (q - rem) / q, proceeds = t.totalEur * cov; if (rem > 1e-9) p.uncovered += rem;
+        p.qty -= q; const pl = proceeds - cost; p.realized += pl;
+        realized.push({ proceeds0: proceeds, date: t.date, year: y, isin: t.isin, name: t.product, proceeds, cost, pl, uncovered: rem > 1e-9 });
+      }
+    }
+    const flow = {}; let cum = 0; for (const t of tx) { const k = t.date.slice(0, 7); flow[k] = (flow[k] || 0) - t.totalEur; }
+    const series = []; for (const k of Object.keys(flow).sort()) { cum += flow[k]; series.push({ k, v: cum, f: flow[k] }); }
+    const lastUsd = tx.slice().reverse().find(t => t.priceCcy === 'USD' && t.fx);
+    return { pos: Object.values(by), realized, feeYear, series, n: tx.length, eurusdTx: lastUsd ? lastUsd.fx : null };
+  };
+  // preço de um ativo registado à mão na data d: o histórico do ativo, o preço das operações e o preço atual
+  I.priceAt = function (as, d, trs) {
+    let p = null, pd = '';
+    for (const h of (as.hist || [])) if (h.date <= d && h.date >= pd && h.price != null) { p = h.price; pd = h.date; }
+    for (const t of trs) if (t.price != null && t.date <= d && t.date > pd) { p = t.price; pd = t.date; }
+    if (d >= (as.priceDate || '9999') && as.price != null) p = as.price;
+    return p;
+  };
+  // operações à mão de um ativo até à data d, a custo médio (na moeda do ativo). Sem o preço de alguma operação,
+  // o custo e o lucro ficam por saber (known = false).
+  I.avgCost = function (trs, d) {
+    let qty = 0, cost = 0, real = 0, bought = 0, known = true; const ev = [];
+    for (const t of trs) {
+      if (t.date > d) break; const p = t.price, fee = +t.fee || 0;
+      if (t.qty > 0) { if (p == null) known = false; else { cost += t.qty * p + fee; bought += t.qty * p + fee; } qty += t.qty; }
+      else if (t.qty < 0 && qty > 0) { const q = Math.min(-t.qty, qty), c = cost * q / qty; if (p == null) known = false; else { const r = q * p - fee - c; real += r; ev.push({ date: t.date, pl: r }); } cost -= c; qty -= q; }
+    }
+    return { qty: qty > 1e-9 ? qty : 0, open: qty > 1e-9, cost: qty > 1e-9 ? cost : 0, real, bought, known, ev };
+  };
+  const BASE = st => /^[A-Z]{3}$/.test(st.baseCcy || '') ? st.baseCcy : 'EUR';
+  // valor na moeda base com os câmbios das definições (null sem câmbio)
+  I.toBase = function (st, v, ccy) { if (v == null) return null; if (!ccy || ccy === BASE(st)) return v; const r = (st.fx || {})[ccy]; return r && r.rate > 0 ? v * r.rate : null; };
+  // Todas as posições de todas as contas de investimento (DEGIRO e operações à mão), abertas e fechadas, na
+  // moeda base: quantidade, preço (na moeda do título), custo, valor, lucro realizado e não realizado, peso.
+  //   st: definições (accounts, assets, trades, prices, quotes, eurusd, fx, baseCcy, accNames, tickers)
+  //   dg: linhas da DEGIRO; opt.today: data (por omissão, hoje)
+  I.portfolio = function (st, dg, opt) {
+    st = st || {}; const td = (opt && opt.today) || new Date().toISOString().slice(0, 10), B = (v, c) => I.toBase(st, v, c), out = [];
+    const accs = st.accounts || [], dgName = (st.accNames && st.accNames.degiro) || 'DEGIRO';
+    const dgAcc = accs.find(a => (a.aliases || []).includes(dgName)) || accs.find(a => a.name === dgName) || null;
+    const F = I.fifo(dg), eurusd = st.eurusd || F.eurusdTx, prices = st.prices || {}, quotes = st.quotes || {}, sym = st.yahoo || {};
+    const toEur = (v, c) => v == null ? null : (!c || c === 'EUR') ? v : (c === 'USD' && eurusd ? v / eurusd : (BASE(st) === 'EUR' && st.fx && st.fx[c] && st.fx[c].rate > 0 ? v * st.fx[c].rate : null));
+    for (const p of F.pos) {
+      const open = p.qty > 1e-6, cost = open ? p.lots.reduce((x, l) => x + l.cost, 0) : 0, pr = open && prices[p.isin] != null ? +prices[p.isin] : null, pe = toEur(pr, p.ccy);
+      let bought = 0; for (const t of dg || []) if (t.isin === p.isin && t.qty > 0) bought -= t.totalEur;
+      out.push({ key: p.isin, isin: p.isin, symbol: (quotes[p.isin] && quotes[p.isin].sym) || sym[p.isin] || '', name: p.name, cls: 'security', acc: dgAcc ? dgAcc.id : null, accName: dgAcc ? dgAcc.name : dgName,
+        open, qty: open ? p.qty : 0, ccy: p.ccy, price: pr, priceDate: open && quotes[p.isin] ? quotes[p.isin].date || null : null,
+        cost: B(cost, 'EUR'), val: open ? (pe != null ? B(pe * p.qty, 'EUR') : null) : 0, real: B(p.realized, 'EUR'), bought: B(bought, 'EUR'), fees: B(p.fees, 'EUR'), src: 'degiro', incomplete: p.uncovered > 0 });
+    }
+    const byAsset = {}; for (const t of st.trades || []) { const k = t.acc + '|' + t.asset; (byAsset[k] || (byAsset[k] = [])).push(t); }
+    for (const [k, trs] of Object.entries(byAsset)) {
+      const [acc, aid] = k.split('|'), as = (st.assets || []).find(x => x.id === aid), a = accs.find(x => x.id === acc); if (!as) continue;
+      trs.sort((x, y) => x.date.localeCompare(y.date));
+      const m = I.avgCost(trs, td), pr = m.open ? I.priceAt(as, td, trs) : null, K = v => m.known ? B(v, as.ccy) : null;
+      out.push({ key: aid, asset: aid, symbol: as.sym || '', name: as.name, cls: as.cls || 'security', acc, accName: a ? a.name : acc, open: m.open, qty: m.qty, ccy: as.ccy, price: pr, priceDate: m.open ? (as.priceDate || null) : null,
+        cost: K(m.cost), val: m.open ? (pr != null ? B(m.qty * pr, as.ccy) : null) : 0, real: K(m.real), bought: K(m.bought), fees: B(trs.reduce((s, t) => s - (+t.fee || 0), 0), as.ccy), src: 'manual', ev: m.ev });
+    }
+    for (const x of out) { x.unreal = !x.open ? 0 : x.val != null && x.cost != null ? x.val - x.cost : null; x.tot = x.real != null && x.unreal != null ? x.real + x.unreal : null; x.pct = x.tot != null && x.bought > 0 ? x.tot / x.bought : null; }
+    const open = out.filter(x => x.open), sumOf = (L, f) => { let t = 0; for (const x of L) { const v = f(x); if (v == null) return null; t += v; } return t; };
+    const val = sumOf(open, x => x.val), priced = open.filter(x => x.val != null), pv = priced.reduce((s, x) => s + x.val, 0);
+    for (const x of out) x.weight = x.open && x.val != null && pv > 0 ? x.val / pv : null;
+    return { base: BASE(st), positions: out, fifo: F, eurusd,
+      totals: { val, valPriced: pv, cost: sumOf(open, x => x.cost), unreal: sumOf(open, x => x.unreal), real: sumOf(out, x => x.real), tot: sumOf(out, x => x.tot), bought: out.reduce((s, x) => s + (x.bought || 0), 0), open: open.length, closed: out.length - open.length, unpriced: open.length - priced.length } };
+  };
   root.Invest = I;
   if (typeof module !== 'undefined') module.exports = I;
 })(typeof window !== 'undefined' ? window : globalThis);

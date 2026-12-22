@@ -394,8 +394,8 @@ table.mt tr.dayh td.n{font-family:var(--font-num)}
 table.mt tr.mr:hover td{background:color-mix(in srgb,var(--chip) 50%,transparent)}
 table.mt tr.sel-on td{background:color-mix(in srgb,var(--s1) 9%,transparent)}
 table.mt td.ds{min-width:0;max-width:420px}
-table.mt .mopen{background:none;border:0;padding:0;font:inherit;color:var(--t1);text-align:left;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
-table.mt .mopen:hover{color:var(--s1);text-decoration:underline}
+.mopen{background:none;border:0;padding:0;font:inherit;color:var(--t1);text-align:left;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.mopen:hover{color:var(--s1);text-decoration:underline}
 table.mt td.ds small{display:flex;gap:6px;align-items:center;flex-wrap:wrap;color:var(--t2);font-size:12px;margin-top:2px}
 table.mt td.ct select{max-width:230px}
 table.mt td.n{font-family:var(--font-num);white-space:nowrap}
