@@ -261,7 +261,11 @@ const UI_IC={
  alert:'<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>',
  ok:'<circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
  fail:'<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>',
- redo:'<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',};
+ redo:'<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
+ dots:'<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
+ cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+ plus:'<path d="M12 5v14M5 12h14"/>',
+ dl:'<path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>',};
 const ico=(n,cls)=>`<svg class="sv${cls?' '+cls:''}" viewBox="0 0 24 24" aria-hidden="true">${UI_IC[n]}</svg>`;
 
 // ---------- contas e ativos ----------
@@ -946,7 +950,7 @@ function presetRange(p,D){ const n=new Date(), cur=ym(n), back=k=>ym(new Date(n.
   if(p==='m') return [cur,cur]; if(p==='pm') return [back(1),back(1)]; if(p==='3') return [back(2),cur]; if(p==='6') return [back(5),cur]; if(p==='12') return [back(11),cur];
   if(p==='y') return [y+'-01',cur]; if(p==='py') return [(y-1)+'-01',(y-1)+'-12'];
   const a=Object.values(D.accs); if(!a.length) return [cur,cur]; return [a.map(x=>x.first.slice(0,7)).sort()[0], a.map(x=>x.last.slice(0,7)).sort().at(-1)]; }
-const PP=[['m','Este mês'],['pm','Mês passado'],['3','3 M'],['6','6 M'],['12','12 M'],['y','Este ano'],['py','Ano passado'],['all','Tudo']];
+const PP=[['m','Este mês'],['pm','Mês passado'],['3','Últimos 3 meses'],['6','Últimos 6 meses'],['12','Últimos 12 meses'],['y','Ano até hoje'],['py','Ano passado'],['all','Desde sempre']];
 const drActive=()=>!!(S.dr.m||S.dr.cat||S.dr.kind);
 const fdate=d=>d.slice(8)+'/'+d.slice(5,7)+'/'+d.slice(2,4);
 function drillRows(D,tx){
@@ -981,18 +985,43 @@ function drillPanel(D,tx){
    <div class="mut" style="margin-top:6px;font-size:12px">Toca nos títulos das colunas para ordenar. Podes mudar a categoria aqui mesmo.</div></div>`;
 }
 
+// ---------- peças comuns das páginas ----------
+// Todas as abas usam as mesmas peças, por esta ordem: cabeçalho (título, frase, ação principal e menu «⋯»),
+// barra de filtros, avisos, indicadores e cartões. Assim cada página tem o mesmo aspeto e as ações o mesmo lugar.
+function pageHead(title,o={}){ const act=(o.act||'')+(o.more?moreMenu(o.more):'');
+  return `<div class="phead"><div class="pt"><h2>${title}</h2>${o.sub?`<p>${o.sub}</p>`:''}</div>${act?`<div class="pact">${act}</div>`:''}</div>`; }
+// menu «⋯» com as ações secundárias: [{id,label,icon,danger,cls,attrs}] ou '-' para um separador
+function moreMenu(items,label){ label=label||'Mais ações'; const L=items.filter(Boolean); if(!L.length) return '';
+  return `<details class="dd more"><summary class="b ib" title="${label}" aria-label="${label}">${ico('dots')}</summary><div class="menu" role="menu">${L.map(it=>it==='-'?'<hr>':`<button type="button" role="menuitem"${it.id?` id="${it.id}"`:''} class="${it.cls||''}${it.danger?' dz':''}" ${it.attrs||''}>${it.icon?ico(it.icon):''}<span>${esc(it.label)}</span></button>`).join('')}</div></details>`; }
+// controlo segmentado: escolhe uma vista (não navega); cada botão leva a classe cls e data-v (e data-g) com o valor
+function seg(name,opts,cur,cls){ return `<div class="seg" role="radiogroup" aria-label="${esc(name)}">${opts.map(([k,l])=>`<button type="button" role="radio" aria-checked="${k===cur}" class="${cls||''}${k===cur?' on':''}" data-v="${k}" data-g="${k}">${l}</button>`).join('')}</div>`; }
+// estado vazio: uma frase e uma ação, só quando a aba não tem dados
+function emptyBox(title,text,act){ return `<div class="card empty"><h2>${title}</h2><p>${text}</p>${act||''}</div>`; }
+// painel lateral (no telemóvel, uma folha que sobe do fundo): mostra o detalhe sem sair da página
+function openPanel(title,body){ closePanel(); const d=document.createElement('div'); d.id='panel';
+  d.innerHTML=`<div class="scrim"></div><aside class="panel" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="ph"><h2>${esc(title)}</h2><button type="button" class="b ib pclose" aria-label="Fechar">${ico('x')}</button></div><div class="pb">${body}</div></aside>`;
+  document.body.appendChild(d); d.querySelector('.scrim').addEventListener('click',closePanel); d.querySelector('.pclose').addEventListener('click',closePanel);
+  const f=d.querySelector('.pb input,.pb select,.pb button'); if(f) f.focus(); return d.querySelector('.pb'); }
+function closePanel(){ const p=document.getElementById('panel'); if(p) p.remove(); }
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ if(document.getElementById('panel')) closePanel(); document.querySelectorAll('details.dd[open]').forEach(d=>d.removeAttribute('open')); } });
+// um menu aberto fecha ao clicar fora dele (e ao abrir outro)
+document.addEventListener('click',e=>{ document.querySelectorAll('details.dd[open]').forEach(d=>{ if(!d.contains(e.target)) d.removeAttribute('open'); }); });
+
 // ---------- vistas ----------
-function defaultRange(D){
-  const a=Object.values(D.accs); if(!a.length) return ['2025-01','2025-12'];
-  const lo=a.map(x=>x.first.slice(0,7)).sort().at(-1), hi=a.map(x=>x.last.slice(0,7)).sort()[0];
-  return lo<=hi?[lo,hi]:[a.map(x=>x.first.slice(0,7)).sort()[0], a.map(x=>x.last.slice(0,7)).sort().at(-1)];
-}
+// período por omissão: o ano até hoje (de 1 de janeiro até ao mês atual), agrupado por mês
+function defaultRange(D){ return presetRange('y',D); }
 // ---------- peças partilhadas pelas vistas ----------
 function ensureRange(D){ if(!S.from){ [S.from,S.to]=defaultRange(D); } }
 const inRange=t=>{ const k=t.date.slice(0,7); return k>=S.from&&k<=S.to; };
-function periodBar(D){
-  return `<div class="row"><span class="mut">Período</span><input type="month" id="pf" value="${S.from}"><span class="mut">até</span><input type="month" id="pt" value="${S.to}"></div>
-  <div class="row" style="gap:6px">${PP.map(([k,l])=>{ const [a,b]=presetRange(k,D); return `<button class="b pp per ${a===S.from&&b===S.to?'on':''}" data-p="${k}">${l}</button>`; }).join('')}</div>`;
+// seletor do período: um só botão («Período: Ano até hoje · por mês ▾») com os atalhos, as datas e o agrupamento
+function periodName(D){ const p=[...PP].sort((a,b)=>(b[0]==='y')-(a[0]==='y')).find(([k])=>{ const [a,b]=presetRange(k,D); return a===S.from&&b===S.to; });
+  return p?p[1]:(S.from===S.to?mLabel(S.from):mLabel(S.from)+' – '+mLabel(S.to)); }
+function periodBar(D,gran){
+  const g=gran?' · por '+({y:'ano',m:'mês',w:'semana',d:'dia'}[S.gran]):'';
+  return `<details class="dd perpick"><summary class="b">${ico('cal')}<span>Período: <b>${esc(periodName(D))}</b>${g}</span>${ico('down')}</summary><div class="menu" role="dialog" aria-label="Escolher o período">
+   <div class="pgrid">${PP.map(([k,l])=>`<button type="button" class="per${l===periodName(D)?' on':''}" data-p="${k}">${l}</button>`).join('')}</div>
+   <div class="mlab">Personalizado</div><div class="prng"><input type="month" id="pf" value="${S.from}" aria-label="De"><span class="mut">até</span><input type="month" id="pt" value="${S.to}" aria-label="Até"></div>
+   ${gran?`<div class="mlab">Agrupar por</div>${seg('Agrupar por',[['m','Mês'],['w','Semana'],['d','Dia'],['y','Ano']],S.gran,'gran')}`:''}</div></details>`;
 }
 // totais por categoria e subcategoria de um tipo (income/expense), do maior para o menor, em valor positivo
 function catTotals(tx,kind){
@@ -1019,7 +1048,7 @@ function vRend(D){
   const ms=monthsBetween(S.from,S.to), months=ms.length||1, list=catTotals(tx,'income'), top=list[0];
   const byM={}; for(const t of inc){ const k=t.date.slice(0,7); byM[k]=(byM[k]||0)+t.amount; }
   const mx=Math.max(1,...Object.values(byM)), avg=tot/months;
-  return `${periodBar(D)}
+  return `<div class="fbar">${periodBar(D)}</div>
   <div class="grid">
    ${kpiList('income','Rendimento no período',eur(tot,0),inc.length+' movimentos')}
    <div class="kpi"><div class="l">Média por mês</div><div class="v">${eur(avg,0)}</div><div class="s">${months} ${months>1?'meses':'mês'}</div></div>
@@ -1040,7 +1069,7 @@ function vGastos(D){
   const tx=D.flow.filter(inRange), ex=tx.filter(t=>t.kind==='expense'), tot=-sum(ex,t=>t.amount);
   const months=monthsBetween(S.from,S.to).length||1, list=catTotals(tx,'expense'), top=list[0];
   const big=ex.slice().sort((a,b)=>a.amount-b.amount).slice(0,10);
-  return `${periodBar(D)}
+  return `<div class="fbar">${periodBar(D)}</div>
   <div class="grid">
    ${kpiList('expense','Despesas no período',eur(tot,0),ex.length+' movimentos')}
    <div class="kpi"><div class="l">Média por mês</div><div class="v">${eur(tot/months,0)}</div><div class="s">${months} ${months>1?'meses':'mês'}</div></div>
@@ -1077,7 +1106,7 @@ function vResumo(D){
   for(const l of bankWarn()) alerts.push(l.status==='expired'?`O acesso ao banco ${l.aspsp} expirou: volta a ligá-lo em Importar › Bancos para continuar a receber os movimentos.`:`O acesso ao banco ${l.aspsp} acaba ${l.daysLeft<=0?'hoje':l.daysLeft===1?'amanhã':'daqui a '+l.daysLeft+' dias'}: renova-o em Importar › Bancos.`);
   for(const mo of Object.values(D.accs)){ if(mo.src!=='moey'||!mo.months.size) continue; const ms=[...mo.months].sort(), miss=monthsBetween(ms[0],ms.at(-1)).filter(m=>!mo.months.has(m)); if(miss.length) alerts.push('Meses em falta em '+mo.name+': '+miss.map(mLabel).join(', ')); }
   return `${alerts.length?`<div class="warn">${alerts.map(esc).join('<br>')}</div>`:''}
-  ${periodBar(D)}
+  <div class="fbar">${periodBar(D,true)}</div>
   <div class="grid">
    <div class="kpi clk" data-go="rend" role="link" tabindex="0"><div class="l">Rendimento</div><div class="v">${eur(inc,0)}</div><div class="s">${eur(inc/months,0)}/mês</div><div class="h">Ver Rendimentos ${ico('right')}</div></div>
    <div class="kpi clk" data-go="gastos" role="link" tabindex="0"><div class="l">Despesas</div><div class="v">${eur(exp,0)}</div><div class="s">${eur(exp/months,0)}/mês</div><div class="h">Ver Despesas ${ico('right')}</div></div>
@@ -1087,13 +1116,12 @@ function vResumo(D){
   </div>
   ${(passIn||passOut)?`<div class="card"><h2>Fluxo de terceiros (fora de rendimento/despesas)</h2><div class="mut">Recebido ${eur(passIn,0)} · reencaminhado ${eur(passOut,0)} · diferença <b class="${cls(passIn-passOut)}">${eur(passIn-passOut,0)}</b>. Podes reclassificar em Movimentos.</div></div>`:''}
   <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Fluxo ${GRANW[g]}</h2><button class="b pp ${S.showCol?'on':''}" id="coltog" aria-expanded="${S.showCol}">Cores</button></div>${colorPanel()}<div class="leg" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">${SER.map(([k,l,c])=>`<button class="b sertog" data-s="${k}" aria-pressed="${S.ser[k]}" style="display:inline-flex;align-items:center;gap:6px;${S.ser[k]?'':'opacity:.45;'}"><i style="width:10px;height:10px;border-radius:2px;background:${c}"></i>${l}</button>`).join('')}</div>
-   <div class="row" style="gap:6px;margin-bottom:6px"><span class="mut" style="font-size:12px">Eixo:</span>${GRAN.map(([k,l])=>`<button class="b pp gran ${g===k?'on':''}" data-g="${k}">${l}</button>`).join('')}<span class="mut" style="font-size:12px;margin-left:8px">Barras por:</span>${[['sub','Subcategoria'],['cat','Categoria'],['tot','Total']].map(([k,l])=>`<button class="b pp det ${S.det===k?'on':''}" data-d="${k}">${l}</button>`).join('')}</div>
+   <div class="row" style="gap:6px;margin-bottom:6px"><span class="mut" style="font-size:12px">Barras por:</span>${[['sub','Subcategoria'],['cat','Categoria'],['tot','Total']].map(([k,l])=>`<button class="b pp det ${S.det===k?'on':''}" data-d="${k}">${l}</button>`).join('')}</div>
    ${segPanel(SG)}${flowChart(keys,M,SG)}<div class="mut">Toca nos botões para mostrar/esconder séries, categorias ou subcategorias (cada tom da cor é uma delas). Passa por cima de uma fatia para ver o valor. Toca num período para ver os movimentos. "Investido" = transferências para a corretora (próprias sem par entre contas).</div></div>
   ${S.dr.from==='chart'?drillPanel(D,tx):''}`;
 }
 function emptyState(){
-  return `<div class="card"><h2>Ainda sem dados</h2><p class="mut">Importa os extratos do teu banco no separador Importar. Há formatos incluídos (DEGIRO, Crédito Agrícola, Moey, Caixa Geral de Depósitos) e podes criar o teu para qualquer CSV ou Excel em Importar › Formatos de importação.</p>
-  <button class="b pri" id="goimp">Ir para Importar</button></div>`;
+  return emptyBox('Ainda sem movimentos','Importa os extratos do teu banco ou da corretora. Há formatos incluídos (DEGIRO, Crédito Agrícola, Moey, Caixa Geral de Depósitos) e podes criar o teu para qualquer CSV ou Excel.','<button class="b pri" id="goimp">Importar extratos</button>');
 }
 // movimentos com os filtros do ecrã Movimentos (conta, tipo, categoria, mês, pesquisa)
 function movFiltered(D){
@@ -1128,11 +1156,12 @@ function vMov(D){
   if(S.sec.mov!=='lista') return subnav('mov')+vOrg(S.sec.mov);
   const f=S.f, cn=catGroups().map(c=>c.name), rows=movFiltered(D);
   const shown=rows.slice(0,S.limit);
-  return subnav('mov')+`<div class="row"><select id="fa"><option value="">Todas as contas</option>${D.wallet.filter(w=>w.n).sort((x,y)=>x.a.name.localeCompare(y.a.name)).map(w=>`<option value="${esc(w.a.name)}" ${f.acc===w.a.name?'selected':''}>${esc(w.a.name)}</option>`).join('')}</select>${f.acc&&accFind(f.acc)?`<button class="b" id="faman" title="Adicionar um movimento à mão nesta conta">+ Movimento</button>`:''}
+  const am=f.acc&&accFind(f.acc);
+  return subnav('mov')+pageHead('Movimentos',{sub:am?'Conta '+esc(f.acc):'Todas as contas',act:am?`<button class="b pri" id="faman" title="Adicionar um movimento à mão nesta conta">${ico('plus')} Movimento</button>`:'',
+    more:[{id:'exp',label:'Exportar CSV',icon:'dl'},{id:'expx',label:'Exportar Excel',icon:'dl'}]})+`<div class="row"><select id="fa"><option value="">Todas as contas</option>${D.wallet.filter(w=>w.n).sort((x,y)=>x.a.name.localeCompare(y.a.name)).map(w=>`<option value="${esc(w.a.name)}" ${f.acc===w.a.name?'selected':''}>${esc(w.a.name)}</option>`).join('')}</select>
    <select id="fk"><option value="">Todos os tipos</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${f.kind===k?'selected':''}>${v}</option>`).join('')}</select>
    <select id="fc"><option value="">Todas as categorias</option>${cn.map(c=>`<option ${f.cat===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
-   <input type="month" id="fm" value="${f.m}"><input type="search" id="fq" placeholder="Pesquisar…" value="${esc(f.q)}">
-   <button class="b" id="exp" title="Exporta os movimentos filtrados">Exportar CSV</button><button class="b" id="expx" title="Exporta os movimentos filtrados">Exportar Excel</button></div>
+   <input type="month" id="fm" value="${f.m}"><input type="search" id="fq" placeholder="Pesquisar…" value="${esc(f.q)}"></div>
   <div class="mut" style="margin-bottom:6px">${rows.length} movimentos · entradas ${eur(sum(rows.filter(t=>t.amount>0),t=>t.amount))} · saídas ${eur(sum(rows.filter(t=>t.amount<0),t=>t.amount))}</div>
   <div class="card" id="bulk"><div class="row" style="margin:0"><b id="bcount">${S.sel.size} selecionados</b>${catSelect('','bc',true)}<select class="bk"><option value="">Manter tipo</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="b pri" id="bapply">Aplicar aos selecionados</button><button class="b" id="bclear">Limpar seleção</button></div><div class="mut" style="margin-top:4px">Marca as linhas (ou o quadrado do cabeçalho para todas as ${rows.length} filtradas), escolhe a categoria e/ou o tipo e aplica.</div></div>
   <div class="card tw"><table><thead><tr><th><input type="checkbox" id="selall"></th><th>Data</th><th>Conta</th><th>Descrição</th><th class="n">Valor</th><th>Categoria</th><th>Tipo</th><th></th></tr></thead><tbody>
@@ -1434,7 +1463,7 @@ function vImp(D){
    ${D.dg.length?`<tr><td>DEGIRO (transações)</td><td>${D.dg.map(t=>t.date).sort()[0]}</td><td>${D.dg.map(t=>t.date).sort().at(-1)}</td><td class="n">${D.dg.length}</td><td></td></tr>`:''}</tbody></table></div></div>
   <div class="card"><h2>Importações</h2><div class="tw"><table><thead><tr><th>Ficheiro</th><th>Origem</th><th>Período</th><th class="n">Linhas</th><th></th></tr></thead><tbody>
    ${bl.map(b=>`<tr><td>${esc(b.filename)}</td><td>${esc(b.account||b.source)}</td><td>${b.from}→${b.to}</td><td class="n">${b.count}</td><td><button class="b del" data-id="${esc(b.id)}">Remover</button></td></tr>`).join('')||'<tr><td colspan="5" class="mut">Nada importado.</td></tr>'}</tbody></table></div></div>
-  ${(!bl.length)?emptyState():''}`;
+  `;
 }
 // ---------- bancos ligados diretamente (Enable Banking) ----------
 const bankWarn=()=>((S.banks&&S.banks.links)||[]).filter(l=>l.warn).map(l=>({aspsp:l.aspsp.name,daysLeft:l.daysLeft,status:l.status}));
@@ -1779,9 +1808,9 @@ function vOrg(sec){
    <div class="row" style="margin:10px 0 0"><button class="b" id="creset">Repor categorias predefinidas</button></div>
    <div class="mut">Volta à lista original e apaga as tuas. As que ainda estiverem em uso por regras ou movimentos ficam, para nenhum movimento perder a categoria.</div></div>
   ${grp('expense','Despesas')}${grp('income','Rendimento')}${grp('other','Sistema (não se apagam)')}`;
-  const rulesH=`<h2 style="margin:18px 0 6px">Regras automáticas</h2>
-  <div class="card"><div class="mut" style="margin-bottom:6px">Cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data…) e aplica-se quando <b>todas</b> ou <b>qualquer</b> delas se cumprem. O texto compara-se sem distinguir maiúsculas nem acentos. <b>A ordem conta:</b> vence a primeira regra da lista que corresponder. <b>As regras só correm quando importas movimentos novos</b> (classificam esses) <b>ou quando carregas num botão ${ico('redo')}</b>. Abrir a app ou editar uma regra não muda a categoria de nenhum movimento já existente.</div>
-  <div class="row"><button class="b pri" id="radd">+ Nova regra</button><button class="b" id="rall">${ico('redo')} Reaplicar todas as regras</button><button class="b" id="rdef">Juntar regras predefinidas (no fim)</button><button class="b" id="rreset">Repor regras predefinidas</button></div><div class="mut" id="rmsg"></div></div>
+  const rulesH=`${pageHead('Regras automáticas',{sub:'Vence a primeira regra da lista que corresponder. Só correm ao importar ou quando as reaplicas.',act:'<button class="b pri" id="radd">'+ico('plus')+' Nova regra</button>',
+    more:[{id:'rall',label:'Reaplicar todas as regras',icon:'redo'},{id:'rdef',label:'Juntar regras predefinidas (no fim)'},'-',{id:'rreset',label:'Repor regras predefinidas',danger:true}]})}
+  <details class="card help"><summary class="mut">Como funcionam as regras</summary><div class="mut" style="margin-top:6px">Cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data…) e aplica-se quando <b>todas</b> ou <b>qualquer</b> delas se cumprem. O texto compara-se sem distinguir maiúsculas nem acentos. <b>A ordem conta:</b> vence a primeira regra da lista que corresponder. <b>As regras só correm quando importas movimentos novos</b> (classificam esses) <b>ou quando carregas num botão ${ico('redo')}</b>. Abrir a app ou editar uma regra não muda a categoria de nenhum movimento já existente.</div></details><div class="mut" id="rmsg"></div>
   ${(()=>{ const cnt=ruleCounts(); return u.map((r,i)=>{ const ok=ruleValid(r); return `<div class="card" data-i="${i}" style="padding:10px;${r.on===false?'opacity:.55':''}"><div class="row" style="margin-bottom:6px;flex-wrap:nowrap;align-items:flex-start"><span class="pill">#${i+1}</span>
    <div style="flex:1"><b>${esc(r.name||('Regra '+(i+1)))}</b><div style="font-size:13px;margin-top:2px">Se ${esc(ruleText(r))}</div><div style="font-size:13px">→ ${esc(label(r.category,r.sub))} · ${esc(RK[r.kind]||r.kind)}</div>
    <div class="mut" style="font-size:12px">${r.on===false?'Desativada':ok?(cnt[i]||0)+' movimentos correspondem (seria a regra vencedora)':'<span class="neg">Condição incompleta ou expressão inválida: a regra não se aplica</span>'}</div></div>
@@ -2111,7 +2140,7 @@ const subsOf=tab=>{ if(tab!=='inv') return SUBS[tab]; const L=patAccs(), c=S.sec
 const subPath=k=>k.startsWith('a:')?k.slice(2):SUBPATH[k];
 function subnav(tab){
   const list=subsOf(tab).filter(([k])=>k!=='users'||(S.me&&S.me.admin));
-  return `<div class="subnav">${list.map(([k,l])=>`<button class="b pp subsec ${S.sec[tab]===k?'on':''}" data-t="${tab}" data-s="${k}" aria-current="${S.sec[tab]===k?'page':'false'}">${l}</button>`).join('')}</div>`;
+  return `<nav class="tabs" aria-label="Abas">${list.map(([k,l])=>`<button type="button" class="tab subsec${S.sec[tab]===k?' on':''}" data-t="${tab}" data-s="${k}" ${S.sec[tab]===k?'aria-current="page"':''}>${l}</button>`).join('')}</nav>`;
 }
 const hashOf=()=>'#/'+PATH[S.tab]+(subsOf(S.tab)&&S.sec[S.tab]&&S.sec[S.tab]!=='geral'?'/'+subPath(S.sec[S.tab]):'');
 function fromHash(){

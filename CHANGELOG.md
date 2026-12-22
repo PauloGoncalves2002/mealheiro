@@ -10,6 +10,16 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.20.0 — 2026-12-22
+
+- Período: um só botão («Período: Ano até hoje · por mês») com os atalhos, as datas e o agrupamento, em vez de duas
+  datas e oito botões. Por omissão, todas as páginas abrem com o ano até hoje, agrupado por mês.
+- Peças comuns a todas as páginas: abas sublinhadas (para não se confundirem com filtros), cabeçalho de cada aba com
+  a ação principal à direita e um menu «⋯» com as secundárias (Movimentos: exportar; Regras: reaplicar e repor),
+  controlo segmentado, estado vazio e painel lateral.
+- Letra, cantos e espaços passam a variáveis de estilo, para preparar os estilos à escolha.
+- Importar já não mostra «Ainda sem dados» quando há movimentos escritos à mão.
+
 ## 0.19.0 — 2026-12-21
 
 - Património › Watchlist: segue ações, ETF, índices, cripto ou câmbios que não tens. Procura por símbolo, ISIN ou nome
