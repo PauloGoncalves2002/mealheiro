@@ -1783,7 +1783,7 @@ const bankWarn=()=>((S.banks&&S.banks.links)||[]).filter(l=>l.warn).map(l=>({asp
 let bankPoll=null;
 async function loadBanks(){ try{ S.banks=await api('banks'); }catch(e){ S.banks={error:e.message}; }
   clearTimeout(bankPoll); if(S.banks&&S.banks.running) bankPoll=setTimeout(async()=>{ await loadBanks(); if(!S.banks.running) await reloadData(true); if(S.tab==='imp'||S.tab==='resumo') render(); },4000);
-  if((S.tab==='imp'&&S.sec.imp==='bank')||(S.tab==='resumo'&&bankWarn().length)) render(); }
+  if((S.tab==='imp'&&S.sec.imp==='bank')||(S.tab==='def'&&S.sec.def==='ebcfg')||(S.tab==='resumo'&&bankWarn().length)) render(); }
 async function loadAspsps(){ S.aspsps='loading'; try{ S.aspsps=(await api('banks/aspsps?country=PT')).aspsps; }catch(e){ S.aspsps={error:e.message}; } render(); }
 const fmtWhen=iso=>{ if(!iso) return 'nunca'; try{ return new Date(iso).toLocaleString('pt-PT',{dateStyle:'short',timeStyle:'short'}); }catch(_){ return iso; } };
 function vBanks(D,cfgOnly){
@@ -1791,25 +1791,39 @@ function vBanks(D,cfgOnly){
   if(!B){ setTimeout(loadBanks,0); return '<div class="card">A carregar…</div>'; }
   if(B.error) return `<div class="card"><h2>Bancos</h2><div class="warn">${esc(B.error)}</div></div>`;
   const accs=(S.settings.accounts||[]).filter(a=>accKind(a)==='cash');
-  const regOk=B.app&&B.app.redirectUrls&&B.app.redirectUrls.includes(B.redirectUrl);
   const intro=`<div class="mut" style="margin-bottom:8px">O Mealheiro vai buscar os movimentos diretamente ao banco, pelo <a href="https://enablebanking.com" target="_blank" rel="noopener">Enable Banking</a> (um serviço autorizado ao abrigo da diretiva europeia PSD2), em vez de importares extratos. O acesso é só de leitura, autorizado por ti no site ou na app do banco, e dura até 180 dias; depois renova-se com um clique. Os movimentos novos chegam uma vez por dia (depois das ${B.syncHour} h) e são classificados pelas tuas regras.</div>`;
   const notice=B.notice?`<div class="${B.notice.ok?'mut':'warn'}" style="margin:8px 0">${esc(B.notice.text)}</div>`:'';
-  const cfgForm=`<div class="row" style="margin-top:8px"><input id="ebapp" placeholder="ID da aplicação (Application ID)" value="${esc(B.from==='user'?B.appId:'')}" autocomplete="off" style="min-width:320px"></div>
-   <div class="row"><label class="b" style="cursor:pointer">Escolher a chave privada (.pem)…<input type="file" id="ebpemf" accept=".pem,.key,.txt" style="display:none"></label><span class="mut" id="ebpemn">${B.hasKey?'Chave guardada (escolhe outra para a trocar)':'Nenhuma chave escolhida'}</span></div>
-   <details><summary class="mut">Ou cola o conteúdo da chave</summary><textarea id="ebpem" rows="4" style="width:100%;margin-top:6px;font:12px monospace;background:var(--surface);color:var(--t1);border:1px solid var(--line);border-radius:8px" placeholder="-----BEGIN PRIVATE KEY-----"></textarea></details>
-   <div class="row" style="margin-top:8px"><button class="b pri" id="ebsave">Guardar e testar</button>${B.hasKey?'<button class="b" id="ebclear">Apagar a configuração</button>':''}</div><div class="mut" id="ebmsg"></div>`;
   const steps=`<ol class="mut" style="margin:6px 0 8px 18px;padding:0">
     <li>Cria uma conta em <a href="https://enablebanking.com/sign-in/" target="_blank" rel="noopener">enablebanking.com</a> e confirma o email.</li>
     <li>Em <a href="https://enablebanking.com/cp/applications" target="_blank" rel="noopener">API applications</a>, regista uma aplicação nova em <b>Production</b>, com a geração de chave no browser, e com este endereço de regresso (Allowed redirect URLs):<br><code style="word-break:break-all;user-select:all">${esc(B.redirectUrl)}</code></li>
     <li>O browser descarrega a chave privada (ficheiro <code>.pem</code>). Guarda-a bem: não volta a ser mostrada.</li>
     <li>Na aplicação, carrega em <b>Activate by linking accounts</b> e liga as tuas contas do banco (fica ativa em modo restrito, grátis para uso pessoal).</li>
     <li>Copia aqui o <b>Application ID</b> e escolhe o ficheiro <code>.pem</code>.</li></ol>`;
-  let cfg;
-  if(!B.configured||S.ebEdit) cfg=`<div class="card"><h2>Ligação aos bancos</h2>${intro}${steps}${cfgForm}</div>`;
-  else cfg=`<div class="card"><h2>Ligação aos bancos</h2>${intro}
-    <div>${B.from==='server'?'A usar a aplicação do Enable Banking configurada no servidor.':`Aplicação <b>${esc(B.app&&B.app.name||B.appId)}</b>${B.app?` · ${esc(B.app.environment||'')}${B.app.active===false?' · <span class="neg">inativa (liga as contas no Enable Banking)</span>':''}`:''}`}</div>
-    <div class="mut" style="margin-top:4px">Endereço de regresso: <code style="word-break:break-all;user-select:all">${esc(B.redirectUrl)}</code>${B.app&&B.app.redirectUrls?(regOk?' <span class="pos">registado</span>':' <span class="neg">não está registado na aplicação do Enable Banking: acrescenta-o lá, tal e qual</span>'):''}</div>
-    <div class="row" style="margin-top:8px"><button class="b" id="ebedit">${B.from==='server'?'Usar a minha aplicação':'Mudar o ID ou a chave'}</button></div></div>`;
+  // formulário do ID + chave; p='' é a aplicação do utilizador, p='s' a do servidor (administrador)
+  const form=(p,hasKey,appId)=>`<div class="row" style="margin-top:8px"><input id="eb${p}app" placeholder="ID da aplicação (Application ID)" value="${esc(appId||'')}" autocomplete="off" style="min-width:320px"></div>
+   <div class="row"><label class="b" style="cursor:pointer">Escolher a chave privada (.pem)…<input type="file" class="ebpemf" data-p="${p}" accept=".pem,.key,.txt" style="display:none"></label><span class="mut" id="eb${p}pemn">${hasKey?'Chave guardada (escolhe outra para a trocar)':'Nenhuma chave escolhida'}</span></div>
+   <details><summary class="mut">Ou cola o conteúdo da chave</summary><textarea id="eb${p}pem" rows="4" style="width:100%;margin-top:6px;font:12px monospace;background:var(--surface);color:var(--t1);border:1px solid var(--line);border-radius:8px" placeholder="-----BEGIN PRIVATE KEY-----"></textarea></details>
+   <div class="row" style="margin-top:8px"><button class="b pri ebsave" data-p="${p}">Guardar e testar</button>${hasKey?`<button class="b ebclear" data-p="${p}">Apagar</button>`:''}</div><div class="mut" id="eb${p}msg"></div>`;
+  const appLine=(app,appId)=>`Aplicação <b>${esc(app&&app.name||appId||'?')}</b>${app?` · ${esc(app.environment||'')}${app.active===false?' · <span class="neg">inativa (liga as contas no Enable Banking)</span>':''}`:''}`;
+  const regLine=app=>`<div class="mut" style="margin-top:4px">Endereço de regresso: <code style="word-break:break-all;user-select:all">${esc(B.redirectUrl)}</code>${app&&app.redirectUrls?(app.redirectUrls.includes(B.redirectUrl)?' <span class="pos">registado</span>':' <span class="neg">não está registado na aplicação do Enable Banking: acrescenta-o lá, tal e qual</span>'):''}</div>`;
+  const SV=B.server, own=B.mode==='own';
+  // escolha: a aplicação do servidor ou a minha
+  const modePick=`<div class="row" style="margin:6px 0"><label style="display:inline-flex;gap:6px;align-items:center"><input type="radio" name="ebmode" class="ebmode" value="server" ${!own?'checked':''} ${SV?'':'disabled'}>Usar a aplicação do servidor${SV?'':' <span class="mut">(o administrador ainda não a configurou)</span>'}</label>
+    <label style="display:inline-flex;gap:6px;align-items:center"><input type="radio" name="ebmode" class="ebmode" value="own" ${own?'checked':''}>Usar a minha aplicação</label></div>`;
+  let body;
+  if(!own) body=SV?`<div>${appLine(SV.app,SV.appId)} <span class="pill">do servidor</span></div>${regLine(SV.app)}
+     <div class="mut" style="margin-top:6px">Em modo restrito (sem contrato), o Enable Banking só deixa ler as contas ligadas no site por quem registou a aplicação. Se a aplicação do servidor não é tua e o banco não devolver contas, usa a tua.</div>`
+    :`<div class="mut">Escolhe «Usar a minha aplicação» e segue os passos, ou pede ao administrador que configure a aplicação do servidor.</div>`;
+  else if(!B.hasKey||S.ebEdit) body=steps+form('',B.hasKey,B.appId);
+  else body=`<div>${appLine(B.ownApp,B.appId)} <span class="pill">tua</span></div>${regLine(B.ownApp)}<div class="row" style="margin-top:8px"><button class="b" id="ebedit">Mudar o ID ou a chave</button></div>`;
+  let cfg=`<div class="card"><h2>Ligação aos bancos</h2>${intro}${modePick}${body}</div>`;
+  // administrador: a aplicação partilhada por todos os utilizadores
+  if(S.me&&S.me.admin&&cfgOnly){
+    const envOnly=SV&&SV.from==='env';
+    cfg+=`<div class="card"><h2>Aplicação do servidor</h2><div class="mut" style="margin-bottom:6px">A aplicação do Enable Banking que os utilizadores podem escolher em vez de registarem a sua. ${envOnly?'Agora vem das variáveis <code>ENABLE_BANKING_APP_ID</code> e <code>ENABLE_BANKING_KEY_FILE</code>; a que gravares aqui passa à frente.':''}</div>
+      ${SV&&!S.ebsEdit?`<div>${appLine(SV.app,SV.appId)}</div>${SV.from==='page'?regLine(SV.app):''}<div class="row" style="margin-top:8px"><button class="b" id="ebsedit">${SV.from==='page'?'Mudar o ID ou a chave':'Definir aqui'}</button>${SV.from==='page'?'<button class="b ebclear" data-p="s">Apagar</button>':''}</div>`
+        :steps+form('s',SV&&SV.from==='page',SV&&SV.from==='page'?SV.appId:'')}</div>`;
+  }
   if(cfgOnly) return cfg+notice;
   if(!B.configured) return emptyBox('Liga o teu banco','Para ir buscar os movimentos diretamente ao banco, configura primeiro a ligação ao Enable Banking.','<button class="b pri subsec" data-t="def" data-s="ebcfg">Configurar a ligação</button>')+notice;
   const A=S.aspsps;
@@ -1831,11 +1845,16 @@ function vBanks(D,cfgOnly){
   return notice+run+connect+(links||'')+(B.links&&B.links.length?`<div class="mut" style="margin:4px 2px">Sincronização automática: todos os dias depois das ${B.syncHour} h${B.lastAuto?` (última: ${esc(fmtWhen(B.lastAuto))})`:''}. Muitos bancos só deixam ir buscar os dados 4 vezes por dia sem estares presente, por isso não abuses do «Sincronizar agora».</div>`:'');
 }
 function bindBanks(on){
-  on('#ebpemf','change',async e=>{ const f=e.target.files[0]; if(!f) return; S.ebPem=await f.text(); const n=$('#ebpemn'); if(n) n.textContent=f.name; });
-  on('#ebsave','click',async()=>{ const msg=$('#ebmsg'); const key=S.ebPem||($('#ebpem')&&$('#ebpem').value.trim())||undefined; msg.textContent='A testar com o Enable Banking…';
-    try{ const r=await api('banks/config',{method:'PUT',body:{appId:$('#ebapp').value.trim(),key}}); S.ebPem=null; S.ebEdit=false; S.aspsps=undefined; await loadBanks(); render();
-      toast(r.warn?'Guardado, mas não consegui confirmar com o Enable Banking: '+r.warn:'Ligação ao Enable Banking confirmada'+(r.app&&r.app.name?': '+r.app.name:'')); }catch(e){ $('#ebmsg').textContent='Erro: '+e.message; } });
-  on('#ebclear','click',async()=>{ if(!confirmBox('Apagar o ID e a chave do Enable Banking? Os bancos ligados deixam de sincronizar.')) return; await api('banks/config',{method:'PUT',body:{clear:true}}); S.ebEdit=false; S.aspsps=undefined; await loadBanks(); render(); });
+  S.ebPem=S.ebPem||{};
+  on('.ebpemf','change',async e=>{ const f=e.target.files[0], p=e.target.dataset.p; if(!f) return; S.ebPem[p]=await f.text(); const n=$('#eb'+p+'pemn'); if(n) n.textContent=f.name; });
+  on('.ebmode','change',async e=>{ try{ await api('banks/config',{method:'PUT',body:{mode:e.target.value}}); S.ebEdit=false; S.aspsps=undefined; await loadBanks(); render(); }catch(err){ toast('Erro: '+err.message); await loadBanks(); render(); } });
+  on('#ebsedit','click',()=>{ S.ebsEdit=true; render(); });
+  on('.ebsave','click',async e=>{ const p=e.currentTarget.dataset.p, msg=$('#eb'+p+'msg'), key=S.ebPem[p]||($('#eb'+p+'pem')&&$('#eb'+p+'pem').value.trim())||undefined; msg.textContent='A testar com o Enable Banking…';
+    try{ const r=await api(p==='s'?'banks/server':'banks/config',{method:'PUT',body:{appId:$('#eb'+p+'app').value.trim(),key}}); S.ebPem[p]=null; S.ebEdit=false; S.ebsEdit=false; S.aspsps=undefined; await loadBanks(); render();
+      toast(r.warn?'Guardado, mas não consegui confirmar com o Enable Banking: '+r.warn:'Ligação ao Enable Banking confirmada'+(r.app&&r.app.name?': '+r.app.name:'')); }catch(err){ const m=$('#eb'+p+'msg'); if(m) m.textContent='Erro: '+err.message; } });
+  on('.ebclear','click',async e=>{ const p=e.currentTarget.dataset.p;
+    if(!confirmBox(p==='s'?'Apagar a aplicação do servidor? Quem a usa deixa de sincronizar até escolher a sua.':'Apagar o ID e a chave da tua aplicação? Os bancos ligados com ela deixam de sincronizar.')) return;
+    try{ await api(p==='s'?'banks/server':'banks/config',{method:'PUT',body:{clear:true}}); }catch(err){ toast('Erro: '+err.message); } S.ebEdit=false; S.ebsEdit=false; S.aspsps=undefined; await loadBanks(); render(); });
   on('#ebedit','click',()=>{ S.ebEdit=true; render(); });
   on('#ebaspr','click',loadAspsps);
   const goBank=async(name,relink)=>{ if(nativeApp()) return toast('Liga o banco no computador: o site do banco abre fora da app e não consegue voltar aqui.'); try{ const r=await api('banks/connect',{method:'POST',body:{aspsp:name,country:'PT',relink}}); location.href=r.url; }catch(e){ toast('Erro: '+e.message); } };

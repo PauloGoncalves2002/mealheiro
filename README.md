@@ -63,7 +63,9 @@ Em vez de importar extratos, o Mealheiro pode ir buscar os movimentos diretament
 
 Depois, os movimentos novos chegam uma vez por dia (a partir da hora em `BANK_SYNC_HOUR`), sem duplicados: cada movimento tem o identificador do banco e, no período que já tinhas importado por extrato, um movimento só entra se não houver lá outro com a mesma data e valor. São classificados pelas tuas regras, como numa importação. O acesso dura até 180 dias (alguns bancos dão menos); a partir de 14 dias do fim aparece um aviso no Resumo e renovas com **Renovar o acesso**. Muitos bancos só deixam ir buscar os dados 4 vezes por dia sem estares presente, por isso o botão **Sincronizar agora** é para usar com conta.
 
-A chave privada fica no servidor (`DATA_DIR/users/<id>/banks.json`) e nunca volta ao browser nem entra nas cópias de segurança. Cada utilizador pode ter a sua aplicação; o administrador também pode definir uma para todos com `ENABLE_BANKING_APP_ID` e `ENABLE_BANKING_KEY_FILE`. `BANKS=off` desliga tudo isto.
+**Aplicação do servidor ou a tua.** O administrador pode registar uma aplicação para todo o servidor em **Definições › Bancos (Enable Banking) › Aplicação do servidor** (ou com `ENABLE_BANKING_APP_ID` e `ENABLE_BANKING_KEY_FILE`; a gravada na página passa à frente). Cada utilizador escolhe aí **Usar a aplicação do servidor** ou **Usar a minha aplicação**. Em modo restrito, o Enable Banking só deixa uma aplicação ler as contas que o seu dono ligou no site, por isso, sem contrato com o Enable Banking, os outros utilizadores precisam normalmente da sua. Uma ligação a um banco pertence à aplicação com que foi feita: depois de mudar de aplicação, volta a ligar o banco.
+
+As chaves privadas ficam no servidor (`DATA_DIR/users/<id>/banks.json` e `DATA_DIR/banks-server.json`) e nunca voltam ao browser nem entram nas cópias de segurança. `BANKS=off` desliga tudo isto.
 
 ## Instalação
 
@@ -126,7 +128,7 @@ O botão no cabeçalho muda entre **claro**, **automático** (segue o sistema) e
 | `BANKS` | ligado | `off` desliga a ligação direta aos bancos (Enable Banking) |
 | `PUBLIC_URL` | vazia | Endereço público da app (ex.: `https://mealheiro.exemplo.pt`), para o regresso do banco. Vazia: usa o endereço do pedido (com `TRUST_PROXY=true`, o que o proxy indica) |
 | `BANK_SYNC_HOUR` | `7` | Hora a partir da qual os bancos são sincronizados, uma vez por dia (hora do contentor: põe `TZ=Europe/Lisbon`) |
-| `ENABLE_BANKING_APP_ID`, `ENABLE_BANKING_KEY_FILE` | vazias | Aplicação do Enable Banking para quem não puser a sua: o ID e o caminho do ficheiro `.pem` dentro do contentor (ou a chave em `ENABLE_BANKING_KEY`, com `\n` nas mudanças de linha) |
+| `ENABLE_BANKING_APP_ID`, `ENABLE_BANKING_KEY_FILE` | vazias | Aplicação do Enable Banking do servidor, se o administrador não gravar outra na página: o ID e o caminho do ficheiro `.pem` dentro do contentor (ou a chave em `ENABLE_BANKING_KEY`, com `\n` nas mudanças de linha) |
 | `COOKIE_SECURE` | `false` | `true` quando acedes por HTTPS |
 | `TRUST_PROXY` | `false` | `true` atrás de um proxy reverso, para o limite de tentativas de login usar o IP real |
 | `SESSION_DAYS` | `30` | Duração da sessão |

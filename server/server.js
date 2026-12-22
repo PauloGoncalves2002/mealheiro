@@ -364,7 +364,7 @@ async function quotes(u, body) {
 
 // ---------- bancos (Enable Banking) ----------
 let BANKS = null;
-const banks = () => BANKS || (BANKS = Banks.create({ readJson, writeJson, userDir, loadState, checkBatch, touched,
+const banks = () => BANKS || (BANKS = Banks.create({ readJson, writeJson, userDir, loadState, checkBatch, touched, dataDir: CFG.dataDir,
   env: { appId: process.env.ENABLE_BANKING_APP_ID || '', key: ebKey(), api: process.env.ENABLE_BANKING_API || '', syncHour: Math.min(23, Math.max(0, +(process.env.BANK_SYNC_HOUR ?? 7) || 0)) } }));
 // para onde o banco devolve o utilizador: tem de estar registado, igual, na aplicação do Enable Banking
 function bankRedirect(req) {
@@ -385,6 +385,8 @@ async function handleBanks(req, res, u, p, m) {
     if (p === 'banks' && m === 'GET') return send(res, 200, await B.status(u, bankRedirect(req)));
     if (p === 'banks/warnings' && m === 'GET') return send(res, 200, { warnings: await B.warnings(u) });
     if (p === 'banks/config' && m === 'PUT') return send(res, 200, await B.setConfig(u, await readBody(req, 64 * 1024)));
+    // aplicação partilhada por todos os utilizadores: só o administrador a muda
+    if (p === 'banks/server' && m === 'PUT') { if (!u.admin) throw httpErr(403, 'Só um administrador muda a aplicação do servidor'); return send(res, 200, await B.setServer(await readBody(req, 64 * 1024))); }
     if (p === 'banks/aspsps' && m === 'GET') return send(res, 200, { aspsps: await B.aspsps(u, q.get('country') || 'PT') });
     if (p === 'banks/connect' && m === 'POST') return send(res, 200, await B.connect(u, await readBody(req, 4096), bankRedirect(req)));
     if (p === 'banks/sync' && m === 'POST') { const b = await readBody(req, 4096); return send(res, 200, await B.sync(u, { link: b.link || null })); }
