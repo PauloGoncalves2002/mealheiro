@@ -6,25 +6,23 @@ Regras para qualquer agente (Claude, Codex e outros). Não há `CLAUDE.md`: o Cl
 
 - Node.js 20 ou mais recente (a CI usa o 22).
 - Instalar: `npm install --omit=optional`
-- Correr: `npm start` (servidor em `server/server.js`, porta 8080 por omissão, ou `PORT`).
-- Testes: `npm test`. A CI corre-os em cada PR, antes de construir a imagem Docker.
+- Correr: `npm start` (porta 8080, ou `PORT`).
+- Testes: `npm test`. Um só ficheiro: `node --test test/parsers.test.js`.
+- App de telemóvel: `npm ci` e `npm test` dentro de `apps/movel`.
+
+Antes de dar o trabalho por acabado, corre os testes. Se mudaste a interface, abre a app no browser e vê a página, também
+em largura de telemóvel: os testes não apanham problemas de aspeto.
 
 ## Git: branches, commits e PRs
 
-- `main` é o único branch permanente e tem de estar sempre pronto a lançar. Nunca fazer push direto
-  para `main`: tudo entra por PR.
-- Um branch por assunto, criado a partir do `main` mais recente, com o nome `tipo/descricao-curta`
-  (ex.: `feat/contas-cripto`, `fix/yahoo-429`). Se a ferramenta impuser um prefixo (o Claude Code cria
-  `claude/...`), fica `claude/tipo-descricao-curta`.
-- Commits e título do PR no formato [Conventional Commits](https://www.conventionalcommits.org/):
-  `tipo: descrição`, com o tipo em inglês e a descrição em português. Tipos: `feat` (novidade), `fix`
-  (correção), `docs`, `refactor`, `test`, `chore` (dependências, CI, arrumações). Ex.:
-  `feat: página das contas de investimento`.
-- Alteração que parte compatibilidade (dados ou configuração antigos que deixam de servir): `feat!:` ou
-  `fix!:`, e explicar no PR o que é preciso fazer.
-- Merge com **squash**: o título do PR passa a ser o commit em `main`, por isso tem de seguir o formato
-  acima. O branch apaga-se depois do merge.
-- Na descrição do PR: o que mudou, que ficheiros, o que foi e não foi testado.
+- `main` é o único branch permanente e está sempre pronto a lançar. Tudo entra por PR, nunca por push direto.
+- Um branch por assunto, a partir do `main` mais recente: `tipo/descricao-curta` (ex.: `feat/contas-cripto`,
+  `fix/yahoo-429`). Se a ferramenta impuser um prefixo, fica `claude/tipo-descricao-curta`.
+- Commits e título do PR em [Conventional Commits](https://www.conventionalcommits.org/), tipo em inglês e descrição em português:
+  `feat`, `fix`, `docs`, `refactor`, `test`, `chore` (dependências, CI, arrumações). Ex.: `feat: página das contas de investimento`.
+- Se dados ou configuração antigos deixarem de servir: `feat!:` ou `fix!:`, e o PR explica o que é preciso fazer.
+- Merge com **squash**: o título do PR passa a ser o commit em `main`. O branch apaga-se depois do merge.
+- Descrição do PR: o que mudou, que ficheiros, que verificações correste e com que resultado, e o que ficou por testar.
 
 ## Versões
 
@@ -51,6 +49,14 @@ escreve as notas no `CHANGELOG.md` de lá. No merge sai a release `movel-vX.Y.Z`
 (`.github/workflows/movel.yml`). Se a app precisar de algo novo do servidor, sobe também a versão mínima em
 `verServidor` (`apps/movel/src/ligacao.js`). O património dos widgets (`server/widget.js`) e o da página
 (`buildWallet` em `public/app.js`) têm de dar sempre o mesmo.
+
+## A ter em conta
+
+- O repositório é público: extratos, movimentos, chaves e moradas reais não entram em testes, exemplos nem capturas.
+- O servidor não tem dependências externas. As do `package.json` são bibliotecas do browser que ele serve.
+- A página grava as definições inteiras de cada vez. O servidor recusa com 409 uma gravação feita sobre dados antigos, e a
+  página volta a ler tudo. Uma gravação nova a partir da página tem de passar por essa verificação
+  (`server/server.js`), senão uma página aberta apaga as alterações da outra.
 
 ## Ícones: sempre SVG, nunca emojis
 
