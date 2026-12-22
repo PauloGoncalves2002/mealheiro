@@ -1,5 +1,5 @@
 // Assina o APK de lançamento com a chave indicada no ambiente (MEALHEIRO_KEYSTORE, caminho do ficheiro, e
-// MEALHEIRO_KEYSTORE_PASSWORD). Sem ela, fica a chave de testes do React Native, que serve só para experimentar:
+// MEALHEIRO_KEYSTORE_PASSWORD). Sem ela, fica a chave de testes do React Native, que é pública:
 // o Android não deixa atualizar uma app assinada com uma chave para outra.
 const { withAppBuildGradle } = require('expo/config-plugins');
 

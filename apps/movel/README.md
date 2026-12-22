@@ -44,8 +44,12 @@ cd android && ./gradlew assembleRelease
 
 ### Chave de assinatura
 
-O Android só atualiza uma app se a versão nova estiver assinada com a mesma chave. A CI publica o APK quando o
-repositório tem os segredos `MEALHEIRO_KEYSTORE_B64` e `MEALHEIRO_KEYSTORE_PASSWORD`:
+O Android só atualiza uma app se a versão nova estiver assinada com a mesma chave. Por agora a CI publica
+o APK com a chave de testes do React Native, que é pública: qualquer pessoa pode assinar com ela um APK que o Android
+aceita como atualização. Instala só os que vêm das Releases deste repositório.
+
+Para usar uma chave própria, cria os segredos `MEALHEIRO_KEYSTORE_B64` e `MEALHEIRO_KEYSTORE_PASSWORD`. Na primeira
+versão com ela, é preciso desinstalar a app e voltar a ligá-la:
 
 ```sh
 keytool -genkeypair -keystore mealheiro.jks -alias mealheiro -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Mealheiro"
