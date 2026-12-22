@@ -487,12 +487,9 @@ function derive(){
   const flow=splitFlow(bank);
   const dg = all.filter(r=>r.src==='degiro');
   // pares de transferências próprias
-  const tr = bank.filter(t=>t.kind==='transfer'&&!P.brokerInternal(t)), used=new Set(), paired=new Set(), partner={};
-  const dd = (a,b)=>Math.abs((Date.parse(a)-Date.parse(b))/864e5);
-  for(const o of tr.filter(t=>t.amount<0)){
-    const m = tr.find(i=>i.amount>0 && !used.has(i.id) && i.account!==o.account && Math.abs(i.amount+o.amount)<0.005 && dd(i.date,o.date)<=4);
-    if(m){ used.add(m.id); paired.add(m.id); paired.add(o.id); partner[m.id]=o; partner[o.id]=m; }
-  }
+  const tr = bank.filter(t=>t.kind==='transfer'&&!P.brokerInternal(t)), partner=P.pairTransfers(bank), paired=new Set(Object.keys(partner));
+  // primeiro movimento importado de cada conta: antes disso, o outro lado de uma transferência pode não estar cá
+  const firstBy={}; for(const t of bank) if(t.src!=='manual'&&!(firstBy[t.account]<=t.date)) firstBy[t.account]=t.date;
   // transferências próprias sem par nos extratos: dinheiro que foi para (ou veio de) uma corretora sem extrato aqui.
   // As escritas à mão (carteira física, por exemplo) não contam como investimento.
   // Com o Extrato de conta da DEGIRO importado, a transferência do banco tem par na corretora: continua a ser
@@ -506,7 +503,7 @@ function derive(){
     const k=t.date+String(1e6+(t.order||0)); if(t.balance!=null && k>a.balKey){a.balKey=k;a.bal=t.balance;} }
   for(const b of batchList()){ if(!b.month||!b.account) continue; const ac=accFind(b.account), k=ac?ac.name:b.account; if(accs[k]) accs[k].months.add(b.month); }
   for(const a of Object.values(accs)){ if(a.src==='moey'&&a.months.size){ const ms=[...a.months].sort(); a.first=ms[0]+'-01'; a.last=ms.at(-1)+'-28'; } }
-  CACHE={bank,flow,dg,paired,invIds,invAmt,accs,inv:investments(dg)};
+  CACHE={bank,flow,dg,paired,firstBy,invIds,invAmt,accs,inv:investments(dg)};
   // lucro realizado e não realizado dia a dia, com as cotações do Yahoo (quando já chegaram)
   CACHE.tl=S.mkt&&dg.length?Invest.timeline(dg,S.mkt,today(),{by:true}):null;
   CACHE.wallet=buildWallet(CACHE);
@@ -1191,8 +1188,10 @@ async function exportMov(D,kind){
   download(expName('xlsx'),XLSX.write(wb,{bookType:'xlsx',type:'array'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 // movimentos a precisar de atenção: sem categoria, ou transferências próprias sem o outro lado
-// (compras, vendas, câmbios e reservas dentro da corretora nunca têm outro lado: não contam)
-const noPair=(D,t)=>t.kind==='transfer'&&!D.paired.has(t.id)&&!P.brokerInternal(t);
+// (não contam as que nunca têm outro lado, dentro da corretora, as anteriores aos extratos das outras contas e as que
+// foram classificadas à mão)
+const oldPair=(D,t)=>t.kind==='transfer'&&!D.paired.has(t.id)&&!P.brokerInternal(t)&&P.beforeStatements(t,D.firstBy);
+const noPair=(D,t)=>t.kind==='transfer'&&!t.manual&&!D.paired.has(t.id)&&!P.brokerInternal(t)&&!oldPair(D,t);
 const needsReview=(D,t)=>(t.category===OUT&&t.sub===NOCAT&&!t.manual)||noPair(D,t);
 function movRows(D){ const rows=movFiltered(D); return S.sec.mov==='rever'?rows.filter(t=>needsReview(D,t)):rows; }
 const DOWL=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
@@ -1213,7 +1212,7 @@ function vMov(D){
   const days=[]; let cur=null; for(const t of shown){ if(!cur||cur.d!==t.date){ cur={d:t.date,L:[]}; days.push(cur); } cur.L.push(t); }
   const row=t=>{ const a=t.acc&&accById(t.acc), sp=t.nparts&&partsOf(t).length>1;
     const cat=t.offA?`<span class="pill">Abate</span>`:sp?`<button class="b pp spl" title="Editar divisão">${ico('scissors')} Dividida em ${t.nparts}</button>`:catSelect(t.category+SEP+t.sub,'ic');
-    const tags=[t.kind==='transfer'?`<span class="pill">${P.brokerInternal(t)?'Interno da corretora':KINDS.transfer+(noPair(D,t)?' sem par':'')}</span>`:'',t.kind==='pass'?`<span class="pill">Terceiros</span>`:'',t.src==='manual'?'<span class="pill">à mão</span>':'',t.offAmt?'<span class="pill">abatida</span>':''].join('');
+    const tags=[t.kind==='transfer'?`<span class="pill">${P.brokerInternal(t)?'Interno da corretora':KINDS.transfer+(noPair(D,t)?' sem par':oldPair(D,t)?' anterior aos extratos':'')}</span>`:'',t.kind==='pass'?`<span class="pill">Terceiros</span>`:'',t.src==='manual'?'<span class="pill">à mão</span>':'',t.offAmt?'<span class="pill">abatida</span>':''].join('');
     return `<tr data-id="${esc(t.id)}" class="mr${S.sel.has(t.id)?' sel-on':''}"><td class="cb"><input type="checkbox" class="sel" aria-label="Selecionar" ${S.sel.has(t.id)?'checked':''}></td>
      <td class="ds"><button type="button" class="mopen" title="${esc([t.counterparty,t.memo].filter(Boolean).join(' ')||'Ver detalhes')}">${esc(t.desc.slice(0,70))}</button><small>${a?esc(a.name):esc(t.account||'')}${tags}</small></td>
      <td class="ct">${cat}</td><td class="n ${t.amount>0?'pos':''}" ${t.ccy?`title="${esc(eur(t.amount))} na moeda base"`:''}>${t.amount>0?'+':''}${t.ccy?money(t.amountOrig,t.ccy):eur(t.amount)}</td></tr>`; };
@@ -1224,7 +1223,7 @@ function vMov(D){
   return pageHead(rev?'Por rever':am?esc(f.acc):'Todas as contas',{sub:rev?`${nRev} movimentos sem categoria ou transferências sem par`:am?'Só os movimentos desta conta':'',act:am?`<button class="b pri" id="faman" title="Adicionar um movimento à mão nesta conta">${ico('plus')} Movimento</button>`:'',
     more:[{id:'exp',label:'Exportar CSV',icon:'dl'},{id:'expx',label:'Exportar Excel',icon:'dl'}]})+bar+
   `<div class="mut msum">${rows.length} movimentos · entradas ${eur(sum(rows.filter(t=>t.amount>0),t=>t.amount))} · saídas ${eur(sum(rows.filter(t=>t.amount<0),t=>t.amount))}</div>${table}
-  <div class="bulkbar${S.sel.size?'':' hide'}" id="bulk" role="region" aria-label="Ações para os selecionados"><b id="bcount">${S.sel.size} selecionados</b>${catSelect('','bc',true)}<select class="bk" aria-label="Tipo"><option value="">Manter tipo</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="b pri" id="bapply">Aplicar</button><button class="b" id="bclear">Cancelar</button></div>`;
+  <div class="bulkbar${S.sel.size?'':' hide'}" id="bulk" role="region" aria-label="Ações para os selecionados"><b id="bcount">${S.sel.size} selecionados</b>${catSelect('','bc',true)}<select class="bk" aria-label="Tipo"><option value="">Manter tipo</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="b pri" id="bapply">Aplicar</button>${rev?'<button class="b" id="bok" title="Manter a categoria e o tipo e tirar de Por rever">Está certo</button>':''}<button class="b" id="bclear">Cancelar</button></div>`;
 }
 // painel com o detalhe de um movimento: tudo o que não cabe na linha (tipo, notas, dividir, abater, apagar)
 function openMov(D,id){ const t=D.bank.find(x=>x.id===id); if(!t) return; const a=t.acc&&accById(t.acc), can=t.kind==='expense'||t.kind==='income';
@@ -2750,6 +2749,9 @@ function bind(D){
   on('#selall','change',e=>{ const ids=movRows(D).map(t=>t.id);
     if(e.target.checked) ids.forEach(i=>S.sel.add(i)); else ids.forEach(i=>S.sel.delete(i)); document.querySelectorAll('.sel').forEach(c=>{ c.checked=e.target.checked; c.closest('tr').classList.toggle('sel-on',c.checked); }); bcount(); });
   on('#bclear','click',()=>{ S.sel.clear(); render(); });
+  // «Está certo»: guarda a classificação atual como feita à mão, e o movimento sai de Por rever
+  on('#bok','click',async()=>{ let n=0; for(const t of D.bank) if(S.sel.has(t.id)){ S.settings.overrides[t.id]={category:t.category,sub:t.sub,kind:t.kind}; n++; }
+    S.sel.clear(); await saveSettings(); render(); toast(n===1?'1 movimento revisto':n+' movimentos revistos'); });
   on('#bapply','click',async()=>{ if(!S.sel.size) return toast('Seleciona primeiro alguns movimentos'); const v=$('.bc').value, k=$('.bk').value; if(!v&&!k) return toast('Escolhe uma categoria e/ou um tipo');
     const byId=new Map(D.bank.map(t=>[t.id,t])); let n=0; for(const id of S.sel){ const t=byId.get(id); if(!t) continue; let c=t.category,s=t.sub; if(v) [c,s]=splitKey(v); S.settings.overrides[id]={category:c,sub:s,kind:k||t.kind}; n++; }
     S.sel.clear(); await saveSettings(); render(); toast(n+' movimentos atualizados'); });

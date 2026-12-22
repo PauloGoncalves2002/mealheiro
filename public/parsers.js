@@ -155,6 +155,40 @@
   };
   // movimento interno da corretora: marcado ao importar, ou uma ordem (tem id de ordem) classificada como transferência
   P.brokerInternal = t => t.kind === 'transfer' && !!((t.hint && t.hint.internal) || (t.src === 'dgacc' && t.orderId));
+  // Pares de transferências próprias: a saída de uma conta e a entrada do mesmo valor noutra, até 4 dias depois ou antes.
+  // Junta o maior número de pares possível, a começar pelas datas mais próximas: se o mesmo valor passa por três contas
+  // no mesmo dia (A → B → corretora), uma escolha à primeira deixaria duas sem par. Devolve {id: movimento do outro lado}.
+  P.pairTransfers = function (rows) {
+    const cents = t => Math.round(t.amount * 100), gap = (a, b) => Math.abs(Date.parse(a.date) - Date.parse(b.date)) / 864e5;
+    const tr = rows.filter(t => t.kind === 'transfer' && !P.brokerInternal(t) && cents(t)), partner = {}, inBy = {};
+    for (const t of tr) if (t.amount > 0) (inBy[cents(t)] || (inBy[cents(t)] = [])).push(t);
+    const outs = tr.filter(t => t.amount < 0);
+    const near = new Map(outs.map(o => [o, (inBy[-cents(o)] || []).filter(i => i.account !== o.account && gap(i, o) <= 4).sort((a, b) => gap(a, o) - gap(b, o))]));
+    const link = (o, i) => { partner[o.id] = i; partner[i.id] = o; };
+    for (let days = 0; days <= 4; days++) {
+      // uma entrada já ocupada pode mudar de par, se a saída que a tinha encontrar outra
+      const place = (o, seen) => {
+        for (const i of near.get(o)) {
+          if (gap(i, o) > days) break;
+          if (seen.has(i.id)) continue;
+          seen.add(i.id);
+          if (!partner[i.id] || place(partner[i.id], seen)) { link(o, i); return true; }
+        }
+        return false;
+      };
+      for (const o of outs) if (!partner[o.id]) place(o, new Set());
+    }
+    // DEGIRO: um levantamento aparece como saída, estorno e nova saída; o estorno anula uma das saídas
+    const wd = tr.filter(t => t.src === 'dgacc' && !partner[t.id] && /withdrawal|levantamento/i.test(t.desc || ''));
+    for (const i of wd.filter(t => t.amount > 0)) {
+      const o = wd.filter(x => x.amount < 0 && !partner[x.id] && x.account === i.account && cents(x) === -cents(i) && gap(x, i) <= 4).sort((a, b) => gap(a, i) - gap(b, i))[0];
+      if (o) link(o, i);
+    }
+    return partner;
+  };
+  // Transferência sem par numa data em que ainda não há extrato de alguma das outras contas: o outro lado pode estar aí,
+  // e não há nada para corrigir. first = {conta: data do primeiro movimento importado}.
+  P.beforeStatements = (t, first) => Object.keys(first).some(k => k !== t.account && first[k] > t.date);
   // linhas já separadas -> movimentos. Valores noutra moeda passam para a moeda principal da conta com o câmbio
   // da DEGIRO mais próximo (do mesmo ficheiro); o saldo só conta nas linhas na moeda principal.
   function dgAccRows(list, account) {
