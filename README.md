@@ -101,6 +101,12 @@ npm install --omit=optional
 npm start
 ```
 
+### No telemóvel
+
+A [app para Android](apps/movel/README.md) descarrega-se nas [releases](https://github.com/PauloGoncalves2002/mealheiro/releases) (as que começam por «App Android») e liga-se ao teu servidor: no computador, abre **Definições › Dispositivos › Ligar telemóvel** e lê o código QR com a app. Tem widgets, bloqueio por impressão digital e recebe extratos partilhados de outras apps.
+
+Sem app, abre o Mealheiro no browser e escolhe «Instalar» ou «Adicionar ao ecrã principal» (precisa de HTTPS).
+
 ## Aparência
 
 O botão no cabeçalho muda entre **claro**, **automático** (segue o sistema) e **escuro**. Em **Definições** (a roda dentada ⚙ à direita na barra de páginas) › **Aparência** escolhes também o tema de cores (Oceano, Floresta, Ametista, Coral, Âmbar ou Grafite, cada um com tons próprios para o modo claro e o escuro) e o **preto OLED** para o modo escuro. A escolha fica guardada na tua conta.
@@ -159,6 +165,7 @@ DATA_DIR=./data npm start
 - `server/banks.js`: ligação direta aos bancos (Enable Banking: JWT, autorização, sincronização diária). `server/mcp.js`: servidor MCP (ferramentas para assistentes de IA); `server/rules.js`: regras e classificação do lado do servidor (cópia da lógica de `public/app.js`).
 - `public/parsers.js`: leitores dos extratos, também usados pelos testes em Node.
 - `public/app.js`: a interface.
+- `server/widget.js`: resumo para os widgets da app de telemóvel. `apps/movel`: a app para Android (Expo).
 - `unraid/mealheiro.xml`: template do Unraid.
 - `scripts/versao.js`: sobe a versão num branch (ver abaixo).
 
@@ -223,12 +230,13 @@ Ideias para próximas versões, sem ordem fixa.
 ### Ecossistema de apps
 
 - [ ] Servidor com webUI (atual) com instalação mais simples em Windows, macOS, Linux, etc.
-- [ ] App cliente para Android e iOS que se liga ao servidor
+- [x] App para Android que se liga ao servidor ([`apps/movel`](apps/movel/README.md))
+- [ ] App para iOS
 - [x] Servidor MCP para ler e escrever qualquer coisa na app
 
 ### App
 
-- [ ] App instalável (PWA)
+- [x] App instalável (PWA)
 
 ## Licença
 

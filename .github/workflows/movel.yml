@@ -1,0 +1,160 @@
+name: App de telemóvel
+
+# PR que mexe na app (apps/movel) ou no que ela usa do servidor: testes, um APK para experimentar e um ensaio
+# num emulador, ligado a um servidor de verdade.
+# Merge para main: se a versão de apps/movel/package.json ainda não tem etiqueta, compila o APK assinado e publica-o
+# numa release movel-vX.Y.Z. Precisa dos segredos MEALHEIRO_KEYSTORE_B64 e MEALHEIRO_KEYSTORE_PASSWORD
+# (ver apps/movel/README.md); sem eles não publica nada.
+on:
+  push:
+    branches: [main]
+    paths: ['apps/movel/**', '.github/workflows/movel.yml']
+  pull_request:
+    paths: ['apps/movel/**', 'server/widget.js', '.github/workflows/movel.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: movel-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  EXPO_NO_TELEMETRY: 1
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.v.outputs.versao }}
+      nova: ${{ steps.v.outputs.nova }}
+    defaults:
+      run:
+        working-directory: apps/movel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/movel/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - name: O código da app compila?
+        run: npx expo export -p android --output-dir /tmp/export
+      - id: v
+        name: Versão nova?
+        run: |
+          V="$(node -p "require('./package.json').version")"
+          echo "versao=$V" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/movel-v$V" >/dev/null; then echo "nova=false" >> "$GITHUB_OUTPUT"; else echo "nova=true" >> "$GITHUB_OUTPUT"; fi
+
+  apk:
+    needs: testes
+    if: github.event_name != 'push' || needs.testes.outputs.nova == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # o emulador corre em x86_64; os telemóveis são arm64 (e os mais antigos armeabi-v7a)
+        abi: ${{ fromJSON(github.event_name == 'push' && '["arm64-v8a,armeabi-v7a"]' || '["arm64-v8a","x86_64"]') }}
+    defaults:
+      run:
+        working-directory: apps/movel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/movel/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+          cache-dependency-path: apps/movel/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npx expo prebuild -p android --no-install
+      - name: Chave de assinatura
+        id: chave
+        if: github.event_name != 'pull_request'
+        env:
+          B64: ${{ secrets.MEALHEIRO_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$B64" ]; then
+            echo "$B64" | base64 -d > "$RUNNER_TEMP/mealheiro.jks"
+            echo "MEALHEIRO_KEYSTORE=$RUNNER_TEMP/mealheiro.jks" >> "$GITHUB_ENV"
+            echo "tem=sim" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Sem a chave de assinatura (segredo MEALHEIRO_KEYSTORE_B64): o APK fica com a chave de testes e não é publicado."
+          fi
+      - name: Compilar
+        working-directory: apps/movel/android
+        env:
+          MEALHEIRO_KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.MEALHEIRO_KEYSTORE_PASSWORD || '' }}
+        run: |
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=${{ matrix.abi }}
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/mealheiro-${{ needs.testes.outputs.versao }}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ github.event_name == 'push' && 'telemovel' || matrix.abi }}${{ steps.chave.outputs.tem == 'sim' && '-assinado' || '' }}
+          path: ${{ runner.temp }}/mealheiro-*.apk
+          if-no-files-found: error
+
+  emulador:
+    needs: [testes, apk]
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-x86_64
+          path: apk
+      - name: Acesso ao KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7_pro
+          disable-animations: true
+          script: node apps/movel/test/emulador.mjs apk/mealheiro-*.apk imagens
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ensaio
+          path: imagens
+
+  release:
+    needs: [testes, apk]
+    if: github.event_name == 'push' && needs.testes.outputs.nova == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        id: a
+        continue-on-error: true
+        with:
+          name: apk-telemovel-assinado
+          path: apk
+      - name: Publicar o APK
+        if: steps.a.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.testes.outputs.versao }}
+        run: |
+          awk -v v="$V" '$0 ~ "^## "v"( |$)" {on=1; next} /^## / {on=0} on' apps/movel/CHANGELOG.md > notas.md
+          gh release create "movel-v$V" apk/*.apk --target "$GITHUB_SHA" --title "App Android $V" --notes-file notas.md --latest=false

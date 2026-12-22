@@ -1,0 +1,11 @@
+# Versões da app Android
+
+## 0.1.0 — 2026-12-22
+
+Primeira versão. Precisa do Mealheiro 0.21.0 ou mais recente no servidor.
+
+- Liga-se ao servidor pelo código QR de Definições › Dispositivos ou pelo endereço, e guarda vários servidores.
+- Pede a impressão digital ou o PIN ao abrir e depois de 2 minutos fora da app.
+- Extratos partilhados de outras apps (PDF, CSV, Excel) entram na importação.
+- Widgets: Património, Gastos do mês, Investimentos e Watchlist, com os valores escondidos até tocares no olho.
+- Avisos no telemóvel: movimentos por categorizar e ligações ao banco a expirar.

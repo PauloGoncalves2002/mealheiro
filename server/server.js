@@ -10,6 +10,7 @@ const crypto = require('node:crypto');
 const Market = require('./market.js');
 const MCP = require('./mcp.js');
 const Banks = require('./banks.js');
+const Widget = require('./widget.js');
 
 const ROOT = path.resolve(__dirname, '..');
 // versão da app (fonte única: package.json; antes da 1.0 é 0.MENOR.CORREÇÃO)
@@ -181,6 +182,18 @@ async function deviceEnter(req, res) {
   res.writeHead(302, { Location: '../', 'Cache-Control': 'no-store' }); res.end();
 }
 
+// GET /api/widget com a chave do dispositivo: números para os widgets e os avisos, sem abrir a app
+async function deviceWidget(req, res) {
+  const ip = clientIp(req); if (tooMany(ip)) throw httpErr(429, 'Demasiadas tentativas. Tenta de novo daqui a 15 minutos.');
+  const x = deviceOf(req); if (!x) { addFail(ip); throw httpErr(401, 'Este dispositivo já não está ligado'); }
+  if (!x.d.lastUsedAt || Date.now() - Date.parse(x.d.lastUsedAt) > 3600e3) { x.d.lastUsedAt = new Date().toISOString(); await saveUsers(); }
+  const { settings, batches } = await loadState(x.u), syms = CFG.yahoo ? Widget.symbols(settings, batches) : []; let quotes = {};
+  // as cotações vêm da cache do servidor; se o Yahoo demorar, o widget segue sem as variações do dia
+  if (syms.length) { let t; quotes = await Promise.race([market().watch({ items: syms.map(symbol => ({ symbol })) }).then(r => r.items).catch(() => ({})), new Promise(r => { t = setTimeout(r, 8000, {}); })]); clearTimeout(t); }
+  const avisos = CFG.banks ? await banks().warnings(x.u) : [];
+  return send(res, 200, { ...Widget.summary({ settings, batches, quotes, avisos }), utilizador: x.u.username, versao: VERSION });
+}
+
 // limite simples de tentativas de login por IP
 const FAILS = new Map();
 // Atrás de um proxy usa a última entrada de X-Forwarded-For: é a que o proxy acrescentou e o cliente não
@@ -204,7 +217,7 @@ function readBody(req, limit = CFG.maxBody) {
     req.on('error', reject);
   });
 }
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon', '.map': 'application/json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon', '.map': 'application/json' };
 const SEC_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin',
@@ -415,6 +428,7 @@ async function handleApi(req, res, url) {
     if (!u) { addFail(ip); throw httpErr(401, 'O código expirou ou já foi usado. Cria outro em Definições › Dispositivos.'); }
     return send(res, 200, await newDevice(u, b));
   }
+  if (p === 'widget' && m === 'GET') return deviceWidget(req, res);
   if (p === 'devices/self' && m === 'DELETE') {
     const x = deviceOf(req); if (!x) throw httpErr(401, 'Este dispositivo já não está ligado');
     await dropDevice(x.u, x.d.id); return send(res, 200, { ok: true });

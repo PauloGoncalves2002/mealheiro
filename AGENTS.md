@@ -29,7 +29,7 @@ Regras para qualquer agente (Claude, Codex e outros). Não há `CLAUDE.md`: o Cl
 ## Versões
 
 Cada PR que muda a app sobe a versão. A versão aparece no canto da app, e é assim que o dono vê se o
-Unraid já atualizou. PRs que só mexem em documentação, CI ou testes (`*.md`, `docs/`, `.github/`, `test/`)
+Unraid já atualizou. PRs que só mexem em documentação, CI ou testes (`*.md`, `docs/`, `.github/`, `test/`, `apps/`)
 **não** sobem a versão nem criam release; as notas, se as houver, ficam em `## Por lançar` até à próxima
 versão.
 
@@ -45,6 +45,12 @@ versão.
 - **Merge para `main`**: publica sempre a imagem `:edge`. Se a versão ainda não tem etiqueta, publica também
   `:latest`, `:X.Y.Z` e `:X.Y`, e cria a etiqueta `vX.Y.Z` e a release no GitHub com as notas do
   `CHANGELOG.md`. O Unraid segue `:latest`.
+
+A app de telemóvel (`apps/movel`) tem versão própria: sobe-a com `npm run versao -- patch|minor` dentro dessa pasta e
+escreve as notas no `CHANGELOG.md` de lá. No merge sai a release `movel-vX.Y.Z` com o APK
+(`.github/workflows/movel.yml`). Se a app precisar de algo novo do servidor, sobe também a versão mínima em
+`verServidor` (`apps/movel/src/ligacao.js`). O património dos widgets (`server/widget.js`) e o da página
+(`buildWallet` em `public/app.js`) têm de dar sempre o mesmo.
 
 ## Ícones: sempre SVG, nunca emojis
 
