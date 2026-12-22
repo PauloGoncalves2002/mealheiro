@@ -588,13 +588,26 @@ function investments(dg){
 }
 
 // ---------- persistência (API do servidor) ----------
-async function api(path,opt={}){
+// As gravações de dados vão uma de cada vez, cada uma com a versão que a anterior devolveu. Se os dados foram
+// recarregados depois de uma gravação ser pedida, ela já não serve (foi feita sobre os dados antigos).
+const STALE='os dados foram alterados noutro sítio (outra página aberta, um assistente via MCP ou os bancos); a última alteração não foi guardada e a página foi atualizada';
+let dataGen=0, writing=0, writeQ=Promise.resolve();
+const isWrite=(path,m)=>m!=='GET'&&/^(settings|batches\/.*|restore|data)$/.test(path);
+function api(path,opt={}){
+  if(!isWrite(path,opt.method||'GET')) return apiCall(path,opt);
+  const gen=dataGen, o={...opt}; if(o.body!==undefined) o.body=JSON.parse(JSON.stringify(o.body));
+  writing++;
+  const p=writeQ.then(async()=>{ if(gen!==dataGen) throw new Error(STALE);
+    const r=await apiCall(path,o); if(r&&r.rev&&gen===dataGen) S.rev=r.rev; return r; }).finally(()=>{ writing--; });
+  writeQ=p.catch(()=>{}); return p;
+}
+async function apiCall(path,opt={}){
   const o={method:opt.method||'GET',headers:{'X-Requested-With':'mealheiro'},credentials:'same-origin'};
   if(S.rev&&o.method!=='GET') o.headers['X-Mealheiro-Rev']=String(S.rev);
   if(opt.body!==undefined){ o.headers['Content-Type']='application/json'; o.body=JSON.stringify(opt.body); }
   const r=await fetch('api/'+path,o);
   if(r.status===401){ location.href='login'; throw new Error('sessão terminada'); }
-  if(r.status===409&&S.rev){ reloadData(); throw new Error('os dados foram alterados fora desta página (por exemplo, por um assistente via MCP); a última alteração não foi guardada e a página foi atualizada'); }
+  if(r.status===409&&S.rev){ reloadData(); throw new Error(STALE); }
   const ct=r.headers.get('content-type')||''; const data=ct.includes('json')?await r.json():await r.text();
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
@@ -602,7 +615,10 @@ async function api(path,opt={}){
 const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist'];
 async function initDb(){
   try{
-    const st=await api('state'); S.me=st.user||null; S.version=st.version||''; S.build=st.build||''; S.rev=st.rev||0;
+    const st=await api('state');
+    // o servidor foi atualizado com a página aberta: carrega também a página nova
+    if(S.version&&st.version&&st.version!==S.version){ location.reload(); return new Promise(()=>{}); }
+    S.me=st.user||null; S.version=st.version||''; S.build=st.build||''; S.rev=st.rev||0;
     if(st.settings) Object.assign(S.settings,st.settings);
     for(const b of (st.batches||[])) S.batches[b.id]=b;
     S.settings=JSON.parse(JSON.stringify(S.settings)); migrate(); S.dbOk=true;
@@ -618,13 +634,13 @@ async function initDb(){
     loadBanks();
   }catch(e){ console.warn('servidor indisponível',e); S.dbOk=false; throw e; }
 }
-// Dados alterados fora da página (servidor MCP): volta a ler tudo do servidor e redesenha.
+// Dados alterados fora da página (noutra página, pelo MCP ou pelos bancos): volta a ler tudo do servidor e redesenha.
 let reloading=null;
 function reloadData(quiet){ return reloading||(reloading=(async()=>{
-  try{ S.batches={}; S.settings={rules:[],overrides:{},prices:{},eurusd:null,cats:null,splits:{},catAlias:{},subAlias:{},catDel:[],tickers:{},quotes:{}}; CACHE=null;
-    await initDb(); rebuildRules(); CACHE=null; closeModal(); render(); if(!quiet) toast('Os dados foram alterados fora desta página (por exemplo, por um assistente via MCP ou a sincronização com os bancos). A página foi atualizada.'); }
+  try{ dataGen++; S.batches={}; S.settings={rules:[],overrides:{},prices:{},eurusd:null,cats:null,splits:{},catAlias:{},subAlias:{},catDel:[],tickers:{},quotes:{}}; CACHE=null;
+    await initDb(); rebuildRules(); CACHE=null; closeModal(); render(); if(!quiet) toast('Os dados foram alterados noutro sítio (outra página aberta, um assistente via MCP ou os bancos). A página foi atualizada.'); }
   catch(e){ console.warn('recarregar',e); } finally{ reloading=null; } })()); }
-async function checkExternal(){ if(!S.dbOk||!S.rev||document.hidden||S.busy||document.querySelector('.modal')) return; try{ const r=await api('rev'); if(r&&r.rev>S.rev) await reloadData(); }catch(_){} }
+async function checkExternal(){ if(!S.dbOk||!S.rev||document.hidden||S.busy||writing||document.querySelector('.modal')) return; try{ const r=await api('rev'); if(r&&r.rev>S.rev&&!writing) await reloadData(); }catch(_){} }
 document.addEventListener('visibilitychange',checkExternal); window.addEventListener('focus',checkExternal); setInterval(checkExternal,30000);
 async function saveSettings(){ CACHE=null; rebuildRules(); if(!S.dbOk) return;
   try{ const o={}; for(const k of SETTINGS_KEYS) o[k]=S.settings[k]===undefined?null:S.settings[k]; await api('settings',{method:'PUT',body:o}); }catch(e){ toast('Erro a guardar: '+e.message); } }

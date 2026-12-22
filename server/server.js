@@ -67,14 +67,30 @@ const userDir = (uid) => path.join(CFG.dataDir, 'users', uid);
 const banksFile = (uid) => path.join(userDir(uid), 'banks.json');
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 
-// Alterações feitas fora da página (pelo MCP). A página guarda as definições inteiras de cada vez, por isso,
-// se tiver dados antigos, tem de recarregar antes de guardar: recebe 409 e volta a ler tudo.
-let REV = Date.now();
-const EXT_REV = new Map();   // uid -> rev da última alteração feita pelo MCP
-const touched = (uid) => { EXT_REV.set(uid, ++REV); };
+// Versão dos dados de cada utilizador: sobe com qualquer alteração (outra página, MCP, bancos). A página guarda
+// as definições inteiras de cada vez, por isso, se tiver dados antigos, tem de recarregar antes de guardar:
+// recebe 409 e volta a ler tudo. Quando a gravação é aceite, recebe a versão nova e continua a partir dela.
+const BOOT_REV = Date.now();   // ao reiniciar não se sabe o que mudou antes: as páginas já abertas recarregam
+let REV = BOOT_REV;
+const DATA_REV = new Map();    // uid -> versão da última alteração
+const dataRev = (uid) => DATA_REV.get(uid) || BOOT_REV;
+const touched = (uid) => { DATA_REV.set(uid, ++REV); return REV; };
 function checkRev(req, u) {
   const h = req.headers['x-mealheiro-rev']; if (!h) return;
-  const ext = EXT_REV.get(u.id) || 0; if (ext > +h) throw httpErr(409, 'Os dados foram alterados fora desta página. A recarregar…');
+  if (dataRev(u.id) > +h) throw httpErr(409, 'Os dados foram alterados fora desta página. A recarregar…');
+}
+// Gravações da página, uma de cada vez por utilizador: confirma a versão, grava e devolve a versão nova.
+const WRITING = new Map();     // uid -> promessa da última gravação
+function pageWrite(req, u, fn) {
+  const run = async () => {
+    checkRev(req, u);
+    const before = dataRev(u.id), out = await fn(), other = dataRev(u.id) !== before, rev = touched(u.id);
+    // se o MCP ou os bancos gravaram entretanto, a página fica com a versão antiga e recarrega a seguir
+    return { ok: true, ...(out || {}), rev: other ? before : rev };
+  };
+  const p = (WRITING.get(u.id) || Promise.resolve()).then(run, run), tail = p.catch(() => {});
+  WRITING.set(u.id, tail); tail.then(() => { if (WRITING.get(u.id) === tail) WRITING.delete(u.id); });
+  return p;
 }
 
 let USERS = [];          // [{id, username, salt, hash, admin, createdAt}]
@@ -361,18 +377,17 @@ async function handleApi(req, res, url) {
     saveSessions(); return send(res, 200, { ok: true });
   }
   if (p === 'state' && m === 'GET') return send(res, 200, { user: pubUser(u), version: VERSION, build: BUILD, rev: REV, ...(await loadState(u)) });
-  if (p === 'rev' && m === 'GET') return send(res, 200, { rev: EXT_REV.get(u.id) || 0 });
+  if (p === 'rev' && m === 'GET') return send(res, 200, { rev: dataRev(u.id) });
   if (p === 'settings' && m === 'PUT') {
-    checkRev(req, u);
     const b = await readBody(req); if (!b || typeof b !== 'object' || Array.isArray(b)) throw httpErr(400, 'Definições inválidas');
-    await writeJson(path.join(userDir(u.id), 'settings.json'), b); return send(res, 200, { ok: true });
+    return send(res, 200, await pageWrite(req, u, () => writeJson(path.join(userDir(u.id), 'settings.json'), b)));
   }
   let mm = p.match(/^batches\/([^/]+)$/);
   if (mm) {
     const id = decodeURIComponent(mm[1]); if (!ID_RE.test(id)) throw httpErr(400, 'Identificador inválido');
     const file = path.join(userDir(u.id), 'batches', id + '.json');
-    if (m === 'PUT') { checkRev(req, u); await writeJson(file, checkBatch(await readBody(req), id)); return send(res, 200, { ok: true }); }
-    if (m === 'DELETE') { checkRev(req, u); await fsp.rm(file, { force: true }); return send(res, 200, { ok: true }); }
+    if (m === 'PUT') { const b = checkBatch(await readBody(req), id); return send(res, 200, await pageWrite(req, u, () => writeJson(file, b))); }
+    if (m === 'DELETE') return send(res, 200, await pageWrite(req, u, () => fsp.rm(file, { force: true })));
   }
   // Cópia de todos os dados do utilizador. O formato { app, version, settings, batches } é o mesmo da
   // app "Finanças pessoais" (artefacto do Claude), por isso as cópias passam de uma para a outra.
@@ -380,8 +395,8 @@ async function handleApi(req, res, url) {
     const st = await loadState(u); if (st.settings) delete st.settings.avKey;
     return send(res, 200, { app: 'mealheiro', version: 1, exportedAt: new Date().toISOString(), ...st }, { 'Content-Disposition': 'attachment; filename="mealheiro.json"' });
   }
-  if (p === 'restore' && m === 'POST') return send(res, 200, { ok: true, ...(await restoreUser(u, await readBody(req, CFG.maxBody * 4))) });
-  if (p === 'data' && m === 'DELETE') { await wipeUser(u.id); return send(res, 200, { ok: true }); }
+  if (p === 'restore' && m === 'POST') { const b = await readBody(req, CFG.maxBody * 4); return send(res, 200, await pageWrite(req, u, () => restoreUser(u, b))); }
+  if (p === 'data' && m === 'DELETE') return send(res, 200, await pageWrite(req, u, () => wipeUser(u.id)));
   if (p === 'quotes' && m === 'POST') return send(res, 200, await quotes(u, await readBody(req)));
   // histórico diário de cotações (Yahoo Finance, com cache no servidor)
   if (p === 'market/history' && m === 'POST') {
