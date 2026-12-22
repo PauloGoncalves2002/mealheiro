@@ -26,8 +26,9 @@ const passo = async (nome, fn) => { console.log('· ' + nome); await fn(); conso
 const dados = fs.mkdtempSync(path.join(os.tmpdir(), 'mealheiro-emu-'));
 const srv = spawn('node', ['server/server.js'], { cwd: RAIZ, env: { ...process.env, PORT: String(PORTA), DATA_DIR: dados, YAHOO: 'off' }, stdio: 'inherit' });
 let cookie = '';
+// connection: close, porque o adb bloqueia este processo mais tempo do que o servidor guarda uma ligação parada
 async function api(m, p, b) {
-  const r = await fetch(`http://127.0.0.1:${PORTA}/api/${p}`, { method: m, headers: { 'content-type': 'application/json', 'x-requested-with': 'mealheiro', ...(cookie ? { cookie } : {}) }, body: b ? JSON.stringify(b) : undefined });
+  const r = await fetch(`http://127.0.0.1:${PORTA}/api/${p}`, { method: m, headers: { 'content-type': 'application/json', 'x-requested-with': 'mealheiro', connection: 'close', ...(cookie ? { cookie } : {}) }, body: b ? JSON.stringify(b) : undefined });
   const c = r.headers.get('set-cookie'); if (c) cookie = c.split(';')[0]; if (!r.ok) throw new Error(`${p}: ${r.status} ${await r.text()}`); return r.json();
 }
 let falhou = null;
