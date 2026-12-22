@@ -10,6 +10,13 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.20.1 — 2026-12-22
+
+- Corrigido: com o Mealheiro aberto em dois sítios (dois computadores, ou computador e telemóvel), o último a guardar
+  apagava as alterações do outro, sem aviso. Agora a página que tem dados antigos atualiza-se antes de poder gravar e
+  avisa se a última alteração não ficou guardada.
+- Uma página que ficou aberta durante uma atualização do servidor recarrega-se sozinha.
+
 ## 0.20.0 — 2026-12-22
 
 Nova organização da app (menus, abas, definições e páginas), estilos à escolha e investimentos como destino próprio.
