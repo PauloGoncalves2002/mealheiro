@@ -15,6 +15,7 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 - Corrigido: depois de uma atualização, o browser podia continuar a usar a página antiga durante horas (por exemplo,
   sem Definições › Dispositivos) quando o Mealheiro está atrás da Cloudflare. Agora cada versão traz logo os ficheiros
   certos.
+- Corrigido: a página dos bancos podia dizer que a sincronização tinha acabado e mostrar ainda os dados de antes.
 
 ## 0.21.0 — 2026-12-22
 
