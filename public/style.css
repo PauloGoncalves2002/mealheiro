@@ -417,3 +417,39 @@ html[data-hide] table.mt td.n,html[data-hide] .msum,html[data-hide] .mdet .mamt{
  table.mt tr.dayh td[colspan]{}
  table.mt td.ds{max-width:200px}
 }
+
+/* ---------- Património e Importar (0.25.0) ---------- */
+.phero .ph1{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.phero .l{font-size:13px;color:var(--t2)}
+.phero .big span{font-size:14px}
+.cbar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--chip);margin-top:14px;gap:2px}
+.cbar i{display:block;height:100%}
+.cleg{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;font-size:13px;color:var(--t2)}
+.cleg span{display:inline-flex;align-items:center;gap:6px}
+.cleg i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.cleg b{color:var(--t1);font-family:var(--font-num);font-weight:600}
+.alist .ch b{font-family:var(--font-num)}
+.arow{display:flex;align-items:center;gap:12px;padding:10px 6px;border-top:1px solid var(--line);cursor:pointer;border-radius:var(--r-s)}
+.alist .ch+.arow,.alist summary+.arow{border-top:0}
+.arow:hover{background:var(--chip)}
+.arow .an{flex:1;min-width:0}
+.arow .an b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.arow .an small{color:var(--t2);font-size:12px}
+.arow .av{font-family:var(--font-num);font-weight:600;white-space:nowrap}
+.arow>svg{color:var(--t2);flex:none}
+.drop.big{display:flex;flex-direction:column;align-items:center;gap:6px;padding:44px 18px;background:var(--surface);border-radius:var(--r);margin-bottom:var(--gap);cursor:default}
+.drop.big .dico{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--s1) 12%,transparent);color:var(--s1);margin-bottom:4px}
+.drop.big .dico svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.drop.big b{color:var(--t1);font-size:16px}
+.drop.big small{max-width:520px;margin-top:6px}
+.drop.big .lk{font-size:inherit}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+.tl{position:relative;padding-left:18px}
+.tl:before{content:"";position:absolute;left:5px;top:6px;bottom:6px;width:2px;background:var(--line)}
+.tli{position:relative;display:flex;align-items:center;gap:12px;padding:8px 0}
+.tli>i{position:absolute;left:-18px;top:50%;width:12px;height:12px;margin-top:-6px;border-radius:50%;background:var(--surface);border:2px solid var(--s1)}
+.tli .t{flex:1;min-width:0}
+.tli .t b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tli .t small{color:var(--t2);font-size:12px}
+html[data-hide] .arow .av,html[data-hide] .cleg b,html[data-hide] .alist .ch b,html[data-hide] .phero .big{filter:blur(7px)}
+main .card a:not(.b){color:var(--s1)}

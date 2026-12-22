@@ -10,6 +10,16 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.25.0 — 2026-12-22
+
+- Património › Visão geral: o património líquido em grande com a variação, o gráfico da evolução com 1 ano, 5 anos
+  ou tudo, uma barra com a composição (liquidez, investimentos, bens) e as contas numa lista compacta por grupo,
+  que abre a página de cada conta. A explicação dos tipos de conta fica recolhida.
+- Página de cada conta com Visão geral e Movimentos (os últimos 40, com ligação para a lista completa).
+- Importar com abas Ficheiros · Bancos · Histórico · Formatos: uma zona grande para largar os extratos, o formato e
+  o texto colado em «Opções», as últimas importações, e no Histórico a cobertura por conta e as importações numa
+  linha do tempo.
+
 ## 0.24.0 — 2026-12-22
 
 - Movimentos com abas Todos · Por rever · Categorias · Regras. «Por rever» junta os movimentos sem categoria e as

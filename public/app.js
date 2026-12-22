@@ -1373,20 +1373,28 @@ function vInvs(D){
 function vPatGeral(D){
   const W=D.wallet, vis=W.filter(w=>!w.a.hidden), hid=W.filter(w=>w.a.hidden), tot=sum(vis,w=>w.val||0), G=g=>sum(vis,w=>w.byG[g]||0);
   const fc=foreignCcys(), quotable=(S.settings.assets||[]).some(x=>x.sym&&x.qsrc!=='none');
-  const byKind=Object.entries(KINDS_ACC).map(([k,o])=>{ const L=vis.filter(w=>w.kind===k).sort((a,b)=>Math.abs(b.val||0)-Math.abs(a.val||0)); if(!L.length) return '';
-    return `<div class="row" style="justify-content:space-between;margin:16px 2px 6px"><h2 style="margin:0">${esc(ACC_GROUPS.find(x=>x[0]===o.g)[1])}</h2><b class="${cls(G(o.g))}">${eur(G(o.g))}</b></div>${L.map(w=>accCard(w)).join('')}`; }).join('');
-  return `<div class="grid">
-   <div class="kpi"><div class="l">Património líquido</div><div class="v ${cls(tot)}">${eur(tot,0)}</div><div class="s">${vis.length} contas</div></div>
-   ${ACC_GROUPS.map(([g,l])=>`<div class="kpi"><div class="l">${l}</div><div class="v ${g==='div'&&G(g)?'neg':''}">${eur(G(g),0)}</div></div>`).join('')}</div>
-  <div class="card"><h2>Evolução do património</h2>${patrimonyChart(D)}<div class="mut">Valor de todas as contas no fim de cada mês, na moeda base com os câmbios atuais. Títulos, cripto e metais usam a quantidade nessa data e o último preço conhecido até lá.</div></div>
-  <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Contas</h2><div class="row" style="margin:0"><button class="b pri" id="accnew">+ Nova conta</button>${quotable||fc.length?`<button class="b" id="accq">${ico('redo')} Atualizar cotações</button>`:''}</div></div>
-   <div class="mut">Cada conta tem um tipo: <b>Dinheiro</b> (o saldo dos movimentos), <b>Investimento</b> (as posições compradas e vendidas × cotação, mais o dinheiro parado), <b>Bem</b> (o valor que registas em datas) ou <b>Dívida</b> (o cartão de crédito vive de movimentos; os empréstimos do capital em dívida que registas). As dívidas contam como património negativo. As contas de investimento e os bens têm uma sub-aba aqui em cima; as outras abrem-se em <b>Detalhe</b>.${S.accMsg?'<br><b>'+esc(S.accMsg)+'</b>':''}</div>
-</div>
-  ${byKind}
-  ${!W.length?'<div class="card mut">Ainda não há contas. Importa um extrato ou cria uma conta.</div>':''}
-  ${hid.length?`<details class="card"><summary class="mut">Arquivadas (fora do património): ${hid.length}</summary>${hid.map(w=>accCard(w)).join('')}</details>`:''}
-`;
+  if(!W.length) return pageHead('Património',{act:'<button class="b pri" id="accnew">'+ico('plus')+' Nova conta</button>'})+emptyBox('Ainda não há contas','Importa um extrato ou cria uma conta para veres aqui o teu património.','#goimp Importar extratos');
+  // variação face ao início do período do gráfico
+  const R=S.patR||'1A', d0=new Date(); if(R==='1A') d0.setFullYear(d0.getFullYear()-1); else if(R==='5A') d0.setFullYear(d0.getFullYear()-5); else d0.setFullYear(1900);
+  const at=d=>sum(vis,w=>{ const x=w.at(d); return x.liq+x.inv+x.bens+x.div; }), first=walletFirst(D)||today(), st=isoD(d0)<first?first:isoD(d0), v0=at(st), dv=tot-v0;
+  // barra com a composição (só os grupos positivos; as dívidas aparecem à parte)
+  const pos=ACC_GROUPS.filter(([g])=>g!=='div'&&G(g)>0), ptot=sum(pos,([g])=>G(g))||1, GC={liq:'var(--cb)',inv:'var(--cv)',bens:'var(--ci)',div:'var(--bad)'};
+  const comp=`<div class="cbar">${pos.map(([g,l])=>`<i style="width:${(G(g)/ptot*100).toFixed(2)}%;background:${GC[g]}" data-tip="${esc(l+': '+eur(G(g))+' ('+pct(G(g)/ptot)+')')}"></i>`).join('')}</div>
+   <div class="cleg">${ACC_GROUPS.filter(([g])=>G(g)).map(([g,l])=>`<span><i style="background:${GC[g]}"></i>${l} <b class="${g==='div'?'neg':''}">${eur(G(g),0)}</b>${g!=='div'?` <small>${pct(G(g)/ptot)}</small>`:''}</span>`).join('')}</div>`;
+  const group=([g,l])=>{ const L=vis.filter(w=>KINDS_ACC[w.kind]&&KINDS_ACC[w.kind].g===g).sort((a,b)=>Math.abs(b.val||0)-Math.abs(a.val||0)); if(!L.length) return '';
+    return `<div class="card alist"><div class="ch"><h2>${l}</h2><b class="${g==='div'?'neg':''}">${eur(G(g))}</b></div>${L.map(accRow).join('')}</div>`; };
+  return pageHead('Visão geral',{sub:S.accMsg?esc(S.accMsg):'',act:'<button class="b pri" id="accnew">'+ico('plus')+' Nova conta</button>',
+     more:quotable||fc.length?[{id:'accq',label:'Atualizar cotações',icon:'redo'}]:[]})+`
+  <div class="card phero"><div class="ph1"><div><div class="l">Património líquido</div><div class="big"><b class="${cls(tot)}">${eur(tot,0)}</b><span class="${cls(dv)}">${dv>=0?'+':''}${eur(dv,0)}${v0>0?' · '+(dv>=0?'+':'')+pct(dv/v0):''} ${R==='all'?'desde o início':R==='5A'?'em 5 anos':'num ano'}</span></div></div>
+   ${seg('Período do gráfico',[['1A','1 ano'],['5A','5 anos'],['all','Tudo']],R,'patr')}</div>
+   ${patrimonyChart(D)}${comp}</div>
+  ${ACC_GROUPS.map(group).join('')}
+  ${hid.length?`<details class="card alist"><summary class="mut">Arquivadas (fora do património): ${hid.length}</summary>${hid.map(accRow).join('')}</details>`:''}
+  <details class="card help"><summary>Como funcionam os tipos de conta</summary><div class="mut">Cada conta tem um tipo: <b>Dinheiro</b> (o saldo dos movimentos), <b>Investimento</b> (as posições compradas e vendidas × cotação, mais o dinheiro parado), <b>Bem</b> (o valor que registas em datas) ou <b>Dívida</b> (o cartão de crédito vive de movimentos; os empréstimos do capital em dívida que registas). As dívidas contam como património negativo. O gráfico mostra o valor de todas as contas no fim de cada mês, na moeda base com os câmbios atuais.</div></details>`;
 }
+// uma linha por conta: abre a página da conta
+function accRow(w){ const a=w.a, info=[kindLabel(a)]; if(movBased(a)&&w.kind!=='invest') info.push(w.n+' movimentos'); if(a.ccy&&a.ccy!==BASE()) info.push(esc(a.ccy));
+  return `<div class="arow patgo" data-acc="${esc(a.id)}" role="link" tabindex="0">${accChip(a)}<div class="an"><b>${esc(a.name)}</b><small>${info.join(' · ')}</small></div><b class="av ${cls(w.val)}">${w.noRate?'<span class="neg" title="Falta o câmbio">sem câmbio</span>':eur(w.val)}</b>${ico('right')}</div>`; }
 // evolução do valor de uma conta, no fim de cada mês
 function accSeries(D,w){
   const cur=today().slice(0,7), first=[w.rows[0]&&w.rows[0].date,...(S.settings.trades||[]).filter(t=>t.acc===w.a.id).map(t=>t.date),...(S.settings.vals||[]).filter(v=>v.acc===w.a.id).map(v=>v.date),isDegiroAcc(w.a)&&D.inv.series.length?D.inv.series[0].k+'-01':null].filter(d=>d&&d>'0000-12-31').sort()[0];
@@ -1515,28 +1523,36 @@ function bindWatch(on){
 function vPatAcc(D,a){
   const w=D.wallet.find(x=>x.a.id===a.id); if(!w) return '<div class="card mut">Conta sem dados.</div>';
   if(w.kind==='invest') return invView(D,w);
-  const ser=accSeries(D,w);
-  return `${accCard(w)}
+  const ser=accSeries(D,w), t=S.accTab==='mov'&&w.n?'mov':'geral';
+  const tabs=w.n?`<div class="fbar">${seg('Secção da conta',[['geral','Visão geral'],['mov','Movimentos']],t,'acctab')}</div>`:'';
+  if(t==='mov'){ const L=D.bank.filter(x=>x.acc===a.id).sort((x,y)=>y.date.localeCompare(x.date)).slice(0,40);
+    return tabs+`<div class="card" data-acc="${esc(a.id)}"><div class="ch"><h2>Últimos movimentos</h2><button type="button" class="lk accsee">Ver todos em Movimentos</button></div>
+     ${L.map(t=>`<div class="lr"><span class="d">${fdate(t.date)}</span><span class="t">${esc(t.desc.slice(0,60))}<small>${esc(t.nparts&&partsOf(t).length>1?'Dividida':(t.sub||t.category||''))}</small></span><b class="${t.amount>0?'pos':''}">${t.amount>0?'+':''}${eur(t.amount)}</b></div>`).join('')}</div>`; }
+  return tabs+`${accCard(w,true)}
   <div class="card"><h2>Evolução do valor</h2>${lineChart(ser,{aria:'Evolução do valor de '+a.name,tip:p=>mLabel(p.k)+'\nValor: '+eur(p.v)+'\nVariação no mês: '+eur(p.f)})}<div class="mut">${w.kind==='asset'||(w.kind==='debt'&&!isCard(a))?'Valor que registaste em cada data (o último registo até ao fim de cada mês).':'Saldo no fim de cada mês.'}</div></div>`;
 }
 function vImp(D){
   if(S.sec.imp==='fmt') return vFormats(D);
   if(S.sec.imp==='bank') return vBanks(D);
-  const bl=batchList().filter(b=>b.id!==MANUAL_BATCH).reverse();
-  const accs=Object.values(D.accs);
+  if(S.sec.imp==='hist') return vImpHist(D);
   const pz=S.settings.parsers, fm=S.settings.formats||[], cur=S.impFmt||'auto';
   const known=[...Object.entries(BUILTIN).filter(([k])=>pz[k]).map(([k,[l]])=>l.split(' · ')[0]),...fm.map(x=>x.name)];
-  return `<div class="card"><div class="row"><span class="mut">Formato</span><select id="impfmt"><option value="auto">Detetar automaticamente</option>${Object.entries(BUILTIN).map(([k,[l]])=>`<option value="${k}" ${cur===k?'selected':''}>${esc(l)}</option>`).join('')}${fm.map(x=>`<option value="f:${esc(x.id)}" ${cur==='f:'+x.id?'selected':''}>${esc(x.name)} (personalizado)</option>`).join('')}</select><button class="b" id="gofmt">Gerir formatos</button></div>
-   <div class="drop" id="drop" style="cursor:default">${S.busy?esc(S.busy):'Escolhe ou arrasta os ficheiros'}<br><small>Reconhecidos automaticamente: ${esc(known.join(', ')||'nenhum')} — podes escolher vários de uma vez</small><div style="margin-top:12px"><input type="file" id="file" multiple accept=".csv,.txt,.xlsx,.xls,.ods,.pdf" style="max-width:100%"></div></div>
-   <details style="margin-top:10px"><summary class="mut">O seletor de ficheiros não abre? Cola aqui o conteúdo de um CSV</summary><textarea id="paste" rows="5" style="width:100%;margin-top:6px;font:12px monospace;background:var(--surface);color:var(--t1);border:1px solid var(--line);border-radius:8px" placeholder="Cola o conteúdo do ficheiro CSV (usa o formato escolhido acima)"></textarea><button class="b pri" id="pastego">Importar texto colado</button></details>
-   <div class="mut" style="margin-top:8px">Duplicados são ignorados automaticamente, por isso podes reenviar extratos sobrepostos.${S.dbOk?'':' <b class="neg">Servidor indisponível: os dados só ficam nesta sessão.</b>'}</div></div>
-  ${S.log.length?`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Registo</h2><button class="b" id="logclr">Limpar</button></div>${S.log.map(l=>`<div style="font-size:13px;margin:4px 0" class="${l.ok?'':'neg'}">${ico(l.ok?'ok':'fail')} <span class="mut">${l.at}</span> ${esc(l.msg)}</div>`).join('')}</div>`:''}
-  <div class="card"><h2>Cobertura por conta</h2><div class="mut" style="margin-bottom:6px">Muda nomes, tipos e junta contas em <a href="#/patrimonio" class="gocontas">Património</a>.</div><div class="tw"><table><thead><tr><th>Conta</th><th>De</th><th>Até</th><th class="n">Mov.</th><th class="n">Último saldo</th></tr></thead><tbody>
-   ${accs.map(a=>`<tr><td>${accFind(a.name)?accHtml(accFind(a.name)):esc(a.name)}</td><td>${a.first.slice(0,10)}</td><td>${a.last.slice(0,10)}</td><td class="n">${a.n}</td><td class="n">${eur(a.bal)}</td></tr>`).join('')}
-   ${D.dg.length?`<tr><td>DEGIRO (transações)</td><td>${D.dg.map(t=>t.date).sort()[0]}</td><td>${D.dg.map(t=>t.date).sort().at(-1)}</td><td class="n">${D.dg.length}</td><td></td></tr>`:''}</tbody></table></div></div>
-  <div class="card"><h2>Importações</h2><div class="tw"><table><thead><tr><th>Ficheiro</th><th>Origem</th><th>Período</th><th class="n">Linhas</th><th></th></tr></thead><tbody>
-   ${bl.map(b=>`<tr><td>${esc(b.filename)}</td><td>${esc(b.account||b.source)}</td><td>${b.from}→${b.to}</td><td class="n">${b.count}</td><td><button class="b del" data-id="${esc(b.id)}">Remover</button></td></tr>`).join('')||'<tr><td colspan="5" class="mut">Nada importado.</td></tr>'}</tbody></table></div></div>
-  `;
+  const last=batchList().filter(b=>b.id!==MANUAL_BATCH).slice(-3).reverse();
+  return `<div class="drop big" id="drop"><div class="dico">${svgIc('imp')}</div><b>${S.busy?esc(S.busy):'Arrasta para aqui os extratos'}</b><span>ou <label class="lk" for="file">escolhe os ficheiros</label> (CSV, Excel, ODS ou PDF; vários de uma vez)</span><input type="file" id="file" multiple accept=".csv,.txt,.xlsx,.xls,.ods,.pdf" class="vh"><small>Reconhecidos automaticamente: ${esc(known.join(', ')||'nenhum')}. Os duplicados são ignorados, por isso podes reenviar extratos sobrepostos.</small></div>
+  ${S.dbOk?'':'<div class="warn">'+ico('alert')+' Servidor indisponível: os dados só ficam nesta sessão.</div>'}
+  <details class="card help"><summary>Opções: formato e colar texto</summary>
+   <div class="srow"><div><b>Formato</b><div class="mut">Normalmente é detetado sozinho.</div></div><div class="row" style="margin:0"><select id="impfmt"><option value="auto">Detetar automaticamente</option>${Object.entries(BUILTIN).map(([k,[l]])=>`<option value="${k}" ${cur===k?'selected':''}>${esc(l)}</option>`).join('')}${fm.map(x=>`<option value="f:${esc(x.id)}" ${cur==='f:'+x.id?'selected':''}>${esc(x.name)} (personalizado)</option>`).join('')}</select><button class="b" id="gofmt">Gerir formatos</button></div></div>
+   <div style="margin-top:10px"><div class="mut">O seletor de ficheiros não abre? Cola aqui o conteúdo de um CSV (no formato escolhido acima).</div><textarea id="paste" rows="5" style="width:100%;margin-top:6px;font:12px monospace;background:var(--surface);color:var(--t1);border:1px solid var(--line);border-radius:8px"></textarea><button class="b pri" id="pastego">Importar texto colado</button></div></details>
+  ${S.log.length?`<div class="card"><div class="ch"><h2>Registo</h2><button class="b" id="logclr">Limpar</button></div>${S.log.map(l=>`<div style="font-size:13px;margin:4px 0" class="${l.ok?'':'neg'}">${ico(l.ok?'ok':'fail')} <span class="mut">${l.at}</span> ${esc(l.msg)}</div>`).join('')}</div>`:''}
+  ${last.length?`<div class="card"><div class="ch"><h2>Últimas importações</h2><button type="button" class="lk" data-hist="1">Ver o histórico</button></div>${last.map(b=>`<div class="lr"><span class="t">${esc(b.filename)}<small>${esc(b.account||b.source)} · ${fdate(b.from)} a ${fdate(b.to)}</small></span><b>${b.count} linhas</b></div>`).join('')}</div>`:''}`;
+}
+// Importar › Histórico: o que foi importado, por ficheiro, e até onde chega cada conta
+function vImpHist(D){
+  const bl=batchList().filter(b=>b.id!==MANUAL_BATCH).reverse(), accs=Object.values(D.accs);
+  return `<div class="card"><h2>Cobertura por conta</h2><div class="mut" style="margin-bottom:6px">Até onde chegam os extratos de cada conta. Muda nomes, tipos e junta contas no <a href="#/patrimonio" class="gocontas">Património</a>.</div><div class="tw"><table><thead><tr><th>Conta</th><th>De</th><th>Até</th><th class="n">Mov.</th><th class="n">Último saldo</th></tr></thead><tbody>
+   ${accs.map(a=>`<tr><td>${accFind(a.name)?accHtml(accFind(a.name)):esc(a.name)}</td><td>${fdate(a.first.slice(0,10))}</td><td>${fdate(a.last.slice(0,10))}</td><td class="n">${a.n}</td><td class="n">${eur(a.bal)}</td></tr>`).join('')}
+   ${D.dg.length?`<tr><td>DEGIRO (transações)</td><td>${fdate(D.dg.map(t=>t.date).sort()[0])}</td><td>${fdate(D.dg.map(t=>t.date).sort().at(-1))}</td><td class="n">${D.dg.length}</td><td></td></tr>`:''}</tbody></table></div></div>
+  <div class="card"><h2>Importações</h2>${bl.length?`<div class="tl">${bl.map(b=>`<div class="tli"><i></i><div class="t"><b>${esc(b.filename)}</b><small>${esc(b.account||b.source)} · ${fdate(b.from)} a ${fdate(b.to)} · ${b.count} linhas</small></div><button class="b del" data-id="${esc(b.id)}">Remover</button></div>`).join('')}</div>`:'<div class="mut">Nada importado.</div>'}</div>`;
 }
 // ---------- bancos ligados diretamente (Enable Banking) ----------
 const bankWarn=()=>((S.banks&&S.banks.links)||[]).filter(l=>l.warn).map(l=>({aspsp:l.aspsp.name,daysLeft:l.daysLeft,status:l.status}));
@@ -1627,7 +1643,7 @@ function walletFirst(D){ const ds=[]; for(const w of D.wallet){ if(w.a.hidden) c
 // património no fim de cada mês, empilhado por grupo (liquidez, investimentos, bens; dívidas para baixo)
 function patrimonyChart(D){
   const W=D.wallet.filter(w=>!w.a.hidden&&w.H.length); if(!W.length) return '<div class="mut">Ainda sem valores para mostrar.</div>';
-  const cur=today().slice(0,7); let ks=monthsBetween((walletFirst(D)||cur+'-01').slice(0,7),cur); if(ks.length>60) ks=ks.slice(-60);
+  const cur=today().slice(0,7), lim={'1A':13,'5A':61}[S.patR||'1A']||600; let ks=monthsBetween((walletFirst(D)||cur+'-01').slice(0,7),cur); if(ks.length>lim) ks=ks.slice(-lim);
   if(ks.length<2) return '<div class="mut">O gráfico aparece quando houver valores em pelo menos dois meses.</div>';
   const M=ks.map(k=>{ const e=k===cur?today():monthEnd(k), o={k,liq:0,inv:0,bens:0,div:0}; for(const w of W){ const x=w.at(e); for(const g in x) o[g]+=x[g]; } o.tot=o.liq+o.inv+o.bens+o.div; return o; });
   const pos=o=>ACC_GROUPS.reduce((s,[g])=>s+Math.max(0,o[g]),0), neg=o=>ACC_GROUPS.reduce((s,[g])=>s+Math.min(0,o[g]),0);
@@ -2218,7 +2234,7 @@ IC.invs=IC.inv; IC.mais='<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12"
 const NAV=[['resumo','Resumo'],['mov','Movimentos'],['inv','Património'],['invs','Investimentos'],['imp','Importar']];
 const NAV_IC={resumo:'resumo',mov:'mov',inv:'pat',invs:'invs',imp:'imp',def:'def'};
 const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rendimentos']],mov:[['lista','Todos'],['rever','Por rever'],['cat','Categorias'],['rules','Regras']],
-  imp:[['imp','Importar ficheiros'],['bank','Bancos'],['fmt','Formatos de importação']],
+  imp:[['imp','Ficheiros'],['bank','Bancos'],['hist','Histórico'],['fmt','Formatos']],
   def:null};
 // Definições: um menu por grupos (o grupo Administração só aparece ao administrador)
 const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios']]],
@@ -2244,7 +2260,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={rever:'por-rever',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',contas:'contas',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',watch:'watchlist'};
+const SUBPATH={rever:'por-rever',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',contas:'contas',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',watch:'watchlist'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
 // Investimentos: por agora uma aba por conta de investimento, mais a Watchlist
 const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
@@ -2362,6 +2378,9 @@ function bind(D){
   on('.accmov','click',e=>openManual(accOf(e))); on('.acctrade','click',e=>openTrade(accOf(e))); on('.accval','click',e=>openVal(accOf(e)));
   on('.hedit','click',e=>openAsset(accOf(e),e.currentTarget.closest('tr').dataset.asset));
   on('.goinv','click',e=>{ e.preventDefault(); go('inv',e.currentTarget.dataset.accGo?'a:'+e.currentTarget.dataset.accGo:'geral'); });
+  on('.patr','click',e=>{ S.patR=e.currentTarget.dataset.v; render(); });
+  on('.acctab','click',e=>{ S.accTab=e.currentTarget.dataset.v; render(); });
+  on('[data-hist]','click',()=>go('imp','hist'));
   on('.patgo','click',e=>go('inv','a:'+e.currentTarget.dataset.acc)); on('.patgo','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go('inv','a:'+e.currentTarget.dataset.acc); } });
   on('#baseccy','change',async e=>{ const old=BASE(), nw=e.target.value; if(nw===old) return; const fx=S.settings.fx=S.settings.fx||{}, k=fx[nw]&&fx[nw].rate;
     // troca a base: os câmbios guardados passam a ser relativos à nova moeda
