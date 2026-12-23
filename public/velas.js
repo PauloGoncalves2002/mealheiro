@@ -1,9 +1,10 @@
-// Gráfico de preço, a parte sem página (browser + Node): velas de dia, semana e mês, médias e a árvore de camadas.
+// Gráfico de preço, a parte sem página (browser + Node): velas de um minuto a um mês, médias e a árvore de camadas.
 // O desenho e os botões estão em grafico.js. Tudo o que se vê no gráfico é uma camada: { id, k (tipo), n (nome), on, op
 // (opacidade), ... }; os grupos (k 'g') e os painéis (k 'p') têm as camadas em c. A primeira da lista fica por cima.
 (function (root) {
   const X = {};
-  X.TF = { D: '1 dia', S: '1 semana', M: '1 mês' };
+  X.INTRA = { '1m': '1 minuto', '5m': '5 minutos', '15m': '15 minutos', '30m': '30 minutos', '1h': '1 hora', '4h': '4 horas' };
+  X.TF = { ...X.INTRA, D: '1 dia', S: '1 semana', M: '1 mês' };
 
   // ---------- velas ----------
   // rows: [[data, abertura, máximo, mínimo, fecho, volume], ...] por dia. d0 e d1: primeiro e último dia de cada vela
@@ -16,6 +17,31 @@
       else { z.high = Math.max(z.high, high); z.low = Math.min(z.low, low); z.close = close; z.volume += volume || 0; z.d1 = d; }
     }
     return out;
+  };
+  // rows: [[segundos, dia na bolsa, abertura, máximo, mínimo, fecho, volume, fase], ...] (ver intraday em market.js).
+  // ext: com a pré-abertura (ph 1) e o pós-fecho (ph 2). As de 4 horas juntam-se das de 1 hora, sem misturar dias nem fases
+  X.intra = function (rows, tf, ext) {
+    const out = []; let k = null, t0 = 0;
+    for (const [t, d, open, high, low, close, volume, ph] of rows || []) {
+      if (ph && !ext) continue; const z = out[out.length - 1];
+      if (tf === '4h') { if (k === d + ph && t - t0 < 14400) { z.high = Math.max(z.high, high); z.low = Math.min(z.low, low); z.close = close; z.volume += volume; continue; } t0 = k === d + ph ? t0 + Math.floor((t - t0) / 14400) * 14400 : t; k = d + ph; }
+      out.push({ timestamp: t * 1000, d0: d, d1: d, ph, open, high, low, close, volume });
+    }
+    return out;
+  };
+  // primeira vela do dia da vela i
+  X.dayOf = function (B, i) { while (i > 0 && B[i - 1].d0 === B[i].d0) i--; return i; };
+  // vela de uma operação, de que só se sabe o dia: a primeira da sessão desse dia que passou pelo preço
+  X.trade = function (B, date, price) {
+    const z = X.at(B, date); if (z == null) return null; const a = X.dayOf(B, z); if (a === z || B[z].d0 !== date) return z; let first = null;
+    for (let i = a; i <= z; i++) { if (B[i].ph) continue; if (first == null) first = i; if (price != null && B[i].low <= price && price <= B[i].high) return i; }
+    return first ?? a;
+  };
+  // variação do preço de agora: fora da sessão, face ao último fecho dela; na sessão, face ao fecho do dia anterior (daily, por dia)
+  X.change = function (B, daily) {
+    const z = B[B.length - 1]; let base = null; if (!z) return 0;
+    if (z.ph) { for (let i = B.length - 1; i >= 0; i--) if (!B[i].ph) { base = B[i].close; break; } } else for (let i = (daily || []).length - 1; i >= 0; i--) if (daily[i][0] < z.d0) { base = daily[i][4]; break; }
+    return base ? z.close / base - 1 : 0;
   };
   // junta os fechos que se conhecem às velas: antes de haver velas e nos dias que elas ainda não têm
   X.merge = function (rows, prices) {
@@ -52,10 +78,11 @@
     grid: dir => N('grid', dir === 'h' ? 'Linhas horizontais' : 'Linhas verticais', { dir, ...line('line', 1) }),
     cross: () => N('cross', 'Mira', { color: 't2' }),
     ax: ax => N('ax', ax === 'y' ? 'Eixo do preço' : 'Eixo do tempo', { ax, color: 't2' }),
+    sess: () => N('sess', 'Pré-abertura e pós-fecho', { color: 't2', op: 0.1 }),
     bg: (color, color2) => N('bg', 'Fundo', { color: color || 'surface', grad: !!color2, color2: color2 || color || 'surface' }),
   };
   X.OPS = 'As minhas operações'; X.TGT = 'Preços-alvo'; X.BG = 'Fundo e grelha';
-  const M = X.MK, back = (c, c2, grid) => { const G = d => ({ ...M.grid(d), ...(grid ? { color: grid } : {}) }); return X.group(X.BG, [G('v'), G('h'), M.cross(), M.ax('y'), M.ax('x'), M.bg(c, c2)]); };
+  const M = X.MK, back = (c, c2, grid) => { const G = d => ({ ...M.grid(d), ...(grid ? { color: grid } : {}) }); return X.group(X.BG, [G('v'), G('h'), M.cross(), M.ax('y'), M.ax('x'), M.sess(), M.bg(c, c2)]); };
   const ops = () => X.group(X.OPS, [M.ops('buy'), M.ops('sell'), M.avg('buy'), M.avg('sell'), M.added()]), tgt = () => X.group(X.TGT, [M.tgt('sell'), M.tgt('buy')]), vol = () => X.pane('Volume', 'vol', [M.volma(), M.vol()]);
   X.TPL = {
     Completo: () => [X.pane('Preço', 'price', [ops(), tgt(), M.last(), M.candle(), back()]), vol()],
@@ -63,7 +90,7 @@
     Médias: () => [X.pane('Preço', 'price', [ops(), tgt(), M.ma(50, 'amber'), M.ma(200, 'pink'), M.last(), M.hilo(), M.candle(), back()]), vol()],
     Noite: () => [X.pane('Preço', 'price', [ops(), tgt(), M.last(), M.hilo(), M.candle(), back('#0b0f3a', '#2a0a2e', '#2a2350')]), vol()],
   };
-  X.VIEW = { log: false, all: false, ohlc: true, chg: true, tags: true };
+  X.VIEW = { log: false, all: false, ext: true, exch: false, ohlc: true, chg: true, tags: true };
   X.FAV = ['Média simples', 'Média exponencial', 'Volume', 'Compras', 'Preço médio de compra'];
 
   // percorre a árvore; f devolve false para parar
@@ -116,7 +143,10 @@
     o = o && typeof o === 'object' ? o : {}; const view = { ...X.VIEW }, mine = {};
     for (const k of Object.keys(view)) if (typeof (o.view || {})[k] === 'boolean') view[k] = o.view[k];
     for (const [k, t] of Object.entries(o.mine && typeof o.mine === 'object' ? o.mine : {}).slice(0, 30)) { const c = X.cleanTree(t), n = name(k); if (c && n) mine[n] = c; }
-    return { tree: X.cleanTree(o.tree) || X.TPL.Completo(), view, fav: Array.isArray(o.fav) ? o.fav.filter(f => typeof f === 'string').slice(0, 50) : X.FAV.slice(), mine };
+    const tree = X.cleanTree(o.tree) || X.TPL.Completo(), old = o.view && !('ext' in o.view);
+    // gráficos guardados antes de haver pré-abertura e pós-fecho: a camada entra por cima do fundo
+    if (old) for (const t of [tree, ...Object.values(mine)]) { const b = X.first(t, n => n.k === 'bg'); if (b && !X.first(t, n => n.k === 'sess')) b.L.splice(b.i, 0, M.sess()); }
+    return { tree, view, fav: Array.isArray(o.fav) ? o.fav.filter(f => typeof f === 'string').slice(0, 50) : X.FAV.slice(), mine };
   };
 
   root.Velas = X;

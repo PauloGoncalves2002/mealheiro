@@ -1731,6 +1731,7 @@ async function mountChart(){
     // os alvos pelas contas (P/E, etc.) acompanham as contas: em cada dia, o múltiplo vezes o valor por ação que se conhecia
     targets:Invest.targetsOf(w).map(t=>({side:t.side,step:!!t.m,name:(t.side==='sell'?'Venda':'Compra')+(t.m?': '+Invest.metricRule(t):t.g?': '+chg(t.g/100)+' por ano':''),at:(d,now)=>Invest.targetAt(t,d,it.splits,t.m?(now?FV:fa(d)):null)})),
     trade:m=>`${m.side==='buy'?'Compra':'Venda'} a ${fdate(m.date)}${m.n>1?` (${m.n} operações)`:''}\n${S.hideV?'•••':numFmt(m.qty,6)} × ${m.price!=null?money(m.price,ccy)+'\nDesde então: '+chg(last/m.price-1):'preço desconhecido'}`,
+    intraday:iv=>api('market/intraday?symbol='+encodeURIComponent(sym)+'&interval='+iv),
     saved:S.settings.chart,save:o=>{ S.settings.chart=o; saveSettings(); },editTargets:()=>openWatch(w.sym,w.name),hidden:()=>!!S.hideV});
 }
 const segActs=w=>`<span data-sym="${esc(w.sym)}" class="row" style="margin:0;gap:8px"><button type="button" class="b wedit">Editar alvos e nota</button><button type="button" class="b wdel">Deixar de seguir</button></span>`;

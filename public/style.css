@@ -565,7 +565,7 @@ html[data-hide] .fin input,html[data-hide] .fval,html[data-hide] .fmsg b,html[da
 :is(.pg,.pgd) :is(button,input,select,.prow):focus-visible{outline:2px solid var(--s1);outline-offset:-2px}
 :is(.pg,.pgd) svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block}
 .pbar{grid-column:1/-1;display:flex;align-items:center;gap:2px;padding:4px 6px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line)}.pbar::-webkit-scrollbar{display:none}.pbar.bot{border-bottom:0;border-top:1px solid var(--line);font-size:13px}
-.pbar i{width:1px;height:22px;background:var(--line);margin:0 5px;flex:none}.pbar .sp{margin-left:auto}.pbar .sym{padding:0 8px}.pbar button[data-t]{display:inline-flex;align-items:center;gap:6px}.pg .pbar.bot button{height:30px;padding:0 8px}
+.pbar i{width:1px;height:22px;background:var(--line);margin:0 5px;flex:none}.pbar .sp{margin-left:auto}.pbar .sym{padding:0 8px}.pbar button[data-t]{display:inline-flex;align-items:center;gap:6px}.pg .pbar.bot button{height:30px;padding:0 8px}.pbar button.car{gap:2px;padding-right:5px}.pbar .car svg{width:15px;height:15px}
 .pwrap{position:relative;overflow:hidden}.pk{position:absolute;inset:0}.pg:not(.cheio) .pk *{touch-action:pan-y!important;overscroll-behavior:auto!important}
 .pleg{position:absolute;left:6px;z-index:2;pointer-events:none;font-size:13px;color:var(--t1);max-width:calc(100% - 80px);font-variant-numeric:tabular-nums}
 .pleg .h{padding:2px 6px;display:flex;flex-wrap:wrap;gap:0 9px;align-items:baseline}.pleg .h b{font-size:15px}.pleg .h>.xw:not(:has(span)){color:var(--t2)}
