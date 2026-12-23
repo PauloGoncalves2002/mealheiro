@@ -81,6 +81,29 @@
       lo: win.length ? Math.min(...win) : null, hi: win.length ? Math.max(...win) : null };
   };
 
+  // ---------- preços-alvo ----------
+  // Cada ativo seguido tem targets: [{side:'buy'|'sell', px, date, g?}]: o preço px no dia date e, com g, a crescer
+  // g% por ano a partir daí. As versões antigas guardavam só um preço de compra em `target`.
+  I.cleanTargets = function (L, today) {
+    return (Array.isArray(L) ? L : []).filter(t => t && +t.px > 0).slice(0, 10).map(t => {
+      const g = Math.max(-90, Math.min(200, +t.g || 0));
+      return { side: t.side === 'sell' ? 'sell' : 'buy', px: +t.px, ...(/^\d{4}-\d\d-\d\d$/.test(t.date || '') ? { date: t.date } : today ? { date: today } : {}), ...(g ? { g } : {}) };
+    });
+  };
+  I.targetsOf = w => !w ? [] : Array.isArray(w.targets) ? I.cleanTargets(w.targets) : +w.target > 0 ? [{ side: 'buy', px: +w.target }] : [];
+  // preço de um alvo no dia d, já em preços de hoje (os desdobramentos depois do dia do alvo dividem-no)
+  I.targetAt = function (t, d, splits) {
+    const y = t.g && t.date ? (Date.parse(d) - Date.parse(t.date)) / (365.25 * 864e5) : 0;
+    return t.px * Math.pow(1 + (t.g || 0) / 100, y) / (t.date ? I.splitsAfter(splits, t.date) : 1);
+  };
+  // alvos de um ativo face ao último preço: now (preço de hoje do alvo), dist (quanto falta) e hit (atingido).
+  // buy e sell são os que ficam mais perto de cada lado: a compra mais alta e a venda mais baixa.
+  I.targetState = function (w, last, splits, today) {
+    const list = I.targetsOf(w).map(t => { const now = I.targetAt(t, today, splits); return { ...t, now, dist: last > 0 ? now / last - 1 : null, hit: last > 0 && (t.side === 'sell' ? last >= now : last <= now) }; });
+    const best = (side, f) => list.filter(t => t.side === side).sort(f)[0] || null, buy = best('buy', (a, b) => b.now - a.now), sell = best('sell', (a, b) => a.now - b.now);
+    return { list, buy, sell, hit: sell && sell.hit ? 'sell' : buy && buy.hit ? 'buy' : null };
+  };
+
   // ---------- carteira (a mesma conta na app e no MCP) ----------
   // FIFO das transações da DEGIRO: posições (quantidade, lotes, lucro realizado, comissões), vendas e capital
   // posto por mês. tx: linhas da DEGIRO [{date, time, isin, product, qty, price, priceCcy, totalEur, fee, autofx, fx}]

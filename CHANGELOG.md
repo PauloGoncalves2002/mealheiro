@@ -10,6 +10,15 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.29.0 — 2026-12-23
+
+- **Preços-alvo de compra e de venda.** Cada ativo que segues pode ter vários, com preço fixo ou a crescer uma percentagem por ano
+  a partir de um dia (350 hoje, a crescer 10% por ano, são 385 daqui a um ano). Aparecem na lista dos Ativos e no gráfico, com
+  quanto falta para cada um e a indicação «zona de compra» ou «zona de venda».
+- Um ativo que tens na carteira também pode ter alvos: ao defini-los passas a segui-lo.
+- Se uma ação se desdobrar depois de definires um alvo, o alvo acompanha. O preço alvo que já tinhas passa a alvo de compra.
+- MCP: `gerir_watchlist` aceita `alvos` e `watchlist` mostra-os.
+
 ## 0.28.0 — 2026-12-23
 
 - **Investimentos passa de oito abas para três: Carteira, Ativos e Ferramentas.** Os endereços antigos continuam a funcionar.

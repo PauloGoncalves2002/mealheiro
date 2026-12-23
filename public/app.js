@@ -1604,12 +1604,14 @@ function vTitulo(D,ws,secs,key){
   const x=secs.find(s=>s.key===key)||ws.flatMap(w=>invSecs(D,w).map(s=>({...s,w}))).find(s=>s.key===key);
   const back=`<button type="button" class="b setback" data-gos2="ativos" style="display:inline-flex">${ico('left')} Ativos</button>`;
   if(!x) return back+emptyBox('Título não encontrado','Este título já não aparece em nenhuma conta de investimento.','');
-  const it=x.dg&&S.mkt&&S.mkt.items&&S.mkt.items[x.dg.isin], k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${c&&typeof c==='number'?cls(c):''}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
-  const w=seguido(symOf(x));   // também está na watchlist: o preço alvo aparece no gráfico e edita-se aqui
+  wLoad();
+  const w=seguido(symOf(x)), wi=w&&(S.wMkt||{})[w.sym];   // também se segue: os alvos aparecem no gráfico e editam-se aqui
+  const mi=x.dg&&S.mkt&&S.mkt.items&&S.mkt.items[x.dg.isin], it=mi&&mi.prices&&mi.prices.length?{...mi,prices:Invest.adjusted(mi.prices,mi.splits)}:wi, k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${c&&typeof c==='number'?cls(c):''}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
   const sells=x.dg?D.inv.realized.filter(r=>r.isin===x.key):(x.ev||[]).map(e=>({date:e.date,pl:e.pl}));
-  return back+pageHead(esc(x.name),{sub:[esc(x.w.a.name),x.dg?esc(x.dg.isin):'',x.dg&&S.settings.quotes[x.dg.isin]?esc(S.settings.quotes[x.dg.isin].sym||''):x.asset&&x.asset.sym?esc(x.asset.sym):''].filter(Boolean).join(' · '),act:w?segActs(w):''})+
-  `<div class="grid">${k('Valor',x.open?(x.val!=null?eur(x.val):'sem preço'):'fechada',x.open?numFmt(x.qty,6)+' unidades':'')}${k('Preço',x.open&&x.price!=null?money(x.price,x.ccy):'–',[x.open&&x.dg&&S.settings.quotes[x.dg.isin]?'a '+fdate(S.settings.quotes[x.dg.isin].date):'',w&&w.target>0?'alvo '+money(w.target,w.ccy):''].filter(Boolean).join(' · '))}${k('Custo',x.open&&x.cost!=null?eur(x.cost):'–')}${k('L/P não realizado',x.unreal!=null?eur(x.unreal):'–',x.unreal!=null&&x.cost>0?pct(x.unreal/x.cost):'',x.unreal||0)}${k('L/P total',x.tot!=null?eur(x.tot):'–',x.pct!=null?pct(x.pct)+' do que compraste':'',x.tot||0)}</div>
-  ${it&&it.prices&&it.prices.length>1?`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Preço</h2><div class="row" style="gap:4px;margin:0">${WRANGES.map(([k,l])=>`<button class="b pp wrange ${(S.wRange||'1A')===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div></div>${watchChart({sym:it.symbol,name:x.name,ccy:it.currency,target:w&&w.target,added:w&&w.added},{...it,prices:Invest.adjusted(it.prices,it.splits)})}</div>`:''}
+  return back+pageHead(esc(x.name),{sub:[esc(x.w.a.name),x.dg?esc(x.dg.isin):'',x.dg&&S.settings.quotes[x.dg.isin]?esc(S.settings.quotes[x.dg.isin].sym||''):x.asset&&x.asset.sym?esc(x.asset.sym):''].filter(Boolean).join(' · '),act:w?segActs(w):symOf(x)?`<span data-sym="${esc(symOf(x))}" data-name="${esc(x.name)}"><button type="button" class="b wedit">Definir preços-alvo</button></span>`:''})+
+  `<div class="grid">${k('Valor',x.open?(x.val!=null?eur(x.val):'sem preço'):'fechada',x.open?numFmt(x.qty,6)+' unidades':'')}${k('Preço',x.open&&x.price!=null?money(x.price,x.ccy):'–',x.open&&x.dg&&S.settings.quotes[x.dg.isin]?'a '+fdate(S.settings.quotes[x.dg.isin].date):'')}${k('Custo',x.open&&x.cost!=null?eur(x.cost):'–')}${k('L/P não realizado',x.unreal!=null?eur(x.unreal):'–',x.unreal!=null&&x.cost>0?pct(x.unreal/x.cost):'',x.unreal||0)}${k('L/P total',x.tot!=null?eur(x.tot):'–',x.pct!=null?pct(x.pct)+' do que compraste':'',x.tot||0)}</div>
+  ${it&&it.prices&&it.prices.length>1?`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Preço</h2><div class="row" style="gap:4px;margin:0">${WRANGES.map(([k,l])=>`<button class="b pp wrange ${(S.wRange||'1A')===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div></div>${watchChart({...(w||{}),sym:it.symbol||symOf(x),name:x.name,ccy:it.currency},it)}</div>`:''}
+  ${w?targetCard(w,it):''}
   <div class="card"><h2>Operações</h2>${opsTable(invOps(D,[x.w],x.key))}</div>
   ${sells.length?`<div class="card"><h2>Vendas</h2><div class="tw"><table><thead><tr><th>Data</th>${x.dg?'<th class="n">Vendido</th><th class="n">Custo</th>':''}<th class="n">Lucro</th></tr></thead><tbody>${sells.map(s=>`<tr><td>${fdate(s.date)}</td>${x.dg?`<td class="n">${eur(toBase(s.proceeds,'EUR'))}</td><td class="n">${eur(toBase(s.cost,'EUR'))}</td>`:''}<td class="n ${cls(s.pl)}">${eur(x.dg?toBase(s.pl,'EUR'):s.pl)}</td></tr>`).join('')}</tbody></table></div></div>`:''}`;
 }
@@ -1699,23 +1701,26 @@ function watchChart(w,it){
   const st=wStart(S.wRange||'1A'); let P=(it.prices||[]).filter(p=>p[0]>=st);
   if(P.length<2) return '<div class="mut">Sem dados suficientes para este período.</div>';
   if(P.length>420){ const k=Math.ceil(P.length/420); P=P.filter((p,i)=>i%k===0||i===P.length-1); }
-  const ccy=it.currency||w.ccy, W=680,H=230,L=8,R=8,T=20,B=22, ih=H-T-B, tgt=w.target>0?+w.target:null;
-  const vs=P.map(p=>p[1]).concat(tgt?[tgt]:[]), mx=Math.max(...vs), mn=Math.min(...vs), rng=(mx-mn)||1;
+  const ccy=it.currency||w.ccy, W=680,H=230,L=8,R=8,T=20,B=22, ih=H-T-B, d0=P[0][0], d1=P.at(-1)[0];
+  // alvos: uma linha de um lado ao outro do gráfico, inclinada quando o alvo cresce
+  const TG=Invest.targetsOf(w).map(t=>({t,a:Invest.targetAt(t,d0,it.splits),b:Invest.targetAt(t,d1,it.splits)}));
+  const vs=P.map(p=>p[1]).concat(TG.flatMap(x=>[x.a,x.b])), mx=Math.max(...vs), mn=Math.min(...vs), rng=(mx-mn)||1;
   const t0=Date.parse(P[0][0]), t1=Math.max(Date.parse(P.at(-1)[0]),t0+864e5), X=d=>L+(W-L-R)*(Date.parse(d)-t0)/(t1-t0), Y=v=>T+ih*(mx-v)/rng;
   const up=P.at(-1)[1]>=P[0][1], col=up?'var(--good)':'var(--bad)', line=P.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join('');
   let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Preço de ${esc(w.name||w.sym)}">
    <line class="gl" x1="${L}" x2="${W-R}" y1="${Y(mx)}" y2="${Y(mx)}"/><line class="gl" x1="${L}" x2="${W-R}" y1="${Y(mn)}" y2="${Y(mn)}"/>
    <text x="${W-R}" y="${Math.max(11,Y(mx)-5)}" text-anchor="end">${money(mx,ccy)}</text><text x="${W-R}" y="${Math.min(Y(mn)+13,H-B-3).toFixed(1)}" text-anchor="end">${money(mn,ccy)}</text>
    <g pointer-events="none"><path d="${line}L${X(P.at(-1)[0]).toFixed(1)},${H-B}L${X(P[0][0]).toFixed(1)},${H-B}Z" fill="${col}" opacity=".08"/><path d="${line}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round"/>`;
-  if(tgt) s+=`<line x1="${L}" x2="${W-R}" y1="${Y(tgt).toFixed(1)}" y2="${Y(tgt).toFixed(1)}" stroke="var(--cv)" stroke-width="1.4" stroke-dasharray="5 4"/><text x="${L+2}" y="${(Y(tgt)-4).toFixed(1)}">Alvo ${money(tgt,ccy)}</text>`;
+  let ly=-99; TG.sort((x,y)=>Y(x.a)-Y(y.a)).forEach(({t,a,b})=>{ const c=t.side==='sell'?'var(--s2)':'var(--cv)'; ly=Math.max(Math.min(Y(a),Y(a)+(Y(b)-Y(a))*110/(W-L-R))-4,ly+13,11);
+    s+=`<line x1="${L}" x2="${W-R}" y1="${Y(a).toFixed(1)}" y2="${Y(b).toFixed(1)}" stroke="${c}" stroke-width="1.4" stroke-dasharray="${t.side==='sell'?'9 4':'5 4'}"/><text x="${L+2}" y="${ly.toFixed(1)}">${t.side==='sell'?'Venda':'Compra'} ${money(b,ccy)}</text>`; });
   if(w.added&&w.added>=P[0][0]) s+=`<line x1="${X(w.added).toFixed(1)}" x2="${X(w.added).toFixed(1)}" y1="${T}" y2="${H-B}" stroke="var(--t2)" stroke-dasharray="2 3"/>`;
   s+='</g>';
   P.forEach((p,i)=>{ const x0=i?(X(P[i-1][0])+X(p[0]))/2:L, x1=i<P.length-1?(X(p[0])+X(P[i+1][0]))/2:W-R;
-    s+=`<rect x="${x0.toFixed(1)}" y="${T}" width="${Math.max(0.5,x1-x0).toFixed(1)}" height="${ih}" fill="transparent" data-tip="${esc(fdate(p[0])+'\n'+money(p[1],ccy)+'\nDesde o início do período: '+chg(p[1]/P[0][1]-1)+(tgt?'\nAté ao alvo: '+chg(tgt/p[1]-1):''))}"/>`; });
+    s+=`<rect x="${x0.toFixed(1)}" y="${T}" width="${Math.max(0.5,x1-x0).toFixed(1)}" height="${ih}" fill="transparent" data-tip="${esc(fdate(p[0])+'\n'+money(p[1],ccy)+'\nDesde o início do período: '+chg(p[1]/P[0][1]-1)+TG.map(({t})=>{ const v=Invest.targetAt(t,p[0],it.splits); return `\n${t.side==='sell'?'Venda':'Compra'}: ${money(v,ccy)} (${chg(v/p[1]-1)})`; }).join(''))}"/>`; });
   s+=`<circle cx="${X(P.at(-1)[0]).toFixed(1)}" cy="${Y(P.at(-1)[1]).toFixed(1)}" r="3" fill="${col}" pointer-events="none"/><text x="${L}" y="${H-6}">${fdate(P[0][0])}</text><text x="${W-R}" y="${H-6}" text-anchor="end">${fdate(P.at(-1)[0])}</text></svg>`;
   return s;
 }
-const segActs=w=>`<span data-sym="${esc(w.sym)}" class="row" style="margin:0;gap:8px"><button type="button" class="b wedit">Editar alvo e nota</button><button type="button" class="b wdel">Deixar de seguir</button></span>`;
+const segActs=w=>`<span data-sym="${esc(w.sym)}" class="row" style="margin:0;gap:8px"><button type="button" class="b wedit">Editar alvos e nota</button><button type="button" class="b wdel">Deixar de seguir</button></span>`;
 const wLoad=()=>{ const L=wList(); if(L.length&&!S.wBusy&&S.wKey!==L.map(w=>w.sym).join(',')) setTimeout(()=>loadWatch(false),0); };
 const AFILT=[['all','Todos'],['open','Em carteira'],['watch','Watchlist'],['closed','Vendidos']];
 // uma linha por ativo: a posição (x), a entrada na watchlist (w) ou as duas quando o símbolo é o mesmo
@@ -1727,8 +1732,17 @@ function ativosRows(D,sel,one){
   // com uma conta escolhida só aparecem os ativos dela
   const W=one?[]:wList().filter(w=>!used.has(w.sym)).map(w=>({w,it:M[w.sym],name:w.name||w.sym,sym:w.sym})), i=R.findIndex(r=>!r.x.open);
   R.splice(i<0?R.length:i,0,...W);
-  for(const r of R){ r.st=r.it&&Invest.watchStats(r.it.prices,td); r.ccy=(r.it&&r.it.currency)||(r.w?r.w.ccy:r.x.ccy); r.hit=!!(r.w&&r.w.target>0&&r.st&&r.st.last<=r.w.target); }
+  for(const r of R){ r.st=r.it&&Invest.watchStats(r.it.prices,td); r.ccy=(r.it&&r.it.currency)||(r.w?r.w.ccy:r.x.ccy); r.tg=r.w&&Invest.targetState(r.w,r.st&&r.st.last,r.it&&r.it.splits,td); }
   return R;
+}
+const zonePill=T=>T.hit?` <span class="pill">${T.hit==='sell'?'zona de venda':'zona de compra'}</span>`:'';
+const targetRule=(t,ccy)=>t.g?`${money(t.px,ccy)} em ${fdate(t.date)}, ${chg(t.g/100)} por ano`:'preço fixo'+(t.date?' desde '+fdate(t.date):'');
+// cartão com os preços-alvo de um ativo que se segue
+function targetCard(w,it){
+  const st=it&&Invest.watchStats(it.prices,today()), ccy=(it&&it.currency)||w.ccy, T=Invest.targetState(w,st&&st.last,it&&it.splits,today());
+  if(!T.list.length) return `<div class="card"><h2>Preços-alvo</h2><div class="mut">Ainda não definiste a que preço queres comprar ou vender. <button type="button" class="lk wedit" data-sym="${esc(w.sym)}">Definir preços-alvo</button></div></div>`;
+  return `<div class="card"><h2>Preços-alvo${zonePill(T)}</h2><div class="tw"><table class="ativos"><thead><tr><th>Tipo</th><th class="n">Hoje</th><th class="n">Falta</th><th>Regra</th></tr></thead><tbody>${T.list.map(t=>`<tr><td>${t.side==='sell'?'Venda':'Compra'}</td><td class="n"><b>${money(t.now,ccy)}</b></td><td class="n">${t.hit?'atingido':chg(t.dist)}</td><td style="white-space:normal">${targetRule(t,ccy)}</td></tr>`).join('')}</tbody></table></div>
+   <div class="mut" style="font-size:12px">A compra é atingida quando o preço desce até ao alvo e a venda quando sobe até lá.</div></div>`;
 }
 function vAtivos(D,ws){
   wLoad();
@@ -1737,14 +1751,14 @@ function vAtivos(D,ws){
   const add=S.wAdd||S.wRes||!all.length, view=(S.aV||{})[f]||(f==='watch'?'cot':'pos'), totV=sum(all,r=>r.x&&r.x.open?r.x.val||0:0);
   const sub=t=>t?`<div class="mut" style="font-size:12px">${t}</div>`:'', n=v=>v==null?'–':eur(v), h=(l,c='')=>`<th class="n ${c}">${l}</th>`;
   const row=r=>{ const {x,w,st}=r, open=x&&x.open, px=open&&x.price!=null?money(x.price,x.ccy):st?money(st.last,r.ccy):S.wBusy&&w?'…':'–';
-    const tag=r.hit?' <span class="pill">chegou ao alvo</span>':'', state=!x?'a seguir':open?'':'vendido', info=[r.sym&&esc(r.sym),x&&ws.length>1&&!one?esc(x.acc.name):'',state,w&&w.note?esc(w.note):''].filter(Boolean).join(' · ')+(view==='pos'&&!open?`<span class="xm"> · ${px}</span>`:'');
+    const tag=r.tg?zonePill(r.tg):'', state=!x?'a seguir':open?'':'vendido', info=[r.sym&&esc(r.sym),x&&ws.length>1&&!one?esc(x.acc.name):'',state,w&&w.note?esc(w.note):''].filter(Boolean).join(' · ')+(view==='pos'&&!open?`<span class="xm"> · ${px}</span>`:'');
     let c;
     if(view==='pos') c=`<td class="n xh">${open?numFmt(x.qty,6):''}</td><td class="n"><b>${open?n(x.val):''}</b></td><td class="n xh">${open&&totV>0&&x.val!=null?pct(x.val/totV):''}</td>
       <td class="n xh ${open&&x.unreal?cls(x.unreal):''}">${open?n(x.unreal)+(x.unreal!=null&&x.cost>0?sub(pct(x.unreal/x.cost)):''):''}</td><td class="n ${x&&x.tot?cls(x.tot):''}">${x?`<b>${n(x.tot)}</b>${x.pct!=null?sub(pct(x.pct)):''}`:''}</td>`;
     else { const since=w&&w.addedPx>0&&st?st.last*Invest.splitsAfter(r.it.splits,w.added||today())/w.addedPx-1:null, v=(k,c='')=>`<td class="n ${c} ${sgn(st&&st[k])}">${chg(st&&st[k])}</td>`;
-      c=`${v('day')}${v('m1','xh')}${v('ytd')}${v('y1','xh')}<td class="xh">${r.it?spark(r.it.prices):''}</td><td class="n xh">${w&&w.target>0?money(w.target,r.ccy)+sub(r.hit?'atingido':st?chg(w.target/st.last-1):''):'<span class="mut">–</span>'}</td><td class="n xh ${sgn(since)}">${w?chg(since)+sub(w.added?fdate(w.added):''):'<span class="mut">–</span>'}</td>`; }
+      c=`${v('day')}${v('m1','xh')}${v('ytd')}${v('y1','xh')}<td class="xh">${r.it?spark(r.it.prices):''}</td><td class="n xh">${[['buy','C'],['sell','V']].filter(([k])=>r.tg&&r.tg[k]).map(([k,l])=>`<div data-tip="${k==='sell'?'Venda':'Compra'}${r.tg[k].hit?': atingido':''}"><span class="mut">${l}</span> ${money(r.tg[k].now,r.ccy)} <span class="mut" style="font-size:12px">${r.tg[k].hit?'atingido':chg(r.tg[k].dist)}</span></div>`).join('')||'<span class="mut">–</span>'}</td><td class="n xh ${sgn(since)}">${w?chg(since)+sub(w.added?fdate(w.added):''):'<span class="mut">–</span>'}</td>`; }
     return `<tr class="arowx" data-go="${esc(x?'t:'+x.key:'s:'+w.sym)}" data-q="${esc([r.name,r.sym,x&&x.dg?x.dg.isin:'',w&&w.note||''].join(' ').toLowerCase())}"><td><button type="button" class="mopen ago">${esc(r.name.slice(0,44))}</button>${tag}${sub(info)}</td><td class="n${view==='pos'?' xh':''}">${px}</td>${c}</tr>`; };
-  const head=view==='pos'?h('Preço','xh')+h('Quantidade','xh')+h('Valor')+h('Peso','xh')+h('L/P não realizado','xh')+h('L/P total'):h('Preço')+h('Dia')+h('1 M','xh')+h('YTD')+h('1 A','xh')+'<th class="xh">1 ano</th>'+h('Alvo','xh')+h('Desde que segues','xh');
+  const head=view==='pos'?h('Preço','xh')+h('Quantidade','xh')+h('Valor')+h('Peso','xh')+h('L/P não realizado','xh')+h('L/P total'):h('Preço')+h('Dia')+h('1 M','xh')+h('YTD')+h('1 A','xh')+'<th class="xh">1 ano</th>'+h('Alvos','xh')+h('Desde','xh');
   const none={all:'Ainda não tens nem segues nenhum ativo. Importa as operações da tua corretora ou procura um ativo para seguir.',open:'Sem posições abertas.',watch:one?'A watchlist não pertence a nenhuma conta. Tira o filtro da conta para a veres.':'Ainda não segues nenhum ativo. Usa «Seguir outro».',closed:'Ainda não vendeste nenhum ativo por completo.'}[f];
   return `<div class="fbar movf"><label class="srch">${ico('search')}<input type="search" id="aq" placeholder="Nome, símbolo ou ISIN" value="${esc(S.aQ||'')}" aria-label="Procurar nos teus ativos"></label>${ws.length>1?fpill('invacc','Conta',S.invAcc||'',ws.map(w=>[w.a.id,w.a.name])):''}<button type="button" class="b" id="wref" ${S.wBusy||S.mktBusy||!all.length?'disabled':''}>${S.wBusy||S.mktBusy?'A atualizar…':'Atualizar cotações'}</button><button type="button" class="b pri" id="wnew" aria-expanded="${!!add}">${ico('plus')} Seguir outro</button></div>
   ${add?`<div class="card"><h2>Seguir um ativo que não tens</h2><div class="mut" style="margin-bottom:8px">Ações, ETF, índices, cripto ou câmbios. Não conta para o teu património.</div>${watchSearch()}</div>`:''}
@@ -1769,20 +1783,37 @@ function vSeguido(sym){
   const it=(S.wMkt||{})[w.sym], st=it&&Invest.watchStats(it.prices,today()), ccy=(it&&it.currency)||w.ccy, since=w.addedPx>0&&st?st.last*Invest.splitsAfter(it.splits,w.added||today())/w.addedPx-1:null;
   const k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${sgn(c)}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
   return back+pageHead(esc(w.name||w.sym),{sub:[esc(w.sym),'a seguir'+(w.added?' desde '+fdate(w.added):''),w.note?esc(w.note):''].filter(Boolean).join(' · '),act:segActs(w)})+
-  `<div class="grid">${k('Preço',st?money(st.last,ccy):S.wBusy?'…':'–',st?`${chg(st.day)} no dia · ${fdate(st.date)}`:'')}${k('Este ano',chg(st&&st.ytd),'',st&&st.ytd)}${k('5 anos',chg(st&&st.y5),'',st&&st.y5)}${k('Desde que segues',chg(since),'',since)}${k('Preço alvo',w.target>0?money(w.target,ccy):'–',w.target>0&&st?st.last<=w.target?'atingido':'falta '+chg(w.target/st.last-1):'')}</div>
+  `<div class="grid">${k('Preço',st?money(st.last,ccy):S.wBusy?'…':'–',st?`${chg(st.day)} no dia · ${fdate(st.date)}`:'')}${k('Este ano',chg(st&&st.ytd),'',st&&st.ytd)}${k('5 anos',chg(st&&st.y5),'',st&&st.y5)}${k('Desde que segues',chg(since),'',since)}</div>
   <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Preço</h2><div class="row" style="gap:4px;margin:0">${WRANGES.map(([k,l])=>`<button class="b pp wrange ${(S.wRange||'1A')===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div></div>
    ${it&&it.prices&&it.prices.length?watchChart(w,it):`<div class="mut">${S.wBusy?'A obter cotações…':'Sem cotações. '+esc(S.wMsg||'')}</div>`}
-   ${st?`<div class="mut" style="font-size:12px">Máximo de 52 semanas ${money(st.hi,ccy)} · mínimo ${money(st.lo,ccy)}${w.added?' · a linha vertical marca o dia em que o começaste a seguir':''}</div>`:''}</div>`;
+   ${st?`<div class="mut" style="font-size:12px">Máximo de 52 semanas ${money(st.hi,ccy)} · mínimo ${money(st.lo,ccy)}${w.added?' · a linha vertical marca o dia em que o começaste a seguir':''}</div>`:''}</div>`+targetCard(w,it);
 }
-function openWatch(sym){ const w=wList().find(x=>x.sym===sym); if(!w) return;
-  const {q,v}=modal(`<h2>${esc(w.sym)}</h2>
-   <label class="mut" for="wn">Nome</label><input id="wn" value="${esc(w.name||'')}" style="width:100%;margin:2px 0 10px">
-   <label class="mut" for="wt">Preço alvo (${esc(w.ccy||'na moeda do ativo')}): avisa quando o preço desce até aqui</label><input id="wt" inputmode="decimal" value="${w.target>0?esc(String(w.target).replace('.',',')):''}" style="width:160px;display:block;margin:2px 0 10px">
+// nome, nota e preços-alvo de um ativo; se ainda não se segue (um que se tem na carteira), passa a seguir-se ao guardar
+function openWatch(sym,name){
+  const old=wList().find(x=>x.sym===sym), w=old||{sym,name:String(name||'').slice(0,80),ccy:'',added:today(),addedPx:null}, it=(S.wMkt||{})[sym], ccy=(it&&it.currency)||w.ccy;
+  const n2=v=>v==null||v===''?'':String(v).replace('.',','), T=Invest.targetsOf(w).map(t=>({side:t.side,px:n2(t.px),g:n2(t.g),date:t.date||today(),px0:n2(t.px)})); if(!T.length) T.push({side:'buy',px:'',g:'',date:today()});
+  const {q,v,m}=modal(`<h2>${esc(old?w.name||sym:name||sym)}</h2>
+   <b>Preços-alvo</b> <span class="mut">${esc(ccy?'em '+ccy:'na moeda do ativo')}</span><div id="tglist"></div>
+   <button type="button" class="b" id="tgadd" style="margin:0 0 14px">${ico('plus')} Outro alvo</button>
+   <label class="mut" for="wn" style="display:block">Nome</label><input id="wn" value="${esc(w.name||'')}" style="width:100%;margin:2px 0 10px">
    <label class="mut" for="wnote">Nota</label><input id="wnote" value="${esc(w.note||'')}" maxlength="300" placeholder="Porque o segues, por exemplo" style="width:100%;margin:2px 0 10px">
    <div class="row" style="justify-content:flex-end;margin:12px 0 0"><button class="b" id="wcancel">Cancelar</button><button class="b pri" id="wsave">Guardar</button></div>`);
+  const box=m.querySelector('#tglist'), clean=()=>T.filter(t=>num(t.px)>0).map(t=>({side:t.side,px:num(t.px),g:num(t.g)||0,date:t.date}));
+  const hint=(el,t)=>{ const c=Invest.cleanTargets([{side:t.side,px:num(t.px),g:num(t.g)||0,date:t.date}],today())[0]; el.querySelector('.tgnow').textContent=!c?'':c.g?`Hoje: ${money(Invest.targetAt(c,today(),it&&it.splits),ccy)} · daqui a um ano: ${money(Invest.targetAt(c,today(),it&&it.splits)*(1+c.g/100),ccy)}`:'Preço fixo'; el.querySelector('.tgsince').hidden=!c||!c.g; };
+  const draw=()=>{ box.innerHTML=T.map((t,i)=>`<div class="tgrow" data-i="${i}"><div class="row" style="margin:0;gap:6px"><select data-k="side" aria-label="Tipo de alvo"><option value="buy">Compra</option><option value="sell" ${t.side==='sell'?'selected':''}>Venda</option></select>
+     <input data-k="px" inputmode="decimal" value="${esc(t.px)}" placeholder="Preço" aria-label="Preço" style="width:100px"><span class="mut">cresce</span><input data-k="g" inputmode="decimal" value="${esc(t.g)}" placeholder="0" aria-label="Crescimento por ano, em percentagem" style="width:60px"><span class="mut">% por ano</span><button type="button" class="b tgdel" aria-label="Apagar este alvo">Apagar</button></div>
+     <div class="row tgsince" style="margin:6px 0 0;gap:6px"><span class="mut">a contar de</span><input type="date" data-k="date" value="${esc(t.date)}" aria-label="Dia deste preço"></div><div class="mut tgnow" style="font-size:12px;margin-top:4px"></div></div>`).join('');
+    box.querySelectorAll('.tgrow').forEach(el=>{ const t=T[+el.dataset.i]; hint(el,t);
+      // mudar o preço quer dizer «este preço, hoje»; a data pode acertar-se à mão
+      el.querySelectorAll('[data-k]').forEach(f=>f.addEventListener('input',()=>{ const k=f.dataset.k; t[k]=f.value; if(k==='date') t.dset=true; if(k==='px'&&!t.dset&&t.px!==t.px0){ t.date=today(); el.querySelector('[data-k=date]').value=t.date; } hint(el,t); }));
+      el.querySelector('.tgdel').addEventListener('click',()=>{ T.splice(+el.dataset.i,1); draw(); }); }); };
+  draw();
+  q('#tgadd','click',()=>{ if(T.length>=10) return toast('No máximo 10 alvos por ativo'); T.push({side:T.some(t=>t.side==='buy')?'sell':'buy',px:'',g:'',date:today()}); draw(); const L=box.querySelectorAll('[data-k=px]'); L[L.length-1].focus(); });
   q('#wcancel','click',closeModal);
-  q('#wsave','click',async()=>{ const t=num(v('#wt')||''); w.name=(v('#wn')||'').trim().slice(0,80)||w.name; w.note=(v('#wnote')||'').trim().slice(0,300); if(!w.note) delete w.note;
-    if(t>0) w.target=t; else delete w.target; closeModal(); await saveSettings(); render(); });
+  q('#wsave','click',async()=>{ if(T.some(t=>String(t.px).trim()&&!(num(t.px)>0))) return toast('Há um alvo com um preço que não é válido');
+    w.name=(v('#wn')||'').trim().slice(0,80)||w.name; w.note=(v('#wnote')||'').trim().slice(0,300); if(!w.note) delete w.note;
+    w.targets=Invest.cleanTargets(clean(),today()); delete w.target; if(!w.targets.length) delete w.targets;
+    if(!old) wList().push(w); closeModal(); await saveSettings(); render(); if(!old){ toast('Passaste a seguir '+sym); loadWatch(false); } });
 }
 function bindWatch(D,on){
   if(!wShown()) return;
@@ -1798,8 +1829,8 @@ function bindWatch(D,on){
   const filt=()=>{ const q=(S.aQ||'').trim().toLowerCase(); let n=0; document.querySelectorAll('.arowx').forEach(tr=>{ const ok=!q||tr.dataset.q.includes(q); tr.hidden=!ok; if(ok) n++; }); const el=$('#anone'); if(el) el.hidden=n>0; };
   on('#aq','input',e=>{ S.aQ=e.target.value; filt(); }); if(S.aQ) filt();
   const symAt=e=>e.currentTarget.closest('[data-sym]').dataset.sym;
-  on('.wedit','click',e=>openWatch(symAt(e)));
-  on('.wdel','click',async e=>{ const s=symAt(e); if(!confirm('Deixar de seguir '+s+'? O preço alvo e a nota apagam-se.')) return; const L=wList(), i=L.findIndex(w=>w.sym===s); if(i>=0) L.splice(i,1); await saveSettings(); if(S.sec.invs.startsWith('s:')) go('invs','ativos'); else render(); });
+  on('.wedit','click',e=>openWatch(symAt(e),e.currentTarget.closest('[data-sym]').dataset.name));
+  on('.wdel','click',async e=>{ const s=symAt(e); if(!confirm('Deixar de seguir '+s+'? Os preços-alvo e a nota apagam-se.')) return; const L=wList(), i=L.findIndex(w=>w.sym===s); if(i>=0) L.splice(i,1); await saveSettings(); if(S.sec.invs.startsWith('s:')) go('invs','ativos'); else render(); });
 }
 function vPatAcc(D,a){
   const w=D.wallet.find(x=>x.a.id===a.id); if(!w) return '<div class="card mut">Conta sem dados.</div>';

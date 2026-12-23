@@ -135,12 +135,13 @@ const TOOLS = [
       parar_aos: S.num('Avançada: idade em que quer parar (devolve quanto investir por mês).'), outros_rendimentos_mes: S.num('Avançada: rendas ou trabalho parcial depois de parar.'), pensao_mes: S.num('Avançada: pensão por mês.'), idade_pensao: S.num('Avançada: idade da pensão.'), tipo: S.str('fire (clássico), lean, fat, barista ou coast. Por omissão, o escolhido na app.'), ganho_tempo_parcial_mes: S.num('Barista: quanto ganha por mês a tempo parcial.'), rentabilidade: S.num('Rentabilidade anual até parar. Por omissão, a TIR da carteira (com pelo menos um ano) ou 7.'), rentabilidade_depois: S.num('Avançada: rentabilidade anual depois de parar.'),
       custos: S.num('Avançada: custos anuais dos fundos.'), inflacao: S.num('Avançada: inflação anual.'), taxa_levantamento: S.num('Avançada: taxa de levantamento anual.'), imposto: S.num('Avançada: imposto sobre os ganhos.'), idade_final: S.num('Avançada: até que idade o dinheiro tem de durar.') }) },
   { name: 'watchlist', ro: true, title: 'Ver a watchlist de investimentos',
-    description: 'Ativos que o utilizador segue sem os ter (ações, ETF, índices, cripto, câmbios), com o último preço do Yahoo Finance na moeda do ativo e a variação no dia, num mês, no ano (YTD), num ano e em 5 anos, o mínimo e máximo de 52 semanas, o preço alvo e a variação desde que foi acrescentado.',
+    description: 'Ativos que o utilizador segue sem os ter (ações, ETF, índices, cripto, câmbios), com o último preço do Yahoo Finance na moeda do ativo e a variação no dia, num mês, no ano (YTD), num ano e em 5 anos, o mínimo e máximo de 52 semanas, os preços-alvo de compra e de venda e a variação desde que foi acrescentado.',
     inputSchema: S.obj({ atualizar: S.bool('Pedir preços novos ao Yahoo em vez de usar a cache (no máximo a cada 10 minutos).') }) },
   { name: 'gerir_watchlist', title: 'Gerir a watchlist de investimentos',
     description: 'Acrescenta, edita ou remove um ativo da watchlist. O símbolo é o do Yahoo Finance (ex.: AAPL, VWCE.DE, BTC-EUR, ^GSPC); com acao=pesquisar procura um símbolo a partir de um nome ou ISIN e não muda nada.',
     inputSchema: S.obj({ acao: S.str('adicionar, editar, remover ou pesquisar'), simbolo: S.str('Símbolo do Yahoo (ou o texto a pesquisar).'), nome: S.str('Nome a mostrar (por omissão, o do Yahoo).'),
-      nota: S.str('Nota livre (porque o segues, por exemplo).'), alvo: S.num('Preço alvo na moeda do ativo (0 apaga).') }, ['acao', 'simbolo']) },
+      nota: S.str('Nota livre (porque o segues, por exemplo).'), alvo: S.num('Atalho para um só preço de compra fixo, na moeda do ativo: troca os alvos de compra que houver (0 apaga-os).'),
+      alvos: S.arr({ type: 'object', properties: { tipo: { type: 'string', enum: ['compra', 'venda'] }, preco: { type: 'number' }, data: { type: 'string', description: 'Dia desse preço, AAAA-MM-DD (por omissão hoje).' }, cresce_pct_ano: { type: 'number', description: 'Quanto o alvo cresce por ano, em % (sem isto é fixo).' } }, required: ['tipo', 'preco'] }, 'Todos os preços-alvo do ativo (substitui os que houver; lista vazia apaga).') }, ['acao', 'simbolo']) },
   { name: 'exportar_dados', ro: true, title: 'Exportar cópia de segurança',
     description: 'Cópia completa dos dados do utilizador (definições + importações), no mesmo formato que Definições › Dados e cópias › Descarregar cópia. Pode ser grande.',
     inputSchema: S.obj({}) },
@@ -451,12 +452,13 @@ function create(ctx) {
     const d = await load(u), L = Array.isArray(d.st.watchlist) ? d.st.watchlist : [];
     if (!L.length) return { ativos: [], nota: 'A watchlist está vazia: acrescenta com gerir_watchlist.' };
     const r = await watchMarket().watch({ items: L.map(w => ({ symbol: w.sym })), refresh: !!a.atualizar });
-    const pc = x => x == null ? null : Math.round(x * 10000) / 100;
+    const pc = x => x == null ? null : Math.round(x * 10000) / 100, r4 = x => Math.round(x * 1e4) / 1e4, day = new Date().toISOString().slice(0, 10);
     return { ativos: L.map(w => {
-      const it = r.items[w.sym] || {}, st = Invest.watchStats(it.prices), px = st && st.last;
+      const it = r.items[w.sym] || {}, st = Invest.watchStats(it.prices), px = st && st.last, T = Invest.targetState(w, px, it.splits, day);
       return { simbolo: w.sym, nome: w.name || it.name || '', moeda: it.currency || w.ccy || '', preco: px ?? null, data: st ? st.date : null,
         variacao_pct: st ? { dia: pc(st.day), '1m': pc(st.m1), ytd: pc(st.ytd), '1a': pc(st.y1), '5a': pc(st.y5) } : null,
-        minimo_52s: st ? st.lo : null, maximo_52s: st ? st.hi : null, alvo: w.target || null, distancia_alvo_pct: w.target && px ? pc(w.target / px - 1) : null,
+        minimo_52s: st ? st.lo : null, maximo_52s: st ? st.hi : null, alvo: T.buy ? r4(T.buy.now) : null, distancia_alvo_pct: T.buy ? pc(T.buy.dist) : null, zona: T.hit === 'sell' ? 'venda' : T.hit === 'buy' ? 'compra' : null,
+        alvos: T.list.map(t => ({ tipo: t.side === 'sell' ? 'venda' : 'compra', preco_hoje: r4(t.now), preco: t.px, data: t.date || null, cresce_pct_ano: t.g || 0, atingido: t.hit, distancia_pct: pc(t.dist) })),
         acrescentado: w.added || null, desde_que_acrescentado_pct: w.addedPx && px ? pc(px * Invest.splitsAfter(it.splits, w.added || '9999') / w.addedPx - 1) : null, nota: w.note || '', erro: it.error || (st ? undefined : 'sem preços') };
     }) };
   };
@@ -467,7 +469,11 @@ function create(ctx) {
     const st = clone(d.raw), L = st.watchlist = Array.isArray(st.watchlist) ? st.watchlist : [];
     const i = L.findIndex(w => w.sym.toUpperCase() === q.toUpperCase());
     const setOpt = (w) => { if (typeof a.nome === 'string' && a.nome.trim()) w.name = a.nome.trim().slice(0, 80); if (typeof a.nota === 'string') w.note = a.nota.slice(0, 300);
-      if (a.alvo !== undefined) { if (+a.alvo > 0) w.target = +a.alvo; else delete w.target; } };
+      if (a.alvo === undefined && a.alvos === undefined) return;
+      const day = new Date().toISOString().slice(0, 10);
+      if (Array.isArray(a.alvos) && a.alvos.some(t => !t || !(+t.preco > 0) || !['compra', 'venda'].includes(t.tipo))) fail('Cada alvo precisa de tipo (compra ou venda) e de um preço acima de 0');
+      const T = Array.isArray(a.alvos) ? a.alvos.map(t => ({ side: t.tipo === 'venda' ? 'sell' : 'buy', px: t.preco, date: t.data, g: t.cresce_pct_ano })) : [...Invest.targetsOf(w).filter(t => t.side === 'sell'), { side: 'buy', px: a.alvo }];
+      w.targets = Invest.cleanTargets(T, day); delete w.target; if (!w.targets.length) delete w.targets; };
     if (act === 'adicionar') {
       if (!/^[A-Za-z0-9.\-=^&]{1,25}$/.test(q)) fail('Símbolo inválido: usa o símbolo do Yahoo (ex.: AAPL, VWCE.DE) ou pesquisa primeiro');
       if (i >= 0) fail('Já está na watchlist');
