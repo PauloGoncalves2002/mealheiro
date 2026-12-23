@@ -53,6 +53,21 @@ test('carteira: FIFO na DEGIRO, custo médio à mão, câmbio e pesos', () => {
   assert.strictEqual(Q.totals.unpriced, 2); assert.strictEqual(Q.totals.val, null); assert.strictEqual(Q.totals.valPriced, 3000);
 });
 
+test('ETF de mercado monetário contam como dinheiro', () => {
+  for (const n of ['INVESCO EURO CASH 3 MONTHS UCITS ETF ACC', 'XTRACKERS II EUR OVERNIGHT RATE SWAP UCITS ETF 1C', 'AMUNDI SMART OVERNIGHT RETURN', 'iShares € Cash UCITS ETF', 'AMUNDI FED FUNDS US DOLLAR CASH', 'Fundo Monetário'])
+    assert.strictEqual(Invest.classOf(n), 'cash', n);
+  for (const n of ['PACER US CASH COWS 100 ETF', 'FIRSTCASH HOLDINGS INC', 'EURO CASH FLOW LEADERS', 'VANGUARD FTSE ALL-WORLD', 'ALPHABET INC. CLASS C', ''])
+    assert.strictEqual(Invest.classOf(n), 'security', n);
+  assert.strictEqual(Invest.classOf('Euro cash token', 'crypto'), 'crypto');
+  const mm = { id: 'd5', src: 'degiro', date: '2026-07-02', time: '10:00', isin: 'IE00B3BPCH51', product: 'INVESCO EURO CASH 3 MONTHS UCITS ETF ACC', qty: 10, price: 100, priceCcy: 'EUR', totalEur: -1000 };
+  const P = Invest.portfolio({ ...ST, prices: { ...ST.prices, IE00B3BPCH51: 110 } }, [...DG, mm], { today: '2026-12-20' });
+  assert.strictEqual(Invest.allocation(P.positions).byClass.find(x => x.k === 'cash').val, 1100);
+  // o widget: fora do valor dos investimentos, dentro do património
+  const { summary } = require('../server/widget.js'), st = { ...ST, cats: [], rules: [], overrides: {}, offsets: {} }, b = rows => [{ id: 'b', source: 'degiro', rows }];
+  const w = summary({ settings: { ...st, prices: { ...ST.prices, IE00B3BPCH51: 110 } }, batches: b([...DG, mm]), today: '2026-12-20' }), w0 = summary({ settings: st, batches: b(DG), today: '2026-12-20' });
+  assert.strictEqual(w.investimentos.valor, w0.investimentos.valor); assert.strictEqual(Math.round((w.patrimonio - w0.patrimonio) * 100) / 100, 1100);
+});
+
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mealheiro-pf-'));
 let base, server;
 test.before(async () => {

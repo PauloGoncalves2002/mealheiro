@@ -449,7 +449,7 @@ function buildWallet(D){
       for(const [aid,trs] of Object.entries(tByA)){ const as=assetById(aid); if(!as) continue; trs.sort((x,y)=>x.date.localeCompare(y.date));
         let qty=0,cost=0,known=true; for(const t of trs){ if(t.qty>0){ qty+=t.qty; if(t.price==null) known=false; else cost+=t.qty*t.price+(+t.fee||0); } else if(t.qty<0&&qty>0){ cost*= (qty+t.qty)/qty; qty+=t.qty; } }
         const qAt=d=>trs.reduce((s,t)=>t.date<=d?s+t.qty:s,0), pr=priceAt(as,td,trs), vc=pr!=null?qty*pr:null;
-        H.push({k:aid,cls:as.cls,g,name:as.name,asset:as,ccy:as.ccy,qty,cost:known?cost:null,price:pr,valCcy:vc,val:toBase(vc,as.ccy),
+        H.push({k:aid,cls:Invest.classOf(as.name,as.cls),g,name:as.name,asset:as,ccy:as.ccy,qty,cost:known?cost:null,price:pr,valCcy:vc,val:toBase(vc,as.ccy),
           at:d=>{ const q=qAt(d), p=priceAt(as,d,trs); return q&&p!=null?toBase(q*p,as.ccy):(q?null:0); },upd:as.priceDate||(trs.at(-1)||{}).date,n:trs.length}); }
     }
     if(!movBased(a)){
@@ -1128,7 +1128,9 @@ function vResumo(D){
   const topE=catTotals(tx,'expense'), totE=sum(topE,x=>x[1].t), maxE=topE[0]?topE[0][1].t:1;
   const last=D.bank.slice().sort((a,b)=>b.date.localeCompare(a.date)||(b.order||0)-(a.order||0)).slice(0,8);
   // com as subscrições ligadas, os próximos pagamentos vêm delas
-  const subs=SB.status(S.settings).ok, rec=subs?subList(D).filter(x=>!x.ended).sort((a,b)=>a.next.localeCompare(b.next)).slice(0,6).map(x=>({name:x.name,amt:-x.amount,txt:PER_L[x.period]+', próximo a '+dayMon(x.next)})):recurring(D), iw=invAccs().map(a=>D.wallet.find(w=>w.a.id===a.id)).filter(Boolean), isecs=iw.flatMap(w=>invSecs(D,w)), iopen=isecs.filter(x=>x.open);
+  const subs=SB.status(S.settings).ok, rec=subs?subList(D).filter(x=>!x.ended).sort((a,b)=>a.next.localeCompare(b.next)).slice(0,6).map(x=>({name:x.name,amt:-x.amount,txt:PER_L[x.period]+', próximo a '+dayMon(x.next)})):recurring(D), iw=invAccs().map(a=>D.wallet.find(w=>w.a.id===a.id)).filter(Boolean), isecs=iw.flatMap(w=>invSecs(D,w)), iopen=isecs.filter(x=>x.open&&x.cls!=='cash');
+  // dinheiro nas contas de investimento: o saldo parado e os ETF de mercado monetário; o total é o da barra lateral
+  const imm=moneyVal(isecs), icash=imm+sum(iw.flatMap(w=>w.H.filter(h=>h.k==='cash')),h=>h.val||0), iall=sum(iw,w=>w.val||0);
   const ival=sum(iopen,x=>x.val||0), itot=isecs.every(x=>x.tot!=null)?sum(isecs,x=>x.tot):null, ibought=sum(isecs,x=>x.bought||0), unpriced=iopen.filter(x=>x.val==null).length, WL=Array.isArray(S.settings.watchlist)?S.settings.watchlist:[];
   const kp=(go,l,v,s,c)=>`<div class="kpi${go?' clk':''}" ${go?`data-go="${go}" role="link" tabindex="0"`:''}><div class="l">${l}</div><div class="v ${c||''}">${v}</div><div class="s">${s}</div></div>`;
   return `${alerts.map(([t,b,id])=>`<div class="warn alrt"><span>${ico('alert')}${esc(t)}</span><button type="button" class="b pp ${id}">${b} ${ico('right')}</button></div>`).join('')}
@@ -1151,7 +1153,7 @@ function vResumo(D){
   <div class="cols">
    <div class="card"><div class="ch"><h2>Investimentos</h2><button type="button" class="lk" data-go2="invs">Abrir</button></div>
     ${iopen.length||isecs.length?`<div class="big"><b>${eur(ival,0)}</b>${itot!=null?`<span class="${cls(itot)}">${itot>=0?'+':''}${eur(itot,0)}${ibought>0?' · '+(itot>=0?'+':'')+pct(itot/ibought):''}</span>`:''}</div>
-    <div class="mut">${iopen.length} posições em ${iw.length} ${iw.length===1?'conta':'contas'}${unpriced?` · <span class="neg">${unpriced} sem preço atual</span>`:''}${WL.length?` · ${WL.length} na watchlist`:''}</div>`:'<div class="mut">Ainda sem investimentos.</div>'}</div>
+    <div class="mut">${iopen.length} ${iopen.length===1?'posição':'posições'} em ${iw.length} ${iw.length===1?'conta':'contas'}${unpriced?` · <span class="neg">${unpriced} sem preço atual</span>`:''}${WL.length?` · ${WL.length} na watchlist`:''}</div>${Math.abs(icash)>=.5?`<div class="mut">${icash>0?'+ ':''}${eur(icash,0)} em dinheiro · total ${eur(iall,0)}${imm>=.5?`<div style="font-size:12px">O dinheiro inclui ${eur(imm,0)} em ETF monetários</div>`:''}</div>`:''}`:'<div class="mut">Ainda sem investimentos.</div>'}</div>
    <div class="card"><div class="ch"><h2>Próximos e recorrentes</h2>${subs?'<button type="button" class="lk" data-go2="subs">Ver subscrições</button>':''}</div>
     ${rec.map(o=>`<div class="lr"><span class="t">${esc(o.name.slice(0,34))}<small>${o.txt||'todos os meses, por volta do dia '+o.day}</small></span><b>${eur(-o.amt)}</b></div>`).join('')||'<div class="mut">'+(subs?'Ainda não há subscrições ativas.':'Ainda não encontrei pagamentos que se repitam todos os meses.')+'</div>'}</div>
   </div>`;
@@ -1269,12 +1271,15 @@ function invSecs(D,w){
   const out=[], I=D.inv, E=v=>toBase(v,'EUR');
   if(isDegiroAcc(w.a)&&I.n){ const bought={}; for(const t of D.dg) if(t.qty>0) bought[t.isin]=(bought[t.isin]||0)-t.totalEur;
     for(const p of I.pos){ const open=p.qty>1e-6, cost=open?p.lots.reduce((x,l)=>x+l.cost,0):0, pr=S.settings.prices[p.isin], pe=open&&pr!=null?pxEur(p,pr,I):null;
-      out.push({key:p.isin,dg:p,name:p.name,cls:'security',open,qty:open?p.qty:0,cost:E(cost),price:open?pr:null,ccy:p.ccy,val:open?(pe!=null?E(pe*p.qty):null):0,real:E(p.realized),bought:E(bought[p.isin]||0)}); } }
+      out.push({key:p.isin,dg:p,name:p.name,cls:Invest.classOf(p.name),open,qty:open?p.qty:0,cost:E(cost),price:open?pr:null,ccy:p.ccy,val:open?(pe!=null?E(pe*p.qty):null):0,real:E(p.realized),bought:E(bought[p.isin]||0)}); } }
   for(const [aid,trs] of Object.entries(tradesByAsset(w.a.id))){ const as=assetById(aid), m=manualPL(as,trs,today());
-    out.push({key:aid,asset:as,name:as.name,cls:as.cls,open:m.open,qty:m.qty,cost:m.cost,price:m.price,ccy:as.ccy,val:m.val,real:m.real,bought:m.bought,ev:m.ev}); }
+    out.push({key:aid,asset:as,name:as.name,cls:Invest.classOf(as.name,as.cls),open:m.open,qty:m.qty,cost:m.cost,price:m.price,ccy:as.ccy,val:m.val,real:m.real,bought:m.bought,ev:m.ev}); }
   for(const x of out){ x.unreal=!x.open?0:x.val!=null&&x.cost!=null?x.val-x.cost:null; x.tot=x.real!=null&&x.unreal!=null?x.real+x.unreal:null; x.pct=x.tot!=null&&x.bought>0?x.tot/x.bought:null; }
   return out;
 }
+// valor das posições abertas em fundos e ETF de mercado monetário (sem preço, contam pelo custo)
+const moneyVal=secs=>sum(secs.filter(x=>x.open&&x.cls==='cash'),x=>x.val??x.cost??0);
+const moneyNote=secs=>{ const v=moneyVal(secs); return v>=.5?`, com ${eur(v,0)} em ETF monetários`:''; };
 // a conta dia a dia: lucro realizado e não realizado, valor e custo das posições, e o valor de cada título (by)
 function invTimeline(D,w){
   const deg=isDegiroAcc(w.a)&&D.dg.length?(D.tl&&D.tl.length?D.tl:Invest.timeline(D.dg,{},today(),{by:true})):[], man=tradesByAsset(w.a.id), td=today();
@@ -1357,7 +1362,7 @@ function invView(D,w){
   const rg=`<div class="row" style="gap:4px;margin:0">${RANGES.map(([k,l])=>`<button class="b pp rg ${S.range===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div>`;
   const noMkt=deg&&!(D.tl&&D.tl.length)?(S.mktBusy?' A obter as cotações diárias…':' Sem as cotações diárias do Yahoo, as posições da DEGIRO contam pelo custo (não realizado 0) no passado.'):'';
   return `${accCard(w,true)}
-  <div class="grid">${k('Valor das posições',val,open.length+(open.length===1?' posição ativa':' posições ativas'))}${k('Custo das posições',cost)}${k('L/P não realizado',unreal,unreal!=null&&cost>0?pct(unreal/cost):'',1)}${k('L/P realizado',real,deg?'líquido de comissões':'',1)}${k('L/P total',tot,tot!=null&&bought>0?pct(tot/bought)+' do que compraste':'',1)}${cash?k('Dinheiro na conta',cash.val):''}${deg?k('Comissões + autofx',totFee):''}</div>
+  <div class="grid">${k('Valor das posições',val,open.length+(open.length===1?' posição ativa':' posições ativas')+moneyNote(open))}${k('Custo das posições',cost)}${k('L/P não realizado',unreal,unreal!=null&&cost>0?pct(unreal/cost):'',1)}${k('L/P realizado',real,deg?'líquido de comissões':'',1)}${k('L/P total',tot,tot!=null&&bought>0?pct(tot/bought)+' do que compraste':'',1)}${cash?k('Dinheiro na conta',cash.val):''}${deg?k('Comissões + autofx',totFee):''}</div>
   <div class="card"><div class="row" style="justify-content:space-between"><div class="row" style="margin:0;gap:4px"><button class="b pp imode ${mode==='val'?'on':''}" data-m="val">Valor total</button><button class="b pp imode ${mode==='pl'?'on':''}" data-m="pl">Lucro/prejuízo</button></div>${rg}</div>
    ${invChart(P,ev,bought,mode)}<div class="mut">${mode==='pl'?`Realizado: lucro/prejuízo das vendas, acumulado. Não realizado: valor das posições em cada dia menos o que custaram. Total: a soma dos dois${S.range==='ALL'?'':', contada desde o início do período'}. Barras: resultado de cada dia de vendas. Percentagens sobre o total comprado.`:'Valor das posições em cada dia (quantidade × cotação desse dia) e o que custaram as unidades que tinhas. O dinheiro parado na conta não entra.'}${noMkt}</div></div>
   <div class="card"><h2>Composição da carteira</h2>${compChart(P,secs)}<div class="mut">O que a carteira tinha no fim de cada ${{w:'semana',m:'mês',y:'ano'}[compGran(P).g]}, título a título. Passa por cima de uma barra para ver os valores.</div></div>
@@ -1408,7 +1413,7 @@ function vInvs(D){
   const k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${c&&v!=null?cls(v):''}">${v==null?'–':eur(v,0)}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
   const unp=open.filter(x=>x.val==null).length;
   const rg=`<div class="row" style="gap:4px;margin:0">${RANGES.map(([k,l])=>`<button class="b pp rg ${S.range===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div>`;
-  return bar+`<div class="grid">${k('Valor da carteira',val,open.length+(open.length===1?' posição':' posições')+(unp?` · <span class="neg">${unp} sem preço</span>`:''))}${k('Custo',cost)}${k('L/P não realizado',unreal,unreal!=null&&cost>0?pct(unreal/cost):'',1)}${k('L/P realizado',real,'',1)}${k('L/P total',tot,tot!=null&&bought>0?pct(tot/bought)+' do que compraste':'',1)}</div>
+  return bar+`<div class="grid">${k('Valor da carteira',val,open.length+(open.length===1?' posição':' posições')+moneyNote(open)+(unp?` · <span class="neg">${unp} sem preço</span>`:''))}${k('Custo',cost)}${k('L/P não realizado',unreal,unreal!=null&&cost>0?pct(unreal/cost):'',1)}${k('L/P realizado',real,'',1)}${k('L/P total',tot,tot!=null&&bought>0?pct(tot/bought)+' do que compraste':'',1)}</div>
   <div class="card"><div class="row" style="justify-content:space-between">${seg('Gráfico',[['val','Valor'],['pl','Lucro/prejuízo']],mode,'imode2')}${rg}</div>${invChart(P,ev,bought,mode)}</div>
   ${alocCard(D,sel)}`;
 }
@@ -1455,7 +1460,7 @@ function vPerf(D,ws){
 // Carteira › Resumo: como está dividida, por ativo, tipo, moeda ou conta
 function alocCard(D,ws){
   const ids=ws.map(w=>w.a.id), A=Invest.allocation(Invest.portfolio(S.settings,D.dg).positions.filter(x=>ids.includes(x.acc))); if(!A.total) return '';
-  const CL={security:'Ações e ETF',crypto:'Cripto',metal:'Metais preciosos'}, OPT=[['a','Ativo'],['t','Tipo'],['m','Moeda'],...(ws.length>1?[['c','Conta']]:[])], by=OPT.some(([k])=>k===S.aloBy)?S.aloBy:'a';
+  const CL={security:'Ações e ETF',cash:'Dinheiro (mercado monetário)',crypto:'Cripto',metal:'Metais preciosos'}, OPT=[['a','Ativo'],['t','Tipo'],['m','Moeda'],...(ws.length>1?[['c','Conta']]:[])], by=OPT.some(([k])=>k===S.aloBy)?S.aloBy:'a';
   const all={a:A.byTitle,t:A.byClass,m:A.byCcy,c:A.byAccount}[by], L=S.aloAll?all:all.slice(0,8), mx=Math.max(1,...all.map(x=>x.val));
   const act=x=>{ if(by==='a'&&x.key) return `class="hb tgo" data-k="${esc(x.key)}" role="link" tabindex="0" style="cursor:pointer"`; const w=by==='c'&&ws.find(w=>w.a.name===x.k); return w?`class="hb fpick" data-f="invacc" data-v="${esc(w.a.id)}" role="button" tabindex="0" style="cursor:pointer"`:'class="hb"'; };
   return `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Como está dividida</h2>${seg('Dividir por',OPT,by,'aloby')}</div>

@@ -35,7 +35,8 @@ function summary({ settings, batches, quotes = {}, avisos = [], today }) {
   for (const t of doMes) if (t.kind === 'expense') for (const p of t.parts || [t]) cat[p.category] = (cat[p.category] || 0) - p.amount;
   const day = s => { const w = s && quotes[s] && Invest.watchStats(quotes[s].prices); return w && w.day != null ? w : null; };
   // variação do dia: só das posições com cotação, em relação ao valor que tinham na véspera
-  const ids = new Set(contas.map(a => a.id)), abertas = P.positions.filter(x => x.open && (x.acc == null || ids.has(x.acc)));
+  // os ETF de mercado monetário contam como dinheiro, como no quadro «Investimentos» da página
+  const ids = new Set(contas.map(a => a.id)), abertas = P.positions.filter(x => x.open && x.cls !== 'cash' && (x.acc == null || ids.has(x.acc)));
   let ganho = 0, antes = 0; for (const x of abertas) { const w = day(x.symbol); if (w && x.val != null) { const y = x.val / (1 + w.day); ganho += x.val - y; antes += y; } }
   const W = Array.isArray(st.watchlist) ? st.watchlist : [];
   return {

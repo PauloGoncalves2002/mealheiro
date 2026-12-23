@@ -134,7 +134,7 @@ const TOOLS = [
     description: 'De onde vem o resultado da carteira: mais-valias realizadas e por realizar, dividendos líquidos (brutos e impostos retidos), comissões, o total e a TIR anual (XIRR, com compras, vendas, dividendos e o valor de hoje). Valores na moeda base.',
     inputSchema: S.obj({ conta: S.str('Só esta conta de investimento (nome ou id).') }) },
   { name: 'alocacao', ro: true, title: 'Alocação da carteira',
-    description: 'Como está distribuída a carteira (posições abertas): por título, por classe (security, crypto, metal), por conta e por moeda, com valor e peso em %. Sem preço, uma posição conta pelo custo.',
+    description: 'Como está distribuída a carteira (posições abertas): por título, por classe (security, crypto, metal e cash, que são os fundos e ETF de mercado monetário), por conta e por moeda, com valor e peso em %. Sem preço, uma posição conta pelo custo.',
     inputSchema: S.obj({ conta: S.str('Só esta conta (nome ou id).') }) },
   { name: 'dividendos', ro: true, title: 'Dividendos recebidos',
     description: 'Dividendos (Investimentos › Dividendos) e impostos retidos (linhas da corretora com ISIN): totais, por ano, por título e os pagamentos, do mais recente para o mais antigo.',

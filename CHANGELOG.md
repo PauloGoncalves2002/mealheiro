@@ -10,6 +10,13 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.45.0 — 2026-12-23
+
+- **Dinheiro no quadro «Investimentos».** Na página inicial, uma linha nova mostra o dinheiro das contas de investimento e o total, que é o mesmo da
+  barra lateral.
+- **ETF de mercado monetário contam como dinheiro.** Saem do valor das posições nesse quadro e no widget do telemóvel, e aparecem como «Dinheiro» em
+  Carteira › Como está dividida › Tipo e na ferramenta MCP `alocacao`. A app reconhece-os pelo nome. O lucro e o desempenho da carteira continuam a incluí-los.
+
 ## 0.44.0 — 2026-12-23
 
 - **Total gasto em cada subscrição.** Na página das subscrições, cada uma mostra quanto já pagaste ao todo, também as terminadas. Conta os
