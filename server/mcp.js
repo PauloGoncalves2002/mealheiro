@@ -9,13 +9,14 @@ const fsp = require('node:fs/promises');
 const crypto = require('node:crypto');
 const P = require('../public/parsers.js');
 const R = require('./rules.js');
+const Tags = require('../public/tags.js');
 const Invest = require('../public/invest.js');
 const Fire = require('../public/fire.js');
 const Widget = require('./widget.js');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MANUAL_BATCH = 'b_manual';
-const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire'];
+const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk'];
 
 class ToolError extends Error {}
 const fail = (msg) => { throw new ToolError(msg); };
@@ -43,9 +44,10 @@ const RULE_SCHEMA = S.obj({
   ativa: S.bool('Se a regra está ligada (por omissão sim).'),
   todas: S.bool('true (por omissão): todas as condições têm de bater. false: basta uma.'),
   condicoes: S.arr(S.obj({ campo: S.str('text, desc, cp, account, amount, abs, dir, date ou day'), op: S.str('Operação, ver a descrição'), valores: S.arr({ type: ['string', 'number'] }, 'Valores a comparar') }, ['campo', 'op']), COND_DESC),
-  categoria: S.str('Categoria a atribuir (tem de existir, ou é criada).'),
+  categoria: S.str('Categoria a atribuir (tem de existir, ou é criada). Vazia ou em falta: a regra só põe etiquetas e não mexe na categoria.'),
   subcategoria: S.str('Subcategoria (opcional).'),
   tipo: S.str(KIND_DESC + ' Nas regras também pode ser sign (pelo sinal: entrada = rendimento, saída = despesa).'),
+  etiquetas: S.arr({ type: 'string' }, 'Etiquetas que a regra põe (nome, ou «Grupo: Nome» se houver nomes iguais). Têm de existir (ver listar_etiquetas).'),
 });
 
 const TOOLS = [
@@ -64,20 +66,24 @@ const TOOLS = [
       conta: S.str('Id ou nome da conta.'), categoria: S.str('Categoria.'), subcategoria: S.str('Subcategoria.'),
       tipo: S.str(KIND_DESC), texto: S.str('Procura na descrição, contraparte e nota (sem distinguir maiúsculas nem acentos).'),
       valor_min: S.num('Valor mínimo (com sinal).'), valor_max: S.num('Valor máximo (com sinal).'),
-      sem_categoria: S.bool('Só os que estão em Outros › Sem categoria.'), ids: S.arr({ type: 'string' }, 'Só estes ids.'),
+      sem_categoria: S.bool('Só os que estão em Outros › Sem categoria.'), etiqueta: S.str('Só os que têm esta etiqueta (nome ou «Grupo: Nome»).'), sem_etiqueta: S.str('Só os que não têm etiqueta deste grupo (nome do grupo, ex.: "Prioridade").'), ids: S.arr({ type: 'string' }, 'Só estes ids.'),
       limite: S.int('Máximo de movimentos a devolver (por omissão 200, até 2000).'), desde_indice: S.int('Saltar os primeiros N (paginação).'),
     }) },
   { name: 'totais', ro: true, title: 'Totais por categoria, mês ou conta',
     description: 'Soma os movimentos de um período, agrupados. As divisões por várias categorias são respeitadas. Por omissão conta só despesas e rendimentos (sem transferências próprias nem terceiros). Os abates (reembolsos ligados a despesas) não são descontados aqui.',
     inputSchema: S.obj({
-      agrupar_por: S.str('categoria (por omissão), subcategoria, mes, ano, conta ou tipo. Podes combinar com vírgula, ex.: "mes,categoria".'),
+      agrupar_por: S.str('categoria (por omissão), subcategoria, mes, ano, conta, tipo ou etiqueta (com grupo_etiquetas). Podes combinar com vírgula, ex.: "mes,categoria".'),
+      grupo_etiquetas: S.str('Grupo a usar com agrupar_por=etiqueta (por omissão, o primeiro). Num grupo de várias etiquetas, um movimento conta em cada uma.'),
       desde: S.str('AAAA-MM-DD'), ate: S.str('AAAA-MM-DD'), conta: S.str('Id ou nome da conta.'),
       tipos: S.arr({ type: 'string' }, 'Tipos a incluir (por omissão ["expense","income"]).'), categoria: S.str('Só esta categoria.'),
     }) },
   { name: 'listar_categorias', ro: true, title: 'Listar categorias',
     description: 'Categorias com tipo (expense, income, other) e subcategorias, e quantos movimentos tem cada uma.', inputSchema: S.obj({}) },
+  { name: 'listar_etiquetas', ro: true, title: 'Listar etiquetas',
+    description: 'Grupos de etiquetas (ex.: Prioridade, Subscrição, Livres), com as etiquetas de cada um, quantos movimentos têm cada etiqueta, e as etiquetas por omissão de cada subcategoria. ' +
+      'Num movimento, em cada grupo, ganha o que foi posto à mão, depois as regras automáticas, depois a subcategoria.', inputSchema: S.obj({}) },
   { name: 'listar_regras', ro: true, title: 'Listar regras automáticas',
-    description: 'Regras automáticas pela ordem em que são testadas (a primeira que bate ganha), com índice, condições, categoria e quantos movimentos apanha.',
+    description: 'Regras automáticas pela ordem em que são testadas (para a categoria ganha a primeira que bate; as etiquetas de todas as que batem juntam-se), com índice, condições, categoria, etiquetas e quantos movimentos apanha.',
     inputSchema: S.obj({}) },
   { name: 'listar_importacoes', ro: true, title: 'Listar importações',
     description: 'Ficheiros importados (e o lote de movimentos escritos à mão), com id, origem, conta, período e número de linhas.', inputSchema: S.obj({}) },
@@ -139,6 +145,19 @@ const TOOLS = [
     description: 'Atribui categoria, subcategoria e tipo a um ou mais movimentos (fica como classificação manual, que as regras não mudam). ' + KIND_DESC + ' Sem tipo, vem da categoria.',
     inputSchema: S.obj({ ids: S.arr({ type: 'string' }, 'Ids dos movimentos.'), categoria: S.str('Categoria.'), subcategoria: S.str('Subcategoria (vazio = geral).'), tipo: S.str(KIND_DESC),
       criar_categoria: S.bool('Criar a categoria/subcategoria se não existir (por omissão não).'), voltar_as_regras: S.bool('Em vez de classificar, apaga a classificação manual e volta a usar as regras.') }, ['ids']) },
+  { name: 'etiquetar_movimentos', title: 'Etiquetar movimentos',
+    description: 'Põe ou tira etiquetas a um ou mais movimentos (fica como posto à mão, e as regras não mudam). As etiquetas identificam-se pelo nome, ou por «Grupo: Nome». ' +
+      'Num grupo de uma só etiqueta, a nova substitui a anterior. sem_etiqueta diz que o movimento não leva nenhuma desse grupo; voltar_ao_automatico apaga o que foi posto à mão nesse grupo.',
+    inputSchema: S.obj({ ids: S.arr({ type: 'string' }, 'Ids dos movimentos.'), acrescentar: S.arr({ type: 'string' }, 'Etiquetas a pôr.'), tirar: S.arr({ type: 'string' }, 'Etiquetas a tirar.'),
+      sem_etiqueta: S.arr({ type: 'string' }, 'Grupos em que os movimentos ficam sem etiqueta.'), voltar_ao_automatico: S.arr({ type: 'string' }, 'Grupos em que voltam ao que dizem as regras e a subcategoria.'),
+      criar: S.bool('Criar no grupo indicado («Grupo: Nome») as etiquetas que não existem (por omissão não).') }, ['ids']) },
+  { name: 'gerir_etiquetas', title: 'Criar, mudar ou apagar etiquetas', destructive: true,
+    description: 'Ações: criar_grupo (grupo, varias, na_lista, so_despesas), mudar_grupo (grupo e novo_nome, varias, na_lista, so_despesas ou posicao), apagar_grupo (grupo, com as etiquetas dele), ' +
+      'criar (grupo, etiqueta, cor), mudar (etiqueta e novo_nome, cor ou posicao), juntar (etiqueta, em: outra do mesmo grupo), apagar (etiqueta: sai dos movimentos, regras e subcategorias), ' +
+      'por_omissao (categoria, subcategoria, etiquetas: as que a subcategoria dá a todos os seus movimentos; lista vazia tira), aceitar_sugestoes (usa as etiquetas por omissão sugeridas pela app).',
+    inputSchema: S.obj({ acao: S.str('criar_grupo, mudar_grupo, apagar_grupo, criar, mudar, juntar, apagar, por_omissao ou aceitar_sugestoes'), grupo: S.str('Nome do grupo.'), etiqueta: S.str('Nome da etiqueta, ou «Grupo: Nome».'), novo_nome: S.str(''),
+      em: S.str('Etiqueta que fica (em juntar).'), cor: S.str('Cor: ' + Tags.COLORS.join(', ')), varias: S.bool('Um movimento pode ter várias etiquetas deste grupo.'), na_lista: S.bool('Mostrar na lista de movimentos (senão, só no detalhe).'),
+      so_despesas: S.bool('O grupo só se aplica a despesas.'), posicao: S.int('Nova posição, a partir de 0.'), categoria: S.str(''), subcategoria: S.str('Vazio = movimentos sem subcategoria.'), etiquetas: S.arr({ type: 'string' }, 'Etiquetas (em por_omissao).') }, ['acao']) },
   { name: 'dividir_movimento', title: 'Dividir um movimento por categorias',
     description: 'Divide uma despesa ou rendimento por várias categorias (ex.: compra no supermercado com comida e casa). Os valores das partes são positivos e somam o valor do movimento. Lista vazia desfaz a divisão.',
     inputSchema: S.obj({ id: S.str('Id do movimento.'), partes: S.arr(S.obj({ categoria: S.str(''), subcategoria: S.str(''), valor: S.num('Valor positivo') }, ['categoria', 'valor']), 'Partes.') }, ['id', 'partes']) },
@@ -162,8 +181,8 @@ const TOOLS = [
     inputSchema: S.obj({ id: S.str('Id da importação.') }, ['id']) },
   { name: 'gerir_categoria', title: 'Criar, mudar ou apagar categorias', destructive: true,
     description: 'Ações: criar (categoria, tipo), renomear (categoria, novo_nome), mudar_tipo (categoria, tipo), apagar (categoria: o que lá estava passa para Outros › Sem categoria), ' +
-      'criar_sub, renomear_sub (subcategoria, novo_nome), apagar_sub (subcategoria: passa para a categoria geral). Renomear atualiza regras, classificações e divisões. Tipos de categoria: expense, income, other.',
-    inputSchema: S.obj({ acao: S.str('criar, renomear, mudar_tipo, apagar, criar_sub, renomear_sub ou apagar_sub'), categoria: S.str(''), subcategoria: S.str(''), novo_nome: S.str(''), tipo: S.str('expense, income ou other') }, ['acao', 'categoria']) },
+      'criar_sub, renomear_sub (subcategoria, novo_nome), apagar_sub (subcategoria: passa para a categoria geral), mover (categoria, posicao) e mover_sub (subcategoria, posicao) para mudar a ordem. Renomear atualiza regras, classificações e divisões. Tipos de categoria: expense, income, other.',
+    inputSchema: S.obj({ acao: S.str('criar, renomear, mudar_tipo, apagar, criar_sub, renomear_sub, apagar_sub, mover ou mover_sub'), categoria: S.str(''), subcategoria: S.str(''), novo_nome: S.str(''), tipo: S.str('expense, income ou other'), posicao: S.int('Nova posição a partir de 0: entre as categorias do mesmo tipo (mover) ou entre as subcategorias (mover_sub).') }, ['acao', 'categoria']) },
   { name: 'criar_regra', title: 'Criar regra automática',
     description: 'Cria uma regra automática. ' + COND_DESC + ' Com aplicar=true reclassifica logo os movimentos que não foram classificados à mão.',
     inputSchema: S.obj({ regra: RULE_SCHEMA, posicao: S.str('inicio, fim (por omissão) ou o índice onde a pôr (as primeiras ganham).'), aplicar: S.bool('Aplicar já aos movimentos (por omissão sim).') }, ['regra']) },
@@ -171,10 +190,10 @@ const TOOLS = [
     description: 'Muda uma regra pelo índice (de listar_regras). Só os campos dados mudam; «condicoes» substitui todas as condições. Pode também mudar a posição.',
     inputSchema: S.obj({ indice: S.int('Índice da regra.'), regra: RULE_SCHEMA, nova_posicao: S.int('Novo índice (opcional).'), aplicar: S.bool('Aplicar já (por omissão sim).') }, ['indice']) },
   { name: 'apagar_regra', title: 'Apagar regra automática', destructive: true,
-    description: 'Apaga uma regra pelo índice. Os movimentos que ela classificou mantêm a classificação até aplicares as regras de novo.',
-    inputSchema: S.obj({ indice: S.int('Índice da regra.') }, ['indice']) },
+    description: 'Apaga uma regra pelo índice. Os movimentos que ela classificou mantêm a classificação, a não ser com aplicar=true (reclassifica os que não foram classificados à mão) ou até aplicares as regras de novo.',
+    inputSchema: S.obj({ indice: S.int('Índice da regra.'), aplicar: S.bool('Aplicar já as regras que ficam (por omissão não).') }, ['indice']) },
   { name: 'aplicar_regras', title: 'Aplicar as regras aos movimentos',
-    description: 'Volta a passar as regras pelos movimentos. Nunca mexe nos classificados à mão nem nos abates. ambito: pendentes (só os que ainda não têm classificação guardada) ou automaticos (todos os que foram classificados por regras, por omissão).',
+    description: 'Volta a passar as regras pelos movimentos. Nunca mexe na categoria nem nas etiquetas postas à mão, nem nos abates. ambito: pendentes (só os que ainda não têm classificação guardada) ou automaticos (todos os que foram classificados por regras, por omissão).',
     inputSchema: S.obj({ ambito: S.str('pendentes ou automaticos'), simular: S.bool('Só dizer o que mudava.') }) },
   { name: 'alterar_definicoes', title: 'Alterar definições (avançado)', destructive: true,
     description: 'Muda qualquer parte das definições (contas, ativos, operações, valores, câmbios, formatos, cores, etc.). Usa ler_definicoes primeiro para ver a estrutura. ' +
@@ -199,7 +218,7 @@ function create(ctx) {
     return { raw: st.settings, st: st.settings || {}, batches: st.batches };
   }
   function need(d) { if (!d.raw || !Array.isArray(d.raw.cats) || !d.raw.cats.length) fail('Ainda não há categorias guardadas: abre o Mealheiro no browser uma vez, para criar as categorias e regras por omissão, e tenta de novo.'); }
-  function ensureObjs(st) { st.rules = st.rules || []; st.overrides = st.overrides || {}; st.splits = st.splits || {}; st.offsets = st.offsets || {}; st.catAlias = st.catAlias || {}; st.subAlias = st.subAlias || {}; st.catDel = st.catDel || []; st.cats = st.cats || []; st.accounts = st.accounts || []; return st; }
+  function ensureObjs(st) { st.rules = st.rules || []; st.overrides = st.overrides || {}; st.splits = st.splits || {}; st.offsets = st.offsets || {}; st.catAlias = st.catAlias || {}; st.subAlias = st.subAlias || {}; st.catDel = st.catDel || []; st.cats = st.cats || []; st.accounts = st.accounts || []; return Tags.ensure(st); }
   async function saveSettings(u, st) { await ctx.writeJson(settingsFile(u.id), st); ctx.touched(u.id); }
   async function saveBatch(u, b) { const ds = (b.rows || []).map(r => r.date).filter(Boolean).sort(); b.from = ds[0]; b.to = ds.at(-1); b.count = b.rows.length; await ctx.writeJson(batchFile(u.id, b.id), ctx.checkBatch(b, b.id)); ctx.touched(u.id); }
   async function delBatch(u, id) { await fsp.rm(batchFile(u.id, id), { force: true }); ctx.touched(u.id); }
@@ -227,21 +246,42 @@ function create(ctx) {
   }
   function accRequired(st, q) { const a = findAcc(st, q); if (!a) fail(`Conta «${q}» não encontrada. Contas: ${(st.accounts || []).map(a => `${a.name} (${a.id})`).join(', ') || '(nenhuma)'}.`); return a; }
 
+  // ---------- etiquetas ----------
+  function findGroup(st, q) { const g = Tags.groupByName(st, String(q || '').trim()); if (!g) fail(`O grupo de etiquetas «${q}» não existe. Grupos: ${Tags.groups(st).map(x => x.name).join(', ') || '(nenhum)'}.`); return g; }
+  // «Nome» ou «Grupo: Nome» → { g, t }. create: cria a etiqueta no grupo indicado
+  function findTag(st, q, create) {
+    q = String(q || '').trim(); const byId = Tags.find(st, q); if (byId) return byId;
+    const hits = Tags.groups(st).map(g => ({ g, t: Tags.byName(g, q) })).filter(x => x.t); if (hits.length === 1) return hits[0];
+    if (hits.length > 1) fail(`Há mais do que uma etiqueta «${q}»: usa «${hits.map(x => x.g.name + ': ' + x.t.name).join('» ou «')}».`);
+    const i = q.indexOf(':'), g = i > 0 ? Tags.groupByName(st, q.slice(0, i).trim()) : null, n = q.slice(i + 1).trim(), t = g && Tags.byName(g, n);
+    if (t) return { g, t }; if (g && n && create) return { g, t: Tags.addTag(st, g, n) };
+    fail(`A etiqueta «${q}» não existe. Etiquetas: ${Tags.groups(st).flatMap(x => x.tags.map(y => x.name + ': ' + y.name)).join(', ') || '(nenhuma)'}.`);
+  }
+  // partes de um movimento dividido que contam (sem as de Transferências, que são neutras)
+  const ownParts = (t) => { const L = (t.parts || []).filter(p => p.category !== 'Transferências'); return L.length ? L : null; };
+  const SRC = { hand: 'à mão', rule: 'regra', cat: 'subcategoria' };
+  const outTags = (st, t) => Tags.groups(st).flatMap(g => { const x = Tags.ofMov(st, t, g, ownParts(t)); return x.ids.map(id => ({ grupo: g.name, etiqueta: Tags.name(st, id), origem: SRC[x.src] })); });
+  // um movimento que ainda só tinha a classificação calculada passa a tê-la guardada: guarda também as etiquetas das regras
+  const keepTags = (st, t) => { if (t.how === 'pending' && t.ruleTags && Object.keys(t.ruleTags).length) Tags.setRule(st, t.id, t.ruleTags); };
+
   function filterMovs(st, list, a) {
     const acc = a.conta ? accRequired(st, a.conta) : null, q = a.texto ? R.norm(a.texto) : '', ids = Array.isArray(a.ids) ? new Set(a.ids) : null;
+    const tag = a.etiqueta ? findTag(st, a.etiqueta) : null, noTag = a.sem_etiqueta ? findGroup(st, a.sem_etiqueta) : null;
     return list.filter(t => (!a.desde || t.date >= a.desde) && (!a.ate || t.date <= a.ate) && (!acc || t.acc === acc.id)
       && (!a.categoria || R.norm(t.category) === R.norm(a.categoria) || (t.parts || []).some(p => R.norm(p.category) === R.norm(a.categoria)))
       && (!a.subcategoria || R.norm(t.sub) === R.norm(a.subcategoria) || (t.parts || []).some(p => R.norm(p.sub) === R.norm(a.subcategoria)))
       && (!a.tipo || t.kind === a.tipo) && (a.valor_min == null || t.amount >= a.valor_min) && (a.valor_max == null || t.amount <= a.valor_max)
       && (!a.sem_categoria || (t.category === R.OUT && t.sub === R.NOCAT)) && (!ids || ids.has(t.id))
+      && (!tag || Tags.ofMov(st, t, tag.g, ownParts(t)).ids.includes(tag.t.id)) && (!noTag || (Tags.applies(noTag, t.kind) && !Tags.ofMov(st, t, noTag, ownParts(t)).ids.length))
       && (!q || R.norm([t.desc, t.counterparty, t.memo].filter(Boolean).join(' ')).includes(q)));
   }
-  const outMov = (t) => {
+  const outMov = (st, t) => {
     const o = { id: t.id, data: t.date, descricao: t.desc || '', valor: t.amount, conta: t.account || null, conta_id: t.acc || null, categoria: t.category, subcategoria: t.sub || '', tipo: t.kind, classificacao: t.how };
     if (t.ccy) { o.moeda = t.ccy; o.valor_moeda_conta = t.amountOrig; }
     if (t.balance != null) o.saldo = t.balance;
     if (t.counterparty) o.contraparte = t.counterparty; if (t.memo) o.nota = t.memo;
     if (t.parts) o.divisao = t.parts.map(p => ({ categoria: p.category, subcategoria: p.sub, valor: p.amount }));
+    const tg = outTags(st, t); if (tg.length) o.etiquetas = tg;
     if (t.src === 'manual') o.a_mao = true; o.importacao = t.batch;
     return o;
   };
@@ -263,23 +303,28 @@ function create(ctx) {
   function applyRules(st, movs, scope) {
     const rules = R.compileAll(st), changes = [];
     for (const t of movs) {
-      const o = st.overrides[t.id]; if (st.offsets[t.id]) continue;
-      if (o && !o.auto) continue; if (o && scope === 'pendentes') continue;
+      const o = st.overrides[t.id]; if (st.offsets[t.id]) continue; if (o && scope === 'pendentes') continue;
+      // as etiquetas das regras atualizam-se também nos movimentos com a categoria posta à mão; as postas à mão não mudam
+      const rt = Tags.fromRules(st, rules, t), tags = Tags.same(Tags.stored(st, t.id), rt) ? null : rt;
+      if (o && !o.auto) { if (tags) changes.push({ t, before: null, after: null, tags }); continue; }
       const r = R.byRules(rules, t), nw = { category: r.category, sub: r.sub, kind: r.kind, auto: true };
-      if (o && o.category === nw.category && (o.sub || '') === nw.sub && o.kind === nw.kind) continue;
-      changes.push({ t, before: o ? { categoria: o.category, subcategoria: o.sub || '', tipo: o.kind } : null, after: nw });
+      if (o && o.category === nw.category && (o.sub || '') === nw.sub && o.kind === nw.kind) { if (tags) changes.push({ t, before: null, after: null, tags }); continue; }
+      changes.push({ t, before: o ? { categoria: o.category, subcategoria: o.sub || '', tipo: o.kind } : null, after: nw, tags });
     }
     return changes;
   }
-  const changeOut = (c) => ({ id: c.t.id, data: c.t.date, descricao: c.t.desc, valor: c.t.amount, antes: c.before, depois: { categoria: c.after.category, subcategoria: c.after.sub, tipo: c.after.kind } });
-  function ruleFromArgs(r, base) {
+  const commit = (st, changes) => { for (const c of changes) { if (c.after) st.overrides[c.t.id] = c.after; if (c.tags) Tags.setRule(st, c.t.id, c.tags); } };
+  const changeOut = (st, c) => ({ id: c.t.id, data: c.t.date, descricao: c.t.desc, valor: c.t.amount, ...(c.after ? { antes: c.before, depois: { categoria: c.after.category, subcategoria: c.after.sub, tipo: c.after.kind } } : {}),
+    ...(c.tags ? { etiquetas_das_regras: Object.values(c.tags).flat().map(id => Tags.name(st, id)) } : {}) });
+  function ruleFromArgs(st, r, base) {
     const o = base ? clone(base) : { name: '', on: true, match: 'all', conds: [], category: '', sub: '', kind: 'expense' };
     if (r.nome !== undefined) o.name = String(r.nome || ''); if (r.ativa !== undefined) o.on = !!r.ativa; if (r.todas !== undefined) o.match = r.todas ? 'all' : 'any';
     if (r.condicoes !== undefined) o.conds = (r.condicoes || []).map(c => ({ f: c.campo, op: c.op, v: (c.valores || []).map(String) }));
     if (r.categoria !== undefined) o.category = r.categoria; if (r.subcategoria !== undefined) o.sub = r.subcategoria || ''; if (r.tipo !== undefined) o.kind = r.tipo;
+    if (r.etiquetas !== undefined) o.tags = [...new Set((r.etiquetas || []).map(n => findTag(st, n).t.id))]; if (o.tags && !o.tags.length) delete o.tags;
     return o;
   }
-  const ruleOut = (r, i, n) => ({ indice: i, nome: r.name || '', ativa: r.on !== false, todas: r.match !== 'any', condicoes: (r.conds || []).map(c => ({ campo: c.f, op: c.op, valores: c.v || [] })), categoria: r.category, subcategoria: r.sub || '', tipo: r.kind, ...(n != null ? { movimentos: n } : {}) });
+  const ruleOut = (st, r, i, n) => ({ indice: i, nome: r.name || '', ativa: r.on !== false, todas: r.match !== 'any', condicoes: (r.conds || []).map(c => ({ campo: c.f, op: c.op, valores: c.v || [] })), ...(r.category ? { categoria: r.category, subcategoria: r.sub || '', tipo: r.kind } : { so_etiquetas: true }), ...((r.tags || []).length ? { etiquetas: r.tags.map(id => Tags.name(st, id)).filter(Boolean) } : {}), ...(n != null ? { movimentos: n } : {}) });
 
   // ---------- leitura de ficheiros para importar ----------
   function xlsxLib() { const X = ctx.xlsx && ctx.xlsx(); if (!X) fail('A biblioteca Excel (SheetJS) não está instalada neste servidor.'); return X; }
@@ -343,24 +388,28 @@ function create(ctx) {
   H.listar_movimentos = async (u, a) => {
     const d = await load(u), L = filterMovs(d.st, R.movements(d.st, d.batches), a), off = Math.max(0, a.desde_indice | 0), lim = Math.min(2000, Math.max(1, a.limite || 200));
     const page = L.slice(off, off + lim);
-    return { total: L.length, desde_indice: off, devolvidos: page.length, ...(off + lim < L.length ? { proximo_indice: off + lim } : {}), soma: round2(L.reduce((s, t) => s + t.amount, 0)), movimentos: page.map(outMov) };
+    return { total: L.length, desde_indice: off, devolvidos: page.length, ...(off + lim < L.length ? { proximo_indice: off + lim } : {}), soma: round2(L.reduce((s, t) => s + t.amount, 0)), movimentos: page.map(t => outMov(d.st, t)) };
   };
   H.totais = async (u, a) => {
     const d = await load(u), kinds = Array.isArray(a.tipos) && a.tipos.length ? a.tipos : ['expense', 'income'];
     const keys = String(a.agrupar_por || 'categoria').split(',').map(s => s.trim()).filter(Boolean);
-    for (const k of keys) if (!['categoria', 'subcategoria', 'mes', 'ano', 'conta', 'tipo'].includes(k)) fail('agrupar_por inválido: ' + k);
+    for (const k of keys) if (!['categoria', 'subcategoria', 'mes', 'ano', 'conta', 'tipo', 'etiqueta'].includes(k)) fail('agrupar_por inválido: ' + k);
     const L = filterMovs(d.st, R.movements(d.st, d.batches), { desde: a.desde, ate: a.ate, conta: a.conta }).filter(t => kinds.includes(t.kind));
-    const g = new Map();
+    const g = new Map(), tg = keys.includes('etiqueta') ? (a.grupo_etiquetas ? findGroup(d.st, a.grupo_etiquetas) : Tags.groups(d.st)[0]) : null; if (keys.includes('etiqueta') && !tg) fail('Ainda não há grupos de etiquetas');
     for (const t of L) for (const p of (t.parts || [{ category: t.category, sub: t.sub, amount: t.amount }])) {
       if (a.categoria && R.norm(p.category) !== R.norm(a.categoria)) continue;
       const kv = { categoria: p.category, subcategoria: p.category + (p.sub ? ' › ' + p.sub : ''), mes: t.date.slice(0, 7), ano: t.date.slice(0, 4), conta: t.account || '(sem conta)', tipo: t.kind };
-      const key = keys.map(k => kv[k]).join('\u0000'); let e = g.get(key);
-      if (!e) { e = { ...Object.fromEntries(keys.map(k => [k, kv[k]])), total: 0, movimentos: 0 }; g.set(key, e); }
-      e.total += p.amount; e.movimentos++;
+      if (tg && t.parts && p.category === 'Transferências') continue; // partes de terceiros não têm etiqueta
+      const names = tg ? Tags.of(d.st, t, tg, p).ids.map(id => Tags.name(d.st, id)) : [''];
+      for (const n of names.length ? names : ['Sem etiqueta']) {
+        kv.etiqueta = n; const key = keys.map(k => kv[k]).join('\u0000'); let e = g.get(key);
+        if (!e) { e = { ...Object.fromEntries(keys.map(k => [k, kv[k]])), total: 0, movimentos: 0 }; g.set(key, e); }
+        e.total += p.amount; e.movimentos++;
+      }
     }
     const grupos = [...g.values()].map(e => ({ ...e, total: round2(e.total) })).sort((x, y) => keys.includes('mes') || keys.includes('ano') ? String(x.mes || x.ano).localeCompare(String(y.mes || y.ano)) || x.total - y.total : x.total - y.total);
     const sumK = k => round2(L.filter(t => t.kind === k).reduce((s, t) => s + t.amount, 0));
-    return { moeda: R.baseCcy(d.st), rendimento: sumK('income'), despesa: sumK('expense'), saldo: round2(sumK('income') + sumK('expense')), grupos };
+    return { moeda: R.baseCcy(d.st), ...(tg ? { grupo_etiquetas: tg.name } : {}), rendimento: sumK('income'), despesa: sumK('expense'), saldo: round2(sumK('income') + sumK('expense')), grupos };
   };
   H.listar_categorias = async (u) => {
     const d = await load(u), movs = R.movements(d.st, d.batches), n = {};
@@ -370,8 +419,8 @@ function create(ctx) {
   H.listar_regras = async (u) => {
     const d = await load(u), movs = R.movements(d.st, d.batches), rules = d.st.rules || [];
     const comp = rules.map((r, i) => R.compile(r, i)), cnt = rules.map(() => 0);
-    for (const t of movs) { const r = comp.find(x => x && x.test(t)); if (r) cnt[r.idx]++; }
-    return { nota: 'Testadas por esta ordem; a primeira que bate decide. «movimentos» = quantos decide hoje.', regras: rules.map((r, i) => ruleOut(r, i, cnt[i])) };
+    for (const t of movs) { const r = comp.find(x => x && x.category && x.test(t)); if (r) cnt[r.idx]++; for (const x of comp) if (x && !x.category && x.test(t)) cnt[x.idx]++; }
+    return { nota: 'Testadas por esta ordem; a primeira que bate decide a categoria. «movimentos» = quantos decide hoje (nas regras só com etiquetas, quantos apanha).', regras: rules.map((r, i) => ruleOut(d.st, r, i, cnt[i])) };
   };
   H.listar_importacoes = async (u) => {
     const d = await load(u);
@@ -555,13 +604,56 @@ function create(ctx) {
     if (miss.length) fail('Movimentos não encontrados: ' + miss.slice(0, 20).join(', '));
     if (a.voltar_as_regras) {
       const rules = R.compileAll(st);
-      for (const id of ids) { const r = R.byRules(rules, movs.get(id)); st.overrides[id] = { category: r.category, sub: r.sub, kind: r.kind, auto: true }; }
+      for (const id of ids) { const r = R.byRules(rules, movs.get(id)); st.overrides[id] = { category: r.category, sub: r.sub, kind: r.kind, auto: true }; keepTags(st, movs.get(id)); }
       await saveSettings(u, st); return { ok: true, movimentos: ids.length, nota: 'Voltaram a ser classificados pelas regras.' };
     }
     checkKind(a.tipo); const [cat, sub, c] = resolveCat(st, a.categoria, a.subcategoria, !!a.criar_categoria);
-    for (const id of ids) { const t = movs.get(id); st.overrides[id] = { category: cat, sub, kind: a.tipo || kindFor(c, sub, t.amount) }; }
+    for (const id of ids) { const t = movs.get(id); keepTags(st, t); st.overrides[id] = { category: cat, sub, kind: a.tipo || kindFor(c, sub, t.amount) }; }
     await saveSettings(u, st);
     return { ok: true, movimentos: ids.length, categoria: cat, subcategoria: sub, tipo: a.tipo || '(pela categoria)' };
+  };
+  H.listar_etiquetas = async (u) => {
+    const d = await load(u), st = Tags.ensure(d.st), movs = R.movements(st, d.batches), n = {};
+    for (const t of movs) for (const x of Tags.all(st, t, ownParts(t))) n[x.t.id] = (n[x.t.id] || 0) + 1;
+    const sug = st.tagDefsOk ? [] : Tags.suggested(st);
+    return { grupos: st.tagGroups.map(g => ({ nome: g.name, varias: !!g.multi, na_lista: !!g.inList, so_despesas: g.kinds === 'expense', etiquetas: g.tags.map(t => ({ nome: t.name, cor: t.color, movimentos: n[t.id] || 0 })) })),
+      por_omissao: Object.entries(st.tagDefs).map(([k, L]) => ({ categoria: k.split(R.SEP)[0], subcategoria: k.split(R.SEP)[1], etiquetas: L.map(id => Tags.name(st, id)).filter(Boolean) })),
+      ...(sug.length ? { sugestoes_por_aceitar: sug.map(x => ({ categoria: x.category, subcategoria: x.sub, etiqueta: Tags.name(st, x.tag) })), nota: 'As sugestões ainda não contam: o utilizador aceita-as em Movimentos › Regras › Por omissão, ou usa gerir_etiquetas com aceitar_sugestoes.' } : {}) };
+  };
+  H.etiquetar_movimentos = async (u, a) => {
+    const d = await load(u); need(d); const st = ensureObjs(d.st), ids = [...new Set((a.ids || []).map(String))]; if (!ids.length) fail('Indica os ids dos movimentos');
+    const movs = new Map(R.movements(st, d.batches).map(t => [t.id, t])), miss = ids.filter(id => !movs.has(id)); if (miss.length) fail('Movimentos não encontrados: ' + miss.slice(0, 20).join(', '));
+    const add = (a.acrescentar || []).map(q => findTag(st, q, !!a.criar)), rem = (a.tirar || []).map(q => findTag(st, q)), none = (a.sem_etiqueta || []).map(q => findGroup(st, q)), auto = (a.voltar_ao_automatico || []).map(q => findGroup(st, q));
+    if (!add.length && !rem.length && !none.length && !auto.length) fail('Diz o que fazer: acrescentar, tirar, sem_etiqueta ou voltar_ao_automatico');
+    for (const g of new Set(add.filter(x => !x.g.multi).map(x => x.g))) if (add.filter(x => x.g === g).length > 1) fail(`O grupo «${g.name}» só leva uma etiqueta por movimento`);
+    let n = 0; const skipped = [];
+    for (const id of ids) { const t = movs.get(id); let hit = false;
+      if (t.how === 'pending') { st.overrides[id] = { category: t.category, sub: t.sub, kind: t.kind, auto: true }; keepTags(st, t); }
+      for (const g of auto) { Tags.setHand(st, id, g.id, null); hit = true; } for (const g of none) { Tags.setHand(st, id, g.id, []); hit = true; }
+      for (const g of new Set([...add, ...rem].map(x => x.g))) { if (!Tags.applies(g, t.kind)) continue;
+        const cur = Tags.ofMov(st, t, g, ownParts(t)).ids, plus = add.filter(x => x.g === g).map(x => x.t.id), minus = rem.filter(x => x.g === g).map(x => x.t.id);
+        if (!plus.length && !cur.some(x => minus.includes(x))) { hit = true; continue; }
+        Tags.setHand(st, id, g.id, g.multi ? [...cur.filter(x => !minus.includes(x)), ...plus] : plus.length ? plus : []); hit = true; }
+      if (hit) n++; else skipped.push(id); }
+    await saveSettings(u, st); return { ok: true, movimentos: n, ...(skipped.length ? { ignorados: skipped, nota: 'Os ignorados não são despesas, e o grupo só se aplica a despesas.' } : {}) };
+  };
+  H.gerir_etiquetas = async (u, a) => {
+    const d = await load(u); need(d); const st = ensureObjs(d.st), ac = a.acao, nn = String(a.novo_nome || '').trim(); let extra = {};
+    const place = (L, x) => { L.splice(L.indexOf(x), 1); L.splice(Math.max(0, Math.min(L.length, a.posicao)), 0, x); };
+    if (a.cor !== undefined && !Tags.COLORS.includes(a.cor)) fail('Cor inválida: ' + Tags.COLORS.join(', '));
+    const flags = g => { if (a.varias !== undefined) g.multi = !!a.varias; if (a.na_lista !== undefined) g.inList = !!a.na_lista; if (a.so_despesas !== undefined) g.kinds = a.so_despesas ? 'expense' : 'all'; };
+    if (ac === 'criar_grupo') { const n = String(a.grupo || '').trim(); if (!n || Tags.groupByName(st, n)) fail('Nome vazio ou já existe'); flags(Tags.addGroup(st, { name: n })); }
+    else if (ac === 'mudar_grupo') { const g = findGroup(st, a.grupo); if (nn) { const o = Tags.groupByName(st, nn); if (o && o !== g) fail('Já existe um grupo com esse nome'); g.name = nn; } flags(g); if (Number.isInteger(a.posicao)) place(st.tagGroups, g); }
+    else if (ac === 'apagar_grupo') Tags.delGroup(st, findGroup(st, a.grupo).id);
+    else if (ac === 'criar') { const g = findGroup(st, a.grupo), n = String(a.etiqueta || '').trim(); if (!n || Tags.byName(g, n)) fail('Nome vazio ou já existe'); Tags.addTag(st, g, n, a.cor); }
+    else if (ac === 'mudar') { const x = findTag(st, a.etiqueta); if (nn) { const o = Tags.byName(x.g, nn); if (o && o !== x.t) fail('Já existe uma etiqueta com esse nome neste grupo (usa juntar)'); x.t.name = nn; } if (a.cor) x.t.color = a.cor; if (Number.isInteger(a.posicao)) place(x.g.tags, x.t); }
+    else if (ac === 'juntar') { if (!Tags.mergeTag(st, findTag(st, a.etiqueta).t.id, findTag(st, a.em).t.id)) fail('Só se juntam duas etiquetas diferentes do mesmo grupo'); }
+    else if (ac === 'apagar') { const x = findTag(st, a.etiqueta), us = Tags.usage(st, x.t.id); Tags.delTag(st, x.t.id); extra = { estava_em: { movimentos: us.movs, regras: us.rules, subcategorias: us.defs } }; }
+    else if (ac === 'por_omissao') { const [c, s] = resolveCat(st, a.categoria, a.subcategoria, false), L = (a.etiquetas || []).map(q => findTag(st, q));
+      for (const x of L) if (!x.g.multi && L.some(y => y !== x && y.g === x.g)) fail(`O grupo «${x.g.name}» só leva uma etiqueta`); Tags.setDef(st, c, s, L.map(x => x.t.id)); }
+    else if (ac === 'aceitar_sugestoes') extra = { subcategorias: Tags.acceptSuggested(st) };
+    else fail('Ação desconhecida: ' + ac);
+    await saveSettings(u, st); return { ok: true, ...extra, grupos: st.tagGroups.map(g => ({ nome: g.name, etiquetas: g.tags.map(t => t.name) })) };
   };
   H.dividir_movimento = async (u, a) => {
     const d = await load(u); need(d); const st = ensureObjs(d.st);
@@ -591,6 +683,7 @@ function create(ctx) {
       if (m.categoria) { const [c, s, cc] = resolveCat(st, m.categoria, m.subcategoria, false); ov = { category: c, sub: s, kind: m.tipo || kindFor(cc, s, amount) }; }
       else if (m.tipo) { const ck = m.tipo === 'transfer' ? ['Transferências', 'Internas'] : m.tipo === 'pass' ? ['Transferências', 'De terceiros'] : [R.OUT, R.NOCAT]; ov = { category: ck[0], sub: ck[1], kind: m.tipo }; }
       else { const r = R.byRules(rules, { ...row, account: acc.name }); ov = { category: r.category, sub: r.sub, kind: r.kind, auto: true }; }
+      const rt = Tags.fromRules(st, rules, { ...row, account: acc.name }); if (Object.keys(rt).length) Tags.setRule(st, id, rt);
       b.rows.push(row); st.overrides[id] = ov; ids.push({ id, categoria: ov.category, subcategoria: ov.sub, tipo: ov.kind });
     }
     await saveBatch(u, b); await saveSettings(u, st);
@@ -618,7 +711,7 @@ function create(ctx) {
     }
     if (d.raw) {
       const st = ensureObjs(d.st);
-      for (const id of found) { delete st.overrides[id]; delete st.splits[id]; delete st.offsets[id]; }
+      for (const id of found) { delete st.overrides[id]; delete st.splits[id]; delete st.offsets[id]; Tags.forget(st, id); }
       for (const [k, v] of Object.entries(st.offsets)) if (found.has(v) || (v && found.has(v.a))) delete st.offsets[k];
       await saveSettings(u, st);
     }
@@ -640,9 +733,9 @@ function create(ctx) {
     if (a.simular) return { ...res, simulacao: true, exemplos: fresh.slice(0, 10) };
     await saveBatch(u, bt);
     const ch = applyRules(st, R.movements(st, [...d.batches, bt]).filter(t => t.batch === bt.id), 'pendentes');
-    for (const c of ch) st.overrides[c.t.id] = c.after;
+    commit(st, ch);
     if (ch.length) await saveSettings(u, st);
-    const cnt = {}; for (const c of ch) { const k = c.after.category + (c.after.sub ? ' › ' + c.after.sub : ''); cnt[k] = (cnt[k] || 0) + 1; }
+    const cnt = {}; for (const c of ch) { if (!c.after) continue; const k = c.after.category + (c.after.sub ? ' › ' + c.after.sub : ''); cnt[k] = (cnt[k] || 0) + 1; }
     return { ...res, importacao: bt.id, classificados: cnt, ...(p.src === 'degiro' ? { nota: 'Ordens da DEGIRO: aparecem em Património › investimentos.' } : p.src === 'dgacc' ? { nota: 'Extrato de conta da DEGIRO: dinheiro, dividendos, impostos e comissões entram como movimentos da conta da DEGIRO.' } : {}) };
   };
   H.apagar_importacao = async (u, a) => {
@@ -658,12 +751,12 @@ function create(ctx) {
       st.catDel = st.catDel.filter(x => x !== name); st.cats.push({ name, kind: k, subs: a.subcategoria ? [String(a.subcategoria).trim()] : [] });
     } else if (ac === 'renomear') {
       const c = cat(); if (!nn || (taken(nn) && R.norm(nn) !== R.norm(c.name))) fail('Novo nome vazio ou já existe');
-      const old = c.name; R.eachRef(st, r => { if (r.category === old) r.category = nn; }); for (const o of R.origCats(st, old)) st.catAlias[o] = nn; c.name = nn;
+      const old = c.name; R.eachRef(st, r => { if (r.category === old) r.category = nn; }); for (const o of R.origCats(st, old)) st.catAlias[o] = nn; Tags.renameCat(st, old, nn); c.name = nn;
     } else if (ac === 'mudar_tipo') {
       const c = cat(); if (!['expense', 'income', 'other'].includes(a.tipo)) fail('Tipo de categoria: expense, income ou other'); if (c.sys) fail('Esta categoria é do sistema'); c.kind = a.tipo;
     } else if (ac === 'apagar') {
       const c = cat(); if (c.sys || c.name === R.OUT) fail('Esta categoria é do sistema e não se apaga');
-      R.eachRef(st, r => { if (r.category === c.name) { r.category = R.OUT; r.sub = R.NOCAT; } }); for (const o of R.origCats(st, c.name)) if (!st.catDel.includes(o)) st.catDel.push(o); st.cats.splice(st.cats.indexOf(c), 1);
+      R.eachRef(st, r => { if (r.category === c.name) { r.category = R.OUT; r.sub = R.NOCAT; } }); for (const o of R.origCats(st, c.name)) if (!st.catDel.includes(o)) st.catDel.push(o); Tags.renameCat(st, c.name, null); st.cats.splice(st.cats.indexOf(c), 1);
     } else if (ac === 'criar_sub') {
       const c = cat(), s = String(a.subcategoria || '').trim(); if (!s || c.subs.includes(s)) fail('Subcategoria vazia ou já existe'); c.subs.push(s);
     } else if (ac === 'renomear_sub' || ac === 'apagar_sub') {
@@ -671,41 +764,46 @@ function create(ctx) {
       const old = c.subs[k], to = ac === 'apagar_sub' ? '' : nn; if (ac === 'renomear_sub' && (!nn || c.subs.includes(nn))) fail('Novo nome vazio ou já existe');
       R.eachRef(st, r => { if (r.category === c.name && r.sub === old) r.sub = to; });
       for (const oc of R.origCats(st, c.name)) { let hit = false; for (const key of Object.keys(st.subAlias)) if (key.startsWith(oc + R.SEP) && st.subAlias[key] === old) { st.subAlias[key] = to; hit = true; } if (!hit) st.subAlias[oc + R.SEP + old] = to; }
-      if (to) c.subs[k] = to; else c.subs.splice(k, 1);
+      Tags.renameSub(st, c.name, old, to); if (to) c.subs[k] = to; else c.subs.splice(k, 1);
+    } else if (ac === 'mover' || ac === 'mover_sub') {
+      const c = cat(); if (!Number.isInteger(a.posicao)) fail('Indica a posicao');
+      const put = (L, x) => { L.splice(L.indexOf(x), 1); L.splice(Math.max(0, Math.min(L.length, a.posicao)), 0, x); };
+      if (ac === 'mover_sub') { const s = c.subs.find(x => R.norm(x) === R.norm(a.subcategoria || '')); if (!s) fail(`A subcategoria «${a.subcategoria}» não existe em «${c.name}»`); put(c.subs, s); }
+      else { const same = st.cats.filter(x => x.kind === c.kind); put(same, c); let i = 0; st.cats = st.cats.map(x => x.kind === c.kind ? same[i++] : x); }
     } else fail('Ação desconhecida: ' + ac);
     await saveSettings(u, st); return { ok: true, categorias: st.cats.map(c => ({ nome: c.name, tipo: c.kind, subcategorias: c.subs })) };
   };
   async function afterRules(u, d, st, apply) {
     if (apply === false) { await saveSettings(u, st); return null; }
-    const ch = applyRules(st, R.movements(st, d.batches), 'automaticos'); for (const c of ch) st.overrides[c.t.id] = c.after;
-    await saveSettings(u, st); return { reclassificados: ch.length, exemplos: ch.slice(0, 15).map(changeOut) };
+    const ch = applyRules(st, R.movements(st, d.batches), 'automaticos'); commit(st, ch);
+    await saveSettings(u, st); return { reclassificados: ch.length, exemplos: ch.slice(0, 15).map(c => changeOut(st, c)) };
   }
   function prepRule(st, r) {
-    const err = R.ruleError(r); if (err) fail(err);
+    const err = R.ruleError(r); if (err) fail(err); if (!r.category) { r.category = ''; r.sub = ''; return r; }
     const [c, s] = resolveCat(st, r.category, r.sub, true, r.kind === 'income' ? 'income' : 'expense'); r.category = c; r.sub = s; return r;
   }
   H.criar_regra = async (u, a) => {
-    const d = await load(u); need(d); const st = ensureObjs(d.st), r = prepRule(st, ruleFromArgs(a.regra || {}));
+    const d = await load(u); need(d); const st = ensureObjs(d.st), r = prepRule(st, ruleFromArgs(st, a.regra || {}));
     const pos = a.posicao === 'inicio' ? 0 : a.posicao == null || a.posicao === '' || a.posicao === 'fim' ? st.rules.length : Math.max(0, Math.min(st.rules.length, parseInt(a.posicao, 10) || 0));
     st.rules.splice(pos, 0, r); const ap = await afterRules(u, d, st, a.aplicar);
-    return { ok: true, indice: pos, regra: ruleOut(r, pos), ...(ap || {}) };
+    return { ok: true, indice: pos, regra: ruleOut(st, r, pos), ...(ap || {}) };
   };
   H.editar_regra = async (u, a) => {
     const d = await load(u); need(d); const st = ensureObjs(d.st), i = a.indice;
     if (!Number.isInteger(i) || !st.rules[i]) fail('Regra não encontrada (índice de listar_regras)');
-    const r = prepRule(st, ruleFromArgs(a.regra || {}, st.rules[i])); st.rules.splice(i, 1);
+    const r = prepRule(st, ruleFromArgs(st, a.regra || {}, st.rules[i])); st.rules.splice(i, 1);
     const pos = Number.isInteger(a.nova_posicao) ? Math.max(0, Math.min(st.rules.length, a.nova_posicao)) : i; st.rules.splice(pos, 0, r);
-    const ap = await afterRules(u, d, st, a.aplicar); return { ok: true, indice: pos, regra: ruleOut(r, pos), ...(ap || {}) };
+    const ap = await afterRules(u, d, st, a.aplicar); return { ok: true, indice: pos, regra: ruleOut(st, r, pos), ...(ap || {}) };
   };
   H.apagar_regra = async (u, a) => {
     const d = await load(u); need(d); const st = ensureObjs(d.st); if (!Number.isInteger(a.indice) || !st.rules[a.indice]) fail('Regra não encontrada');
-    const [r] = st.rules.splice(a.indice, 1); await saveSettings(u, st); return { ok: true, apagada: ruleOut(r, a.indice) };
+    const [r] = st.rules.splice(a.indice, 1), ap = await afterRules(u, d, st, a.aplicar === true); return { ok: true, apagada: ruleOut(st, r, a.indice), ...(ap || {}) };
   };
   H.aplicar_regras = async (u, a) => {
     const d = await load(u); need(d); const st = ensureObjs(d.st), scope = a.ambito === 'pendentes' ? 'pendentes' : 'automaticos';
     const ch = applyRules(st, R.movements(st, d.batches), scope);
-    if (!a.simular && ch.length) { for (const c of ch) st.overrides[c.t.id] = c.after; await saveSettings(u, st); }
-    return { ok: true, simulacao: !!a.simular, alterados: ch.length, exemplos: ch.slice(0, 30).map(changeOut) };
+    if (!a.simular && ch.length) { commit(st, ch); await saveSettings(u, st); }
+    return { ok: true, simulacao: !!a.simular, alterados: ch.length, exemplos: ch.slice(0, 30).map(c => changeOut(st, c)) };
   };
   H.alterar_definicoes = async (u, a) => {
     const d = await load(u), st = clone(d.raw || {}), keys = splitPath(a.caminho), op = a.operacao;

@@ -485,3 +485,24 @@ main .card a:not(.b){color:var(--s1)}
 details.help p{margin:0 0 8px}
 html[data-hide] .fin input,html[data-hide] .fval,html[data-hide] .fmsg b,html[data-hide] .frv b{filter:blur(7px)}
 @media (max-width:900px){ .cols.firec{grid-template-columns:minmax(0,1fr)} }
+
+/* ---------- etiquetas ---------- */
+.tagp{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:999px;font-size:11px;line-height:1.5;color:var(--t1);background:color-mix(in srgb,var(--ac) 16%,var(--surface));border:1px solid color-mix(in srgb,var(--ac) 45%,transparent);white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis}
+.tagp button{border:0;background:none;color:inherit;padding:2px;margin-right:-4px;cursor:pointer;line-height:0;border-radius:50%}
+.tagp+.tagp{margin-left:4px}.tgl{display:flex;flex-wrap:wrap;gap:6px}.tgl .tagp,small .tagp,.rtags .tagp{margin-left:0}
+.mdet .tagp,.tgr .tagp,.sgr .tagp,.defr .tagp,.rtags .tagp{font-size:12px;padding:3px 10px}
+.mdet .tgf select,.panel .tgf select,.panel .tgf input{width:100%}.panel .fl{display:flex;flex-direction:column;gap:4px;margin-top:14px;font-size:13px;color:var(--t2)}
+.tgh{display:flex;justify-content:space-between;gap:10px}.tgh em{font-style:normal;opacity:.8}.tgh em::before{content:"· "}
+.tck{display:inline-flex;gap:6px;align-items:center}
+.tgi{font-size:13px;margin:-6px 0 8px}
+.tgr{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}.tgr .mut{flex:1;font-size:12px}
+.sgr{display:flex;gap:10px;align-items:baseline;padding:6px 0;font-size:14px}.sgr .tagp{flex:none}
+.defc{padding:0}.defc>summary{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px var(--pad);font-size:14px}.defc>summary .mut{font-size:12px}
+.defr{display:flex;align-items:center;gap:10px;width:100%;border:0;border-top:1px solid var(--line);background:none;color:var(--t1);font:inherit;font-size:14px;text-align:left;padding:10px var(--pad);cursor:pointer}
+.defr:hover{background:var(--chip)}.defr>span:first-child{flex:1;min-width:0}.defr .tgl{justify-content:flex-end}.defr .mut{font-size:12px}.defr:last-child{border-radius:0 0 var(--r) var(--r)}
+#defs{scroll-margin-top:80px}
+.bysel{overflow-x:auto;margin-bottom:10px;scrollbar-width:none}
+.rex .rx{padding:7px 0;border-top:1px solid var(--line);font-size:13px}.rex .rx:first-child{border-top:0}
+/* categorias: subcategorias em lista, com a ordem */
+.ord{margin-left:auto;display:inline-flex;gap:6px}
+.subl{columns:300px;column-gap:18px}.subl .chip{display:flex;break-inside:avoid;margin:0 0 6px}.subl .chip input{flex:1;width:auto;min-width:0}.subl .chip .b{padding:6px}
