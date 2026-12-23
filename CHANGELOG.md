@@ -10,6 +10,17 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.35.0 — 2026-12-23
+
+- **Gráfico de preço novo.** O gráfico de cada ativo tem agora uma barra em cima (velas de dia, semana ou mês, tipo de gráfico,
+  indicadores, modelos, preços-alvo, desfazer, camadas, definições e ecrã inteiro), a legenda com os valores por cima do gráfico e os
+  períodos em baixo. Arrasta para andar no tempo e usa a roda do rato ou dois dedos para aproximar.
+- **Volume e indicadores.** O volume aparece num painel por baixo, e podes juntar médias simples e exponenciais, máximo e mínimo. As
+  tuas compras e vendas, os preços médios e os preços-alvo também são indicadores: escondem-se, editam-se e tiram-se na legenda.
+- **Camadas.** Tudo o que está no gráfico, até as linhas do fundo, pode ser reordenado, agrupado, escondido, bloqueado e mudado de cor.
+- **Modelos.** Quatro prontos (Completo, Simples, Médias e Noite) e os que guardares. O gráfico fica igual em todos os ativos e aparelhos.
+- Os preços guardados sem volume são pedidos outra vez à fonte na primeira vez que abres o gráfico de cada ativo.
+
 ## 0.34.1 — 2026-12-23
 
 - **Alvos por P/E no gráfico.** A linha de um alvo por P/E, preço / fluxo livre, preço / vendas ou DCF passa a acompanhar as contas: em

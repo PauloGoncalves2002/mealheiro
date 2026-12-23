@@ -26,6 +26,7 @@ const CFG = {
   publicDir: path.join(ROOT, 'public'),
   vendorDirs: {
     pdfjs: process.env.PDFJS_DIR || path.join(ROOT, 'node_modules', 'pdfjs-dist', 'build'),
+    klinecharts: process.env.KLINECHARTS_DIR || path.join(ROOT, 'node_modules', 'klinecharts', 'dist', 'umd'),
     xlsx: process.env.XLSX_DIR || path.join(ROOT, 'node_modules', 'xlsx', 'dist'),
   },
   cookieSecure: /^(1|true|yes)$/i.test(process.env.COOKIE_SECURE || ''),
@@ -602,7 +603,7 @@ async function handle(req, res) {
     if (pth === '/app/entrar') return await deviceEnter(req, res);
     if (pth === '/bancos/retorno') return await bankReturn(req, res, url);
     if (pth === '/login' || pth === '/login.html') return await serveHtml(res, 'login.html');
-    const vm = pth.match(/^\/vendor\/(pdfjs|xlsx)\/(.+)$/);
+    const vm = pth.match(/^\/vendor\/(pdfjs|xlsx|klinecharts)\/(.+)$/);
     if (vm) { const f = safeJoin(CFG.vendorDirs[vm[1]], vm[2]); return f ? serveFile(res, f, { 'Cache-Control': 'public, max-age=86400' }) : send(res, 404, 'Não encontrado'); }
     const f = safeJoin(CFG.publicDir, pth);
     if (!f) return send(res, 404, 'Não encontrado');

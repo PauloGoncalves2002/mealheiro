@@ -1,10 +1,11 @@
 # Mealheiro: imagem pequena com Node.js. O servidor não tem dependências;
-# o npm só traz as bibliotecas do browser (pdf.js e SheetJS) que o servidor serve localmente.
+# o npm só traz as bibliotecas do browser (pdf.js, SheetJS e KLineChart) que o servidor serve localmente.
 FROM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json ./
 RUN npm install --omit=dev --omit=optional --no-audit --no-fund \
  && rm -rf node_modules/pdfjs-dist/legacy node_modules/pdfjs-dist/web node_modules/pdfjs-dist/image_decoders \
+ && rm -f node_modules/klinecharts/dist/index.* node_modules/klinecharts/dist/umd/klinecharts.js \
  && find node_modules -name '*.map' -delete
 
 FROM node:22-alpine

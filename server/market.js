@@ -190,11 +190,11 @@ function create(opts) {
     if (!res) { const err = j && j.chart && j.chart.error; throw new Error(err ? String(err.description || err.code).slice(0, 160) : 'sem dados'); }
     const meta = res.meta || {}, off = (+meta.gmtoffset || 0) * 1000;
     const ts = res.timestamp || [], Q = ((res.indicators || {}).quote || [])[0] || {}, close = Q.close || [], ok = v => v != null && isFinite(v) && v > 0;
-    const prices = {}, bars = {};   // bars: abertura, máximo e mínimo do dia, para as velas
+    const prices = {}, bars = {};   // bars: abertura, máximo, mínimo e volume do dia, para as velas
     for (let i = 0; i < ts.length; i++) {
       const v = close[i]; if (!ok(v)) continue;
       const d = new Date(ts[i] * 1000 + off).toISOString().slice(0, 10), b = ['open', 'high', 'low'].map(k => (Q[k] || [])[i]);
-      prices[d] = +v; if (b.every(ok)) bars[d] = b.map(Number);
+      prices[d] = +v; if (b.every(ok)) bars[d] = [...b.map(Number), +(Q.volume || [])[i] || 0];
     }
     const splits = Object.values((res.events || {}).splits || {}).map(s => ({ d: new Date(s.date * 1000 + off).toISOString().slice(0, 10), r: (+s.numerator || 1) / (+s.denominator || 1) }))
       .filter(s => s.r > 0 && isFinite(s.r) && s.r !== 1);
@@ -204,14 +204,16 @@ function create(opts) {
   }
   // devolve o histórico (com cache) a partir de `from` (AAAA-MM-DD)
   // refresh: o utilizador pediu para atualizar (mesmo assim, no máximo uma vez a cada 10 minutos)
-  async function history(sym, from, refresh) {
+  // vol: também é preciso o volume, que as caches antigas não têm (só se pedem outra vez quando se abre o gráfico)
+  async function history(sym, from, refresh, vol) {
+    if (vol && busy.has('c:' + sym)) await busy.get('c:' + sym).catch(() => {});
     return once('c:' + sym, async () => {
       const f = symFile(sym), c = await readJson(f), now = Date.now();
       const fromMs = Math.max(Date.parse(from) || now - 365 * DAY, Date.parse('1990-01-01'));
-      const covers = c && c.from <= from;
-      if (covers && c.bars && now - c.fetched < (refresh ? Math.min(ttl, 10 * 60e3) : ttl)) return { ...c, cached: true };
+      const covers = c && c.from <= from, full = c && c.bars && (!vol || c.vol);
+      if (covers && full && now - c.fetched < (refresh ? Math.min(ttl, 10 * 60e3) : ttl)) return { ...c, cached: true };
       try {
-        if (covers && c.last && c.bars) {   // sem bars (cache antiga) vai buscar tudo outra vez
+        if (covers && c.last && full) {   // sem bars ou sem o volume (cache antiga) vai buscar tudo outra vez
           // só os dias que faltam (com uma margem para correções do Yahoo)
           const n = await fetchChart(sym, Date.parse(c.last) - 10 * DAY, refresh);
           const known = new Set((c.splits || []).map(s => s.d + ':' + s.r));
@@ -224,7 +226,7 @@ function create(opts) {
         }
         const start = Math.min(fromMs, c && c.from ? Date.parse(c.from) : Infinity) - 7 * DAY;
         const n = await fetchChart(sym, start, refresh);
-        const out = { symbol: sym, currency: n.currency, name: n.name, from: new Date(start).toISOString().slice(0, 10), fetched: now, splits: n.splits, prices: n.prices, bars: n.bars, last: Object.keys(n.prices).sort().at(-1) || null };
+        const out = { symbol: sym, currency: n.currency, name: n.name, from: new Date(start).toISOString().slice(0, 10), fetched: now, splits: n.splits, prices: n.prices, bars: n.bars, vol: true, last: Object.keys(n.prices).sort().at(-1) || null };
         await writeJson(f, out); return out;
       } catch (e) {
         if (c) return { ...c, stale: true, error: e.message };
@@ -311,13 +313,14 @@ function create(opts) {
     await Promise.all([0, 1].map(async () => { while (queue.length) await one(queue.shift()); }));
     return out;
   }
-  // velas de um símbolo: [[data, abertura, máximo, mínimo, fecho], ...] nos últimos 5 anos, ajustadas aos desdobramentos
+  // velas de um símbolo: [[data, abertura, máximo, mínimo, fecho, volume], ...], ajustadas aos desdobramentos: 5 anos, ou
+  // mais se já houver mais guardado
   async function candles(sym) {
     sym = String(sym || '').trim(); if (!SYM_RE.test(sym)) throw new Error('Símbolo inválido');
-    const from = new Date(Date.now() - 5 * 366 * DAY).toISOString().slice(0, 10), h = await history(sym, from), s = series(h, true), div = (MINOR[h.currency] || [0, 1])[1];
-    const rows = s.prices.filter(([d]) => d >= from).map(([d, c]) => {
-      const b = (h.bars || {})[d]; if (!b) return [d, c, c, c, c];
-      const [o, hi, lo] = b.map(v => +(v / div).toPrecision(10)); return [d, o, Math.max(hi, o, c), Math.min(lo, o, c), c];
+    const from = new Date(Date.now() - 5 * 366 * DAY).toISOString().slice(0, 10), h = await history(sym, from, false, true), s = series(h, true), div = (MINOR[h.currency] || [0, 1])[1];
+    const rows = s.prices.map(([d, c]) => {
+      const b = (h.bars || {})[d]; if (!b) return [d, c, c, c, c, 0];
+      const [o, hi, lo] = b.slice(0, 3).map(v => +(v / div).toPrecision(10)); return [d, o, Math.max(hi, o, c), Math.min(lo, o, c), c, b[3] || 0];
     });
     return { symbol: sym, currency: s.currency, rows, has: rows.some(([d]) => (h.bars || {})[d]), stale: !!h.stale };
   }
