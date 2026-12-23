@@ -10,6 +10,12 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.27.1 — 2026-12-23
+
+- Watchlist: a variação a 5 anos e o gráfico do preço contam com os desdobramentos de ações (a NVIDIA aparecia com -54%). O mesmo
+  no índice de referência, no gráfico de preço de cada título e na variação desde que acrescentaste um ativo.
+- Investimentos › Desempenho: comprar muito com a carteira quase vazia já não aparece como uma queda enorme na rentabilidade.
+
 ## 0.27.0 — 2026-12-23
 
 - **Resumo › Subscrições.** Junta os pagamentos mensais, trimestrais, semestrais e anuais numa só página, com o custo por mês e por

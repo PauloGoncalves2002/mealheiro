@@ -228,15 +228,17 @@ function create(opts) {
       }
     });
   }
-  // preços tal como eram no dia (o Yahoo ajusta os fechos aos desdobramentos posteriores) e na moeda principal
-  function series(h) {
+  // preços na moeda principal. Por omissão, tal como eram no dia (o Yahoo ajusta os fechos aos desdobramentos
+  // posteriores), para multiplicar pela quantidade que se tinha nesse dia. Com `adjusted`, ficam ajustados: é o que
+  // serve para comparar preços de datas diferentes.
+  function series(h, adjusted) {
     const [ccy, div] = MINOR[h.currency] || [h.currency, 1];
     const splits = (h.splits || []).slice().sort((a, b) => a.d.localeCompare(b.d));
     const out = Object.entries(h.prices || {}).sort((a, b) => a[0].localeCompare(b[0])).map(([d, v]) => {
-      let k = 1; for (const s of splits) if (s.d > d) k *= s.r;
+      let k = 1; if (!adjusted) for (const s of splits) if (s.d > d) k *= s.r;
       return [d, +(v * k / div).toPrecision(10)];
     });
-    return { currency: ccy, prices: out };
+    return { currency: ccy, prices: out, splits: splits.map(s => [s.d, s.r]) };
   }
 
   // pedido da app: [{isin, symbol?, ex?, venue?, ccy?, from}] → histórico por ISIN e câmbios para EUR
@@ -262,7 +264,7 @@ function create(opts) {
         }
         r.symbol = sym;
         const h = await history(sym, from, refresh), s = series(h);
-        Object.assign(r, { name: h.name || '', currency: s.currency, prices: s.prices, fetched: h.fetched, stale: !!h.stale });
+        Object.assign(r, { name: h.name || '', currency: s.currency, prices: s.prices, splits: s.splits, fetched: h.fetched, stale: !!h.stale });
         if (h.error) r.error = h.error;
         if (s.currency && s.currency !== 'EUR' && CCY_RE.test(s.currency)) ccys.add(s.currency);
         if (from < minFrom) minFrom = from;
@@ -285,7 +287,8 @@ function create(opts) {
     if (q.length < 1 || q.length > 40 || /[\u0000-\u001f]/.test(q)) throw new Error('Pesquisa inválida');
     return search(ISIN_RE.test(q.toUpperCase()) ? q.toUpperCase() : q, force);
   }
-  // watchlist: [{symbol, from?}] → histórico diário por símbolo (na moeda principal, sem câmbios)
+  // watchlist: [{symbol, from?}] → histórico diário por símbolo (na moeda principal, sem câmbios),
+  // ajustado aos desdobramentos: serve para variações e gráficos de preço
   async function watch(body) {
     const refresh = !!(body && body.refresh), out = { items: {} };
     const def = new Date(Date.now() - 5 * 366 * DAY).toISOString().slice(0, 10);
@@ -295,8 +298,8 @@ function create(opts) {
       const sym = String(it.symbol).trim(), from = /^\d{4}-\d{2}-\d{2}$/.test(it.from) ? it.from : def;
       const r = out.items[sym] = { symbol: sym };
       try {
-        const h = await history(sym, from, refresh), s = series(h);
-        Object.assign(r, { name: h.name || '', currency: s.currency, prices: s.prices, fetched: h.fetched, stale: !!h.stale });
+        const h = await history(sym, from, refresh), s = series(h, true);
+        Object.assign(r, { name: h.name || '', currency: s.currency, prices: s.prices, splits: s.splits, fetched: h.fetched, stale: !!h.stale });
         if (h.error) r.error = h.error;
       } catch (e) { r.error = e.message; }
     };
