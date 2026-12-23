@@ -85,7 +85,7 @@ const TOOLS = [
     description: 'Grupos de etiquetas (ex.: Prioridade, Subscrição, Livres), com as etiquetas de cada um, quantos movimentos têm cada etiqueta, e as etiquetas por omissão de cada subcategoria. ' +
       'Num movimento, em cada grupo, ganha o que foi posto à mão, depois as regras automáticas, depois a subcategoria.', inputSchema: S.obj({}) },
   { name: 'subscricoes', ro: true, title: 'Subscrições',
-    description: 'Subscrições do utilizador (despesas com a etiqueta associada, juntas por empresa): custo por mês e por ano, período, próximo pagamento, subidas de preço e as que parecem terminadas. As anuais vêm divididas por mês. Inclui as sugestões de pagamentos que se repetem e ainda não têm a etiqueta. ' +
+    description: 'Subscrições do utilizador (despesas com a etiqueta associada, juntas por empresa): custo por mês e por ano, total gasto desde o primeiro pagamento, período, próximo pagamento, subidas de preço e as que parecem terminadas. As anuais vêm divididas por mês. Inclui as sugestões de pagamentos que se repetem e ainda não têm a etiqueta. ' +
       'Se estiverem desligadas ou sem etiqueta, diz o que falta.', inputSchema: S.obj({}) },
   { name: 'listar_regras', ro: true, title: 'Listar regras automáticas',
     description: 'Regras automáticas pela ordem em que são testadas (para a categoria ganha a primeira que bate; as etiquetas de todas as que batem juntam-se), com índice, condições, categoria, etiquetas e quantos movimentos apanha.',
@@ -723,7 +723,7 @@ function create(ctx) {
   };
   const isoToday = () => new Date().toISOString().slice(0, 10), PER = { mensal: 'm', trimestral: 'q', semestral: 's', anual: 'y' };
   const outSub = (x) => ({ id: x.id, nome: x.name, periodo: Subs.PERIODS[x.period][0].toLowerCase(), ...(x.sure ? {} : { periodo_por_confirmar: true }), valor: x.amount, por_mes: x.monthly, por_ano: x.yearly, ultimo_pagamento: x.last, ...(x.ended ? { terminada: x.ended === 'hand' ? 'marcada à mão' : 'parece: o pagamento esperado não apareceu' } : { proximo_pagamento: x.next }),
-    pagamentos: x.n, conta: x.account || null, ...(x.rise ? { subida_de_preco: { de: x.rise.from, para: x.rise.to, em: x.rise.date } } : {}) });
+    pagamentos: x.n, total_gasto: x.paid, primeiro_pagamento: x.first, conta: x.account || null, ...(x.rise ? { subida_de_preco: { de: x.rise.from, para: x.rise.to, em: x.rise.date } } : {}) });
   H.subscricoes = async (u) => {
     const d = await load(u), st = Subs.ensure(Tags.ensure(d.st)), q = Subs.status(st), ign = st.subs.ignored.map(x => x.name);
     if (!q.ok) return { ligadas: q.on, funciona: false, nota: q.on ? 'Falta associar uma etiqueta: usa gerir_subscricoes com ligar e a etiqueta.' : 'As subscrições estão desligadas. Liga-as em Definições › Subscrições ou com gerir_subscricoes.' };
