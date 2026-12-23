@@ -62,3 +62,17 @@ test('o que se desenha: período, últimos 12 meses, % das receitas, variação,
   const T = { A: { rows: G.rows(f, [], px, 't'), ccy: 'USD' } }; v = V({ per: 't', n: 99, cos: [{ s: 'A' }] }, T); assert.strictEqual(v.K[0], '2021-4'); assert.strictEqual(r1(v.L[0].v)[v.K.indexOf('2024-4')], 1331); assert.strictEqual(v.step, 4);
   const pe = G.values(T.A.rows, 'P/E', D, true); assert.strictEqual(r1(pe)[v.K.indexOf('2024-4')], 20); assert.strictEqual(r1(G.values(T.A.rows, 'Crescimento das receitas', D, true))[v.K.indexOf('2024-4')], 10);
 });
+test('fórmulas em cada vela: preço, contas conhecidas nesse dia e outro ativo', () => {
+  const day = i => new Date(Date.UTC(2023, 0, 1) + i * 864e5).toISOString().slice(0, 10), C = Array.from({ length: 1000 }, (_, i) => ({ d1: day(i), open: i, high: i + 2, low: i, close: i + 1, volume: 10 })), known = G.known(f, [], '2025-12-31'), acc = { known, rate: () => 1, q: true }, B = G.barDefs({ Dobro: { f: 'd', s: '[Preço] * 2' }, A: { f: 'n', s: '[Volta]' }, Volta: { f: 'n', s: '[A] + [Preço]' } });
+  const v = (s, a = acc, other = () => null) => G.onBars(s, B, { C, acc: a, other }), row = i => { let r = null; for (const [d, x] of known) if (d <= C[i].d1) r = x; return r; };
+  assert.deepStrictEqual(v('[Dobro] - [Mínimo]').slice(0, 2), [2, 3]); assert.deepStrictEqual(v('media([Preço]; 3)').slice(0, 4), [null, null, 2, 3]); assert.deepStrictEqual(v('anterior([Máximo]; 2)').slice(1, 4), [null, 2, 3]);
+  // cresc é face ao mesmo dia do ano anterior; media de trimestres quando só há contas
+  assert.strictEqual(v('cresc([Preço])')[364], null); assert.ok(Math.abs(v('cresc([Preço])')[365] - (366 / 1 - 1) * 100) < 1e-6);
+  const e = v('[Lucro por ação]'), pe = v('[P/E]'); assert.strictEqual(e[900], row(900).eps); assert.ok(Math.abs(pe[900] - 901 / row(900).eps) < 1e-9); assert.ok(Math.abs(v('[Preço] / [Lucro por ação]')[900] - pe[900]) < 1e-9);
+  assert.ok(Math.abs(v('cresc([Receitas])')[900] - 10) < 0.01); assert.deepStrictEqual(v('media([Receitas]; 1) - [Receitas]')[900], 0);
+  // contas noutra moeda: o dinheiro passa para a do ativo, os rácios ficam na mesma
+  const two = { known, rate: () => 2, q: true }; assert.strictEqual(v('[Lucro por ação]', two)[900], e[900] * 2); assert.ok(Math.abs(v('[P/E]', two)[900] - pe[900] / 2) < 1e-9); assert.strictEqual(v('[Margem líquida]', two)[900], v('[Margem líquida]')[900]);
+  assert.deepStrictEqual(v('[Preço] / [Preço: ^gspc]', acc, s => (s === '^GSPC' ? C.map(() => 2) : null)).slice(0, 2), [0.5, 1]); assert.strictEqual(v('[Receitas] + 1', null)[900], null); assert.strictEqual(v('[A]')[5], null);
+  assert.deepStrictEqual(G.uses('[P/E] + [Preço: msft] + [Dobro]', B), { acc: true, syms: ['MSFT'] }); assert.deepStrictEqual(G.uses('media([Volume]; 20)', B), { acc: false, syms: [] });
+  assert.strictEqual(G.check('[Preço: MSFT]', B, '', true), ''); assert.match(G.check('[Preço: MSFT]', D), /Não conheço/); assert.match(G.check('[Preço: a b]', B, '', true), /Não conheço/);
+});
