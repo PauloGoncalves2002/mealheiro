@@ -67,10 +67,15 @@ test('ETF de mercado monetário contam como dinheiro', () => {
   assert.deepStrictEqual(k, { crypto: 3000, etf: 1950, cash: 1600, security: 400 }); assert.ok(Math.abs(A.byClass.reduce((s, x) => s + x.w, 0) - 1) < 1e-9);
   assert.strictEqual(Math.round(A.total), 6450); assert.strictEqual(Invest.allocation(P.positions, -50).byClass.find(x => x.k === 'cash').val, 1100);
   for (const [n, t] of [['XTRACKERS MSCI WORLD EX USA UCITS ETF', 'etf'], ['REALTY INCOME CORPORATION', 'security'], ['S&P GLOBAL INC.', 'security'], ['NETFLIX, INC.', 'security'], ['FUNDING CIRCLE', 'security']]) assert.strictEqual(Invest.typeOf({ name: n, cls: Invest.classOf(n) }), t, n);
-  // o widget: fora do valor dos investimentos, dentro do património
+  // o widget: conta no total dos investimentos e no património, mas não aparece como posição
   const { summary } = require('../server/widget.js'), st = { ...ST, cats: [], rules: [], overrides: {}, offsets: {} }, b = rows => [{ id: 'b', source: 'degiro', rows }];
   const w = summary({ settings: { ...st, prices: { ...ST.prices, IE00B3BPCH51: 110 } }, batches: b([...DG, mm]), today: '2026-12-20' }), w0 = summary({ settings: st, batches: b(DG), today: '2026-12-20' });
-  assert.strictEqual(w.investimentos.valor, w0.investimentos.valor); assert.strictEqual(Math.round((w.patrimonio - w0.patrimonio) * 100) / 100, 1100);
+  assert.strictEqual(Math.round((w.investimentos.valor - w0.investimentos.valor) * 100) / 100, 1100); assert.strictEqual(w.investimentos.valor, w.patrimonio); assert.ok(!w.investimentos.posicoes.some(x => /CASH/.test(x.nome)));
+  // com o dinheiro a contar como liquidez sai dos investimentos, e o património é o mesmo
+  const caixa = { id: 'm1', src: 'dgacc', account: 'DEGIRO', date: '2026-07-01', desc: 'Depósito', amount: 500, balance: 500 };
+  const S2 = extra => summary({ settings: { ...st, prices: { ...ST.prices, IE00B3BPCH51: 110 }, ...extra }, batches: [{ id: 'b', source: 'degiro', rows: [...DG, mm] }, { id: 'c', source: 'dgacc', rows: [caixa] }], today: '2026-12-20' });
+  const a1 = S2({}), a2 = S2({ invCash: 'liq' });
+  assert.strictEqual(a1.patrimonio, a2.patrimonio); assert.strictEqual(Math.round((a1.investimentos.valor - a2.investimentos.valor) * 100) / 100, 1600); assert.deepStrictEqual(a1.contas, a2.contas); assert.ok(!('liquidez' in a2.contas[0])); assert.strictEqual(Math.round((w.patrimonio - w0.patrimonio) * 100) / 100, 1100);
 });
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mealheiro-pf-'));

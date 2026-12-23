@@ -10,6 +10,14 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.46.0 — 2026-12-23
+
+- **Escolhe onde conta o dinheiro das contas de investimento.** Em Definições › Investimentos, o dinheiro parado na corretora e os ETF de mercado
+  monetário contam como investimentos (por omissão) ou como liquidez. Vale na página inicial, na barra lateral, no Património, na calculadora FIRE e no
+  widget «Investimentos» do telemóvel. O património total é igual nos dois casos.
+- **O valor grande dos «Investimentos»**, no quadro da página inicial e no widget do telemóvel, passa a ser o mesmo da barra lateral. Por baixo, o quadro
+  diz quantas posições são e quanto está em dinheiro.
+
 ## 0.45.0 — 2026-12-23
 
 - **Dinheiro no quadro «Investimentos».** Na página inicial, uma linha nova mostra o dinheiro das contas de investimento e o total, que é o mesmo da

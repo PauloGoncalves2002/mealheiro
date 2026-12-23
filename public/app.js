@@ -428,7 +428,7 @@ const priceAt=(as,d,trs)=>Invest.priceAt(as,d,trs);
 function buildWallet(D){
   const td=today(), per={}, st=S.settings;
   for(const t of D.bank){ if(t.acc) (per[t.acc]||(per[t.acc]=[])).push(t); }
-  const ps=D.inv&&D.inv.n?posSummary(D):null;
+  const ps=D.inv&&D.inv.n?posSummary(D):null, liq=Invest.cashIsLiquid(st), mmKeys=liq&&ps?D.inv.pos.filter(p=>Invest.classOf(p.name)==='cash').map(p=>p.isin):[];
   return (st.accounts||[]).map(a=>{
     const kind=accKind(a), g=KINDS_ACC[kind].g, rows=(per[a.id]||[]).slice().sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:(x.order||0)-(y.order||0)), H=[];
     if(movBased(a)){
@@ -437,19 +437,24 @@ function buildWallet(D){
       for(const t of rows){ if(t.noBal) continue; const amt=t.amountOrig??t.amount, bal=t.ccy?t.balanceOrig:t.balance; cur=bal!=null?bal:(cur==null?(+a.open||0):cur)+amt; cur=Math.round(cur*100)/100; if(cpts.length&&cpts.at(-1).d===t.date) cpts.at(-1).v=cur; else cpts.push({d:t.date,v:cur}); }
       if(!cpts.length&&+a.open) cpts.push({d:'0000-01-01',v:+a.open});
       if(cpts.length||kind!=='invest'){ const ccy=a.ccy||BASE(), at=d=>{ let v=null; for(const p of cpts){ if(p.d<=d) v=p.v; else break; } return v; };
-        const lv=cpts.length?cpts.at(-1).v:0; H.push({k:'cash',cls:'cash',g,name:isCard(a)?'Saldo do cartão':'Dinheiro',ccy,qty:null,valCcy:lv,val:toBase(lv,ccy),at:d=>toBase(at(d),ccy),upd:cpts.length?cpts.at(-1).d:null,n:rows.length}); }
+        const lv=cpts.length?cpts.at(-1).v:0; H.push({k:'cash',cls:'cash',g:liq&&kind==='invest'?'liq':g,name:isCard(a)?'Saldo do cartão':'Dinheiro',ccy,qty:null,valCcy:lv,val:toBase(lv,ccy),at:d=>toBase(at(d),ccy),upd:cpts.length?cpts.at(-1).d:null,n:rows.length}); }
     }
     if(kind==='invest'){
       // DEGIRO: posições do separador Investimentos (no passado, o capital investido)
       // (com as cotações do Yahoo, o valor de mercado em cada dia)
-      if(isDegiroAcc(a)&&ps){ const tl=D.tl&&D.tl.length?D.tl:null, s=tl?tl.map(x=>({d:x.d,v:x.val})):D.inv.series.map(x=>({d:x.k+'-01',v:x.v})); const at=d=>{ if(d>=td) return toBase(ps.val,'EUR'); let v=null; for(const p of s){ if(p.d<=d) v=p.v; else break; } return toBase(v,'EUR'); };
-        H.push({k:'degiro',cls:'security',g,name:'Posições da DEGIRO',ccy:'EUR',qty:null,valCcy:ps.val,val:toBase(ps.val,'EUR'),at,upd:td,n:ps.n}); }
+      if(isDegiroAcc(a)&&ps){ const tl=D.tl&&D.tl.length?D.tl:null, s=tl?tl.map(x=>({d:x.d,v:x.val})):D.inv.series.map(x=>({d:x.k+'-01',v:x.v})), E=v=>toBase(v,'EUR');
+        const past=(L,d)=>{ let v=null; for(const p of L){ if(p.d<=d) v=p.v; else break; } return v; }, at=d=>E(d>=td?ps.val:past(s,d));
+        const add=(name,cls,g,x,at)=>H.push({k:'degiro',cls,g,name,ccy:'EUR',qty:null,valCcy:x.val,val:E(x.val),at,upd:td,n:x.n});
+        if(!mmKeys.length) add('Posições da DEGIRO','security',g,ps,at);
+        else { // os ETF de mercado monetário à parte, porque contam como liquidez; o resto é a diferença, para o total não mudar
+          const isM=p=>mmKeys.includes(p.isin), m=posSummary(D,isM), ms=(tl||Invest.timeline(D.dg,{},td,{by:true})).map(x=>({d:x.d,v:mmKeys.reduce((t,k)=>t+(x.by[k]||0),0)})), mAt=d=>E(d>=td?m.val:past(ms,d));
+          add('Posições da DEGIRO','security',g,posSummary(D,p=>!isM(p)),d=>{ const v=at(d); return v==null?null:v-(mAt(d)||0); }); add('ETF monetários da DEGIRO','cash','liq',m,mAt); } }
       // títulos, cripto e metais: quantidade das operações × cotação
       const tByA={}; for(const t of (st.trades||[])) if(t.acc===a.id) (tByA[t.asset]||(tByA[t.asset]=[])).push(t);
       for(const [aid,trs] of Object.entries(tByA)){ const as=assetById(aid); if(!as) continue; trs.sort((x,y)=>x.date.localeCompare(y.date));
         let qty=0,cost=0,known=true; for(const t of trs){ if(t.qty>0){ qty+=t.qty; if(t.price==null) known=false; else cost+=t.qty*t.price+(+t.fee||0); } else if(t.qty<0&&qty>0){ cost*= (qty+t.qty)/qty; qty+=t.qty; } }
         const qAt=d=>trs.reduce((s,t)=>t.date<=d?s+t.qty:s,0), pr=priceAt(as,td,trs), vc=pr!=null?qty*pr:null;
-        H.push({k:aid,cls:Invest.classOf(as.name,as.cls),g,name:as.name,asset:as,ccy:as.ccy,qty,cost:known?cost:null,price:pr,valCcy:vc,val:toBase(vc,as.ccy),
+        H.push({k:aid,cls:Invest.classOf(as.name,as.cls),g:liq&&Invest.classOf(as.name,as.cls)==='cash'?'liq':g,name:as.name,asset:as,ccy:as.ccy,qty,cost:known?cost:null,price:pr,valCcy:vc,val:toBase(vc,as.ccy),
           at:d=>{ const q=qAt(d), p=priceAt(as,d,trs); return q&&p!=null?toBase(q*p,as.ccy):(q?null:0); },upd:as.priceDate||(trs.at(-1)||{}).date,n:trs.length}); }
     }
     if(!movBased(a)){
@@ -463,6 +468,10 @@ function buildWallet(D){
     return {a,kind,H,rows,n:rows.length,val,byG,noRate,at:d=>{ const o={liq:0,inv:0,bens:0,div:0}; for(const h of H){ const v=h.at(d); if(v!=null) o[h.g]+=v; } return o; }};
   });
 }
+// contas de um grupo do património com o valor que lá conta. Com o dinheiro das contas de investimento na liquidez, essas
+// contas aparecem nos dois grupos (`part`: só o dinheiro)
+const groupAccs=(L,g)=>L.map(w=>{ const own=(KINDS_ACC[w.kind]||{}).g===g, mv=w.kind==='invest'?w.byG.liq||0:0; return own?{w,v:(w.val||0)-mv}:g==='liq'&&Math.abs(mv)>=.005?{w,v:mv,part:true}:null; })
+  .filter(Boolean).sort((a,b)=>Math.abs(b.v)-Math.abs(a.v));
 const accLabel=a=>a.name;
 const accIcon=a=>`<span class="c-${esc(a.color||'azul')}" style="color:var(--ac)">${iconSvg(a.icon)}</span>`;
 // ícone + nome, para HTML (nas <option> fica só o nome)
@@ -612,7 +621,7 @@ async function apiCall(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs','invCash'];
 async function initDb(){
   try{
     const st=await api('state');
@@ -858,7 +867,7 @@ function invChart(P0,ev,buys,mode){
 }
 
 // ---------- fluxo mensal interativo ----------
-function posSummary(D){ const I=D.inv, open=I.pos.filter(p=>p.qty>1e-6); let cost=0,val=0,priced=0;
+function posSummary(D,only){ const I=D.inv, open=I.pos.filter(p=>p.qty>1e-6&&(!only||only(p))); let cost=0,val=0,priced=0;
   for(const p of open){ const c=p.lots.reduce((x,l)=>x+l.cost,0); cost+=c; const pr=S.settings.prices[p.isin]; const v=pr!=null?pxEur(p,pr,I):null; if(v!=null){ val+=v*p.qty; priced++; } else val+=c; }
   return {cost,val,priced,n:open.length}; }
 // ---------- períodos do eixo X (ano / mês / semana / dia) ----------
@@ -1129,9 +1138,10 @@ function vResumo(D){
   const last=D.bank.slice().sort((a,b)=>b.date.localeCompare(a.date)||(b.order||0)-(a.order||0)).slice(0,8);
   // com as subscrições ligadas, os próximos pagamentos vêm delas
   const subs=SB.status(S.settings).ok, rec=subs?subList(D).filter(x=>!x.ended).sort((a,b)=>a.next.localeCompare(b.next)).slice(0,6).map(x=>({name:x.name,amt:-x.amount,txt:PER_L[x.period]+', próximo a '+dayMon(x.next)})):recurring(D), iw=invAccs().map(a=>D.wallet.find(w=>w.a.id===a.id)).filter(Boolean), isecs=iw.flatMap(w=>invSecs(D,w)), iopen=isecs.filter(x=>x.open&&x.cls!=='cash');
-  // dinheiro nas contas de investimento: o saldo parado e os ETF de mercado monetário; o total é o da barra lateral
-  const imm=moneyVal(isecs), icash=imm+sum(iw.flatMap(w=>w.H.filter(h=>h.k==='cash')),h=>h.val||0), iall=sum(iw,w=>w.val||0);
-  const ival=sum(iopen,x=>x.val||0), itot=isecs.every(x=>x.tot!=null)?sum(isecs,x=>x.tot):null, ibought=sum(isecs,x=>x.bought||0), unpriced=iopen.filter(x=>x.val==null).length, WL=Array.isArray(S.settings.watchlist)?S.settings.watchlist:[];
+  // o valor grande é o dos Investimentos na barra lateral, com ou sem o dinheiro (o saldo parado e os ETF de mercado
+  // monetário), conforme Definições › Investimentos; por baixo, quanto está em posições e em dinheiro
+  const imm=moneyVal(isecs), icash=imm+sum(iw.flatMap(w=>w.H.filter(h=>h.k==='cash')),h=>h.val||0), iall=sum(iw,w=>w.val||0), ival=iall-icash, iliq=Invest.cashIsLiquid(S.settings);
+  const itot=isecs.every(x=>x.tot!=null)?sum(isecs,x=>x.tot):null, ibought=sum(isecs,x=>x.bought||0), unpriced=iopen.filter(x=>x.val==null).length, WL=Array.isArray(S.settings.watchlist)?S.settings.watchlist:[];
   const kp=(go,l,v,s,c)=>`<div class="kpi${go?' clk':''}" ${go?`data-go="${go}" role="link" tabindex="0"`:''}><div class="l">${l}</div><div class="v ${c||''}">${v}</div><div class="s">${s}</div></div>`;
   return `${alerts.map(([t,b,id])=>`<div class="warn alrt"><span>${ico('alert')}${esc(t)}</span><button type="button" class="b pp ${id}">${b} ${ico('right')}</button></div>`).join('')}
   <div class="fbar">${periodBar(D,true)}${hideBtn()}</div>
@@ -1152,8 +1162,9 @@ function vResumo(D){
   </div>
   <div class="cols">
    <div class="card"><div class="ch"><h2>Investimentos</h2><button type="button" class="lk" data-go2="invs">Abrir</button></div>
-    ${iopen.length||isecs.length?`<div class="big"><b>${eur(ival,0)}</b>${itot!=null?`<span class="${cls(itot)}">${itot>=0?'+':''}${eur(itot,0)}${ibought>0?' · '+(itot>=0?'+':'')+pct(itot/ibought):''}</span>`:''}</div>
-    <div class="mut">${iopen.length} ${iopen.length===1?'posição':'posições'} em ${iw.length} ${iw.length===1?'conta':'contas'}${unpriced?` · <span class="neg">${unpriced} sem preço atual</span>`:''}${WL.length?` · ${WL.length} na watchlist`:''}</div>${Math.abs(icash)>=.5?`<div class="mut">${icash>0?'+ ':''}${eur(icash,0)} em dinheiro · total ${eur(iall,0)}${imm>=.5?`<div style="font-size:12px">O dinheiro inclui ${eur(imm,0)} em ETF monetários</div>`:''}</div>`:''}`:'<div class="mut">Ainda sem investimentos.</div>'}</div>
+    ${isecs.length||Math.abs(iall)>=.5?`<div class="big"><b>${eur(iliq?ival:iall,0)}</b>${itot!=null&&isecs.length?`<span class="${cls(itot)}">${itot>=0?'+':''}${eur(itot,0)}${ibought>0?' · '+(itot>=0?'+':'')+pct(itot/ibought):''}</span>`:''}</div>
+    <div class="mut">${[iopen.length?`${iliq?'':eur(ival,0)+' em '}${iopen.length} ${iopen.length===1?'posição':'posições'}`:'',Math.abs(icash)>=.5?eur(icash,0)+(iliq?' em dinheiro contam como liquidez':' em dinheiro'):''].filter(Boolean).join(' · ')}${imm>=.5?`<div style="font-size:12px">O dinheiro inclui ${eur(imm,0)} em ETF monetários</div>`:''}</div>
+    <div class="mut">${iw.length} ${iw.length===1?'conta':'contas'}${unpriced?` · <span class="neg">${unpriced} sem preço atual</span>`:''}${WL.length?` · ${WL.length} na watchlist`:''}</div>`:'<div class="mut">Ainda sem investimentos.</div>'}</div>
    <div class="card"><div class="ch"><h2>Próximos e recorrentes</h2>${subs?'<button type="button" class="lk" data-go2="subs">Ver subscrições</button>':''}</div>
     ${rec.map(o=>`<div class="lr"><span class="t">${esc(o.name.slice(0,34))}<small>${o.txt||'todos os meses, por volta do dia '+o.day}</small></span><b>${eur(-o.amt)}</b></div>`).join('')||'<div class="mut">'+(subs?'Ainda não há subscrições ativas.':'Ainda não encontrei pagamentos que se repitam todos os meses.')+'</div>'}</div>
   </div>`;
@@ -1489,8 +1500,8 @@ const fireSt=()=>{ const s=S.settings.fire; return s&&typeof s==='object'?{...s,
 // números escritos à portuguesa: 1.500 são mil e quinhentos, 1.500,50 e 1500.5 também se percebem
 function fnum(x){ let s=String(x).replace(/[\s€%]/g,''); if(!s) return null; if(s.includes(',')) s=s.replace(/\./g,'').replace(',','.'); else if(/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(s)) s=s.replace(/\./g,''); return /^-?\d*\.?\d+$/.test(s)?+s:NaN; }
 function fireAuto(D){
-  const W=D.wallet.filter(w=>!w.a.hidden), iw=W.filter(w=>w.kind==='invest'), ids=iw.map(w=>w.a.id), inv=iw.length?sum(iw,w=>w.val||0):null;
-  const pf=Invest.performance(S.settings,D.dg,invMovs(D),{accs:ids}), gain=pf.unreal;
+  const W=D.wallet.filter(w=>!w.a.hidden), iw=W.filter(w=>w.kind==='invest'), ids=iw.map(w=>w.a.id), inv=iw.length?sum(iw,w=>w.byG.inv||0):null;
+  const pf=Invest.performance(S.settings,D.dg,invMovs(D),{accs:ids}), gain=pf.unreal-(Invest.cashIsLiquid(S.settings)?sum(pf.positions.filter(x=>x.cls==='cash'),x=>x.unreal||0):0);
   return {inv,basis:inv==null?null:inv-gain,liq:sum(W,w=>w.byG.liq||0),ret:{rate:pf.xirr,since:pf.since},avg:Fire.averages(D.bank.map(t=>({date:t.date,amount:t.amount,kind:t.kind,category:t.category,sub:t.sub,parts:t.nparts?partsOf(t):null})),today())};
 }
 // [campo, nome, unidade, ajuda]
@@ -1521,7 +1532,7 @@ function fireNote(k,s,p,a){
     if(has) return p.auto[k]!=null?`Escrito por ti. ${rst(k==='basis'?'Voltar ao calculado':'Usar os dados da conta')}`:'Escrito por ti.';
     if(p.auto[k]==null) return k==='basis'?'':'Sem dados na conta: escreve o valor.';
     const m=a.avg, per=m?(m.n===1?'só de '+mLabel(m.to):`média de ${m.n} meses, ${mLabel(m.from)} a ${mLabel(m.to)}`):'';
-    if(k==='inv') return 'Da tua conta: valor das contas de investimento'+(s.liq?' e liquidez':'')+'.';
+    if(k==='inv') return 'Da tua conta: valor das contas de investimento'+(Invest.cashIsLiquid(S.settings)&&!s.liq?', sem o dinheiro':'')+(s.liq?' e liquidez':'')+'.';
     if(k==='monthly') return `Da tua conta: o que sobra por mês (${per}).${m&&m.sav<0?' <span class="neg">Gastaste mais do que recebeste.</span>':''}`;
     return k==='spend'?`Da tua conta: despesas (${per}).`:'Calculado da tua carteira.';
   }
@@ -1638,20 +1649,20 @@ function vPatGeral(D){
   const pos=ACC_GROUPS.filter(([g])=>g!=='div'&&G(g)>0), ptot=sum(pos,([g])=>G(g))||1, GC={liq:'var(--cb)',inv:'var(--cv)',bens:'var(--ci)',div:'var(--bad)'};
   const comp=`<div class="cbar">${pos.map(([g,l])=>`<i style="width:${(G(g)/ptot*100).toFixed(2)}%;background:${GC[g]}" data-tip="${esc(l+': '+eur(G(g))+' ('+pct(G(g)/ptot)+')')}"></i>`).join('')}</div>
    <div class="cleg">${ACC_GROUPS.filter(([g])=>G(g)).map(([g,l])=>`<span><i style="background:${GC[g]}"></i>${l} <b class="${g==='div'?'neg':''}">${eur(G(g),0)}</b>${g!=='div'?` <small>${pct(G(g)/ptot)}</small>`:''}</span>`).join('')}</div>`;
-  const group=([g,l])=>{ const L=vis.filter(w=>KINDS_ACC[w.kind]&&KINDS_ACC[w.kind].g===g).sort((a,b)=>Math.abs(b.val||0)-Math.abs(a.val||0)); if(!L.length) return '';
-    return `<div class="card alist"><div class="ch"><h2>${l}</h2><b class="${g==='div'?'neg':''}">${eur(G(g))}</b></div>${L.map(accRow).join('')}</div>`; };
+  const group=([g,l])=>{ const L=groupAccs(vis,g); if(!L.length) return '';
+    return `<div class="card alist"><div class="ch"><h2>${l}</h2><b class="${g==='div'?'neg':''}">${eur(G(g))}</b></div>${L.map(x=>accRow(x.w,x.v,x.part)).join('')}</div>`; };
   return pageHead('Visão geral',{sub:S.accMsg?esc(S.accMsg):'',act:'<button class="b pri" id="accnew">'+ico('plus')+' Nova conta</button>',
      more:quotable||fc.length?[{id:'accq',label:'Atualizar cotações',icon:'redo'}]:[]})+`
   <div class="card phero"><div class="ph1"><div><div class="l">Património líquido</div><div class="big"><b class="${cls(tot)}">${eur(tot,0)}</b><span class="${cls(dv)}">${dv>=0?'+':''}${eur(dv,0)}${v0>0?' · '+(dv>=0?'+':'')+pct(dv/v0):''} ${R==='all'?'desde o início':R==='5A'?'em 5 anos':'num ano'}</span></div></div>
    ${seg('Período do gráfico',[['1A','1 ano'],['5A','5 anos'],['all','Tudo']],R,'patr')}</div>
    ${patrimonyChart(D)}${comp}</div>
   ${ACC_GROUPS.map(group).join('')}
-  ${hid.length?`<details class="card alist"><summary class="mut">Arquivadas (fora do património): ${hid.length}</summary>${hid.map(accRow).join('')}</details>`:''}
-  <details class="card help"><summary>Como funcionam os tipos de conta</summary><div class="mut">Cada conta tem um tipo: <b>Dinheiro</b> (o saldo dos movimentos), <b>Investimento</b> (as posições compradas e vendidas × cotação, mais o dinheiro parado), <b>Bem</b> (o valor que registas em datas) ou <b>Dívida</b> (o cartão de crédito vive de movimentos; os empréstimos do capital em dívida que registas). As dívidas contam como património negativo. O gráfico mostra o valor de todas as contas no fim de cada mês, na moeda base com os câmbios atuais.</div></details>`;
+  ${hid.length?`<details class="card alist"><summary class="mut">Arquivadas (fora do património): ${hid.length}</summary>${hid.map(w=>accRow(w)).join('')}</details>`:''}
+  <details class="card help"><summary>Como funcionam os tipos de conta</summary><div class="mut">Cada conta tem um tipo: <b>Dinheiro</b> (o saldo dos movimentos), <b>Investimento</b> (as posições compradas e vendidas × cotação, mais o dinheiro parado, que podes passar para a liquidez em <a href="#/definicoes/investimentos">Definições › Investimentos</a>), <b>Bem</b> (o valor que registas em datas) ou <b>Dívida</b> (o cartão de crédito vive de movimentos; os empréstimos do capital em dívida que registas). As dívidas contam como património negativo. O gráfico mostra o valor de todas as contas no fim de cada mês, na moeda base com os câmbios atuais.</div></details>`;
 }
 // uma linha por conta: abre a página da conta
-function accRow(w){ const a=w.a, info=[kindLabel(a)]; if(movBased(a)&&w.kind!=='invest') info.push(w.n+' movimentos'); if(a.ccy&&a.ccy!==BASE()) info.push(esc(a.ccy));
-  return `<div class="arow patgo" data-acc="${esc(a.id)}" role="link" tabindex="0">${accChip(a)}<div class="an"><b>${esc(a.name)}</b><small>${info.join(' · ')}</small></div><b class="av ${cls(w.val)}">${w.noRate?'<span class="neg" title="Falta o câmbio">sem câmbio</span>':eur(w.val)}</b>${ico('right')}</div>`; }
+function accRow(w,v=w.val,part){ const a=w.a, info=[part?'Dinheiro da conta de investimento':kindLabel(a)]; if(movBased(a)&&w.kind!=='invest') info.push(w.n+' movimentos'); if(a.ccy&&a.ccy!==BASE()) info.push(esc(a.ccy));
+  return `<div class="arow patgo" data-acc="${esc(a.id)}" role="link" tabindex="0">${accChip(a)}<div class="an"><b>${esc(a.name)}</b><small>${info.join(' · ')}</small></div><b class="av ${cls(v)}">${w.noRate?'<span class="neg" title="Falta o câmbio">sem câmbio</span>':eur(v)}</b>${ico('right')}</div>`; }
 // evolução do valor de uma conta, no fim de cada mês
 function accSeries(D,w){
   const cur=today().slice(0,7), first=[w.rows[0]&&w.rows[0].date,...(S.settings.trades||[]).filter(t=>t.acc===w.a.id).map(t=>t.date),...(S.settings.vals||[]).filter(v=>v.acc===w.a.id).map(v=>v.date),isDegiroAcc(w.a)&&D.inv.series.length?D.inv.series[0].k+'-01':null].filter(d=>d&&d>'0000-12-31').sort()[0];
@@ -2631,13 +2642,17 @@ function renderFmt(){
 function vDef(D){
   const admin=!!(S.me&&S.me.admin), groups=DEF_GROUPS.filter(g=>!g[2]||admin);
   let sec=S.sec.def; const menuOnly=!sec; if(!groups.some(g=>g[1].some(([k])=>k===sec))) sec='look';
-  const P={perfil:[vAccount,'Nome, palavra-passe e sessão'],look:[vLook,'Estilo, modo, cores e largura. Fica guardado na tua conta.'],moeda:[vMoeda,'A moeda em que vês os totais e os câmbios das outras'],subs:[vSubsCfg,'Os pagamentos que se repetem, mensais e anuais, juntos no Resumo'],avisos:[vAlertsCfg,'Quando o preço de um ativo entra ou sai de um preço-alvo'],
+  const P={perfil:[vAccount,'Nome, palavra-passe e sessão'],look:[vLook,'Estilo, modo, cores e largura. Fica guardado na tua conta.'],invc:[vInvCfg,'Como contam o dinheiro e os ETF monetários das contas de investimento'],moeda:[vMoeda,'A moeda em que vês os totais e os câmbios das outras'],subs:[vSubsCfg,'Os pagamentos que se repetem, mensais e anuais, juntos no Resumo'],avisos:[vAlertsCfg,'Quando o preço de um ativo entra ou sai de um preço-alvo'],
     cot:[vQuotesCfg,'De onde vêm os preços dos títulos e das outras moedas'],disp:[vDevices,'Telemóveis com a app do Mealheiro ligados à tua conta'],ebcfg:[vBankCfg,'Ligação direta aos bancos para ir buscar os movimentos'],mcp:[vMcp,'Chaves para um assistente como o Claude ler e mudar os teus dados'],
     data:[()=>vData(D),'Descarregar e restaurar tudo o que é teu'],wipe:[()=>vWipe(D),'Apagar todos os teus dados'],users:[vUsers,'Contas de quem usa este servidor'],mkt:[vMkt,'Registo dos pedidos ao Yahoo Finance e teste de ligação'],about:[vAbout,'Versão, código e licença']}[sec];
   const title=SUBS.def.find(([k])=>k===sec)[1];
   return `<div class="setw${menuOnly?' monly':''}"><nav class="setnav" aria-label="Definições">${groups.map(([g,L])=>`<div class="sg">${g}</div>${L.map(([k,l])=>`<button type="button" class="subsec${k===sec&&!menuOnly?' on':''}" data-t="def" data-s="${k}">${l}</button>`).join('')}`).join('')}</nav>
    <div class="setp"><button type="button" class="b setback subsec" data-t="def" data-s="">${ico('left')} Definições</button>${pageHead(title,{sub:P[1]})}${P[0]()}</div></div>`;
 }
+// Definições › Investimentos: onde conta o dinheiro das contas de investimento. O património total é igual nos dois casos
+function vInvCfg(){ const liq=Invest.cashIsLiquid(S.settings);
+  return `<div class="card"><div class="srow" style="border:0"><div><b>Dinheiro nas contas de investimento</b><div class="mut">O que está parado na corretora e os ETF de mercado monetário.</div></div>${seg('Onde conta o dinheiro das contas de investimento',[['inv','Investimentos'],['liq','Liquidez']],liq?'liq':'inv','invcash')}</div>
+   <div class="mut">${liq?'Conta na liquidez, junto do dinheiro das outras contas. Os investimentos mostram só o que está aplicado.':'Conta nos investimentos, junto das ações e dos ETF.'} Vale na página inicial, na barra lateral, no Património, na calculadora FIRE e no widget «Investimentos» do telemóvel. O património total não muda.</div></div>`; }
 // Definições › Moeda e câmbios (antes no Património)
 function vMoeda(){ const fc=foreignCcys(), fx=S.settings.fx||{};
   return `<div class="card"><div class="srow"><div><b>Moeda base</b><div class="mut">Todos os totais aparecem nesta moeda.</div></div><select id="baseccy">${ccyOpts(BASE())}</select></div>
@@ -3138,7 +3153,7 @@ const ferrNav=cur=>`<div class="fbar"><nav class="seg snav" aria-label="Ferramen
 const invTab=s=>/^(super|graf|fire)$/.test(s)?'super':/^(ativos$|t:|s:)/.test(s||'')?'ativos':'geral';
 const AF_PATH={open:'posicoes',watch:'watchlist',closed:'vendidos'};
 // Definições: um menu por grupos (o grupo Administração só aparece ao administrador)
-const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios'],['subs','Subscrições'],['avisos','Avisos']]],
+const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios'],['invc','Investimentos'],['subs','Subscrições'],['avisos','Avisos']]],
   ['Ligações',[['disp','Dispositivos'],['cot','Cotações'],['ebcfg','Bancos (Enable Banking)'],['mcp','Assistentes de IA (MCP)']]],
   ['Dados',[['data','Cópias de segurança'],['wipe','Apagar dados']]],
   ['Administração',[['users','Utilizadores'],['mkt','Diagnóstico do Yahoo']],true],
@@ -3161,7 +3176,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={perf:'desempenho',div:'dividendos',ops:'operacoes',fire:'fire',super:'super-grafico',graf:'graficos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
+const SUBPATH={invc:'investimentos',perf:'desempenho',div:'dividendos',ops:'operacoes',fire:'fire',super:'super-grafico',graf:'graficos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
 const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
 const subsOf=tab=>tab==='inv'?null:SUBS[tab];
@@ -3216,9 +3231,9 @@ const logoSvg=()=>{ const p=MealheiroUI.get(); return MealheiroLogo.svg(p.logo,p
 function sideHtml(D){
   const cur=S.sec[S.tab]||'', curAcc=S.tab==='invs'?S.invAcc||null:S.tab==='inv'&&cur.startsWith('a:')?cur.slice(2):null;
   const link=([k,l])=>`<a href="#/${PATH[k]}" class="${S.tab===k?'on':''}" data-t="${k}" ${S.tab===k?'aria-current="page"':''} title="${l}">${svgIc(NAV_IC[k])}<span>${l}</span></a>`;
-  const vis=D.wallet.filter(w=>!w.a.hidden), grp=w=>(KINDS_ACC[w.kind]||{}).g||'liq';
-  const accs=ACC_GROUPS.map(([g,l])=>{ const L=vis.filter(w=>grp(w)===g).sort((a,b)=>Math.abs(b.val||0)-Math.abs(a.val||0)); if(!L.length) return '';
-    return `<div class="ag"><span>${l}</span><b>${eur(sum(L,w=>w.val||0))}</b></div>${L.map(w=>`<a href="#/${PATH[accDest(w.a.id)[0]]}/${esc(w.a.id)}" class="ac${curAcc===w.a.id?' on':''}" data-acc="${esc(w.a.id)}"><span>${esc(w.a.name)}</span><b>${w.val==null?'–':eur(w.val)}</b></a>`).join('')}`; }).join('');
+  const vis=D.wallet.filter(w=>!w.a.hidden);
+  const accs=ACC_GROUPS.map(([g,l])=>{ const L=groupAccs(vis,g); if(!L.length) return '';
+    return `<div class="ag"><span>${l}</span><b>${eur(sum(L,x=>x.v))}</b></div>${L.map(({w,v,part})=>`<a href="#/${PATH[accDest(w.a.id)[0]]}/${esc(w.a.id)}" class="ac${curAcc===w.a.id?' on':''}" data-acc="${esc(w.a.id)}"><span>${esc(w.a.name)}${part?' · dinheiro':''}</span><b>${eur(v)}</b></a>`).join('')}`; }).join('');
   const me=S.me?esc(S.me.username):'';
   return `<a class="brand" href="#/resumo" data-t="resumo"><i aria-hidden="true">${logoSvg()}</i><span>Mealheiro</span></a>
    <nav class="nv" aria-label="Páginas">${NAV.map(link).join('')}</nav>
@@ -3292,6 +3307,7 @@ function bind(D){
   on('.acctab','click',e=>{ S.accTab=e.currentTarget.dataset.v; render(); });
   on('[data-hist]','click',()=>go('imp','hist'));
   on('.patgo','click',e=>go('inv','a:'+e.currentTarget.dataset.acc)); on('.patgo','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go('inv','a:'+e.currentTarget.dataset.acc); } });
+  on('.invcash','click',async e=>{ const v=e.currentTarget.dataset.v; if((v==='liq')===Invest.cashIsLiquid(S.settings)) return; S.settings.invCash=v; await saveSettings(); render(); });
   on('#baseccy','change',async e=>{ const old=BASE(), nw=e.target.value; if(nw===old) return; const fx=S.settings.fx=S.settings.fx||{}, k=fx[nw]&&fx[nw].rate;
     // troca a base: os câmbios guardados passam a ser relativos à nova moeda
     if(k){ const r6=x=>+x.toPrecision(8); for(const c of Object.keys(fx)) if(c!==nw) fx[c]={rate:r6(fx[c].rate/k),date:fx[c].date}; fx[old]={rate:r6(1/k),date:fx[nw].date}; delete fx[nw]; } else S.settings.fx={};
