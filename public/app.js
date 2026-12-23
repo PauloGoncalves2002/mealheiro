@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-const P = window.Parsers, TG = window.Tags;
+const P = window.Parsers, TG = window.Tags, SB = window.Subs;
 const $ = (s, el=document) => el.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // valores na moeda base (EUR por omissão; muda em Património)
@@ -213,7 +213,7 @@ function migrateTransfers(st){
   if(merge) for(const sb of tc.subs) ensureCat(N,sb);
 }
 function migrate(){
-  const st=S.settings; TG.ensure(st);
+  const st=S.settings; TG.ensure(st); SB.ensure(st);
   st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.offsets=st.offsets||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.yahoo=st.yahoo||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{}); migrateAccounts(st);
   if(!st.cats||!st.cats.length){ st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS)); st.catsV=CATS_V; }
   if(!st.catsV) migrateIncomeCats(st);
@@ -609,7 +609,7 @@ async function apiCall(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','tagGroups','tags','tagDefs','tagDefsOk'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs'];
 async function initDb(){
   try{
     const st=await api('state');
@@ -1121,7 +1121,8 @@ function vResumo(D){
   for(const mo of Object.values(D.accs)){ if(mo.src!=='moey'||!mo.months.size) continue; const ms=[...mo.months].sort(), miss=monthsBetween(ms[0],ms.at(-1)).filter(m=>!mo.months.has(m)); if(miss.length) alerts.push(['Meses em falta em '+mo.name+': '+miss.map(mLabel).join(', '),'Importar','goimp2']); }
   const topE=catTotals(tx,'expense'), totE=sum(topE,x=>x[1].t), maxE=topE[0]?topE[0][1].t:1;
   const last=D.bank.slice().sort((a,b)=>b.date.localeCompare(a.date)||(b.order||0)-(a.order||0)).slice(0,8);
-  const rec=recurring(D), iw=invAccs().map(a=>D.wallet.find(w=>w.a.id===a.id)).filter(Boolean), isecs=iw.flatMap(w=>invSecs(D,w)), iopen=isecs.filter(x=>x.open);
+  // com as subscrições ligadas, os próximos pagamentos vêm delas
+  const subs=SB.status(S.settings).ok, rec=subs?subList(D).filter(x=>!x.ended).sort((a,b)=>a.next.localeCompare(b.next)).slice(0,6).map(x=>({name:x.name,amt:-x.amount,txt:PER_L[x.period]+', próximo a '+dayMon(x.next)})):recurring(D), iw=invAccs().map(a=>D.wallet.find(w=>w.a.id===a.id)).filter(Boolean), isecs=iw.flatMap(w=>invSecs(D,w)), iopen=isecs.filter(x=>x.open);
   const ival=sum(iopen,x=>x.val||0), itot=isecs.every(x=>x.tot!=null)?sum(isecs,x=>x.tot):null, ibought=sum(isecs,x=>x.bought||0), unpriced=iopen.filter(x=>x.val==null).length, WL=Array.isArray(S.settings.watchlist)?S.settings.watchlist:[];
   const kp=(go,l,v,s,c)=>`<div class="kpi${go?' clk':''}" ${go?`data-go="${go}" role="link" tabindex="0"`:''}><div class="l">${l}</div><div class="v ${c||''}">${v}</div><div class="s">${s}</div></div>`;
   return `${alerts.map(([t,b,id])=>`<div class="warn alrt"><span>${ico('alert')}${esc(t)}</span><button type="button" class="b pp ${id}">${b} ${ico('right')}</button></div>`).join('')}
@@ -1145,8 +1146,8 @@ function vResumo(D){
    <div class="card"><div class="ch"><h2>Investimentos</h2><button type="button" class="lk" data-go2="invs">Abrir</button></div>
     ${iopen.length||isecs.length?`<div class="big"><b>${eur(ival,0)}</b>${itot!=null?`<span class="${cls(itot)}">${itot>=0?'+':''}${eur(itot,0)}${ibought>0?' · '+(itot>=0?'+':'')+pct(itot/ibought):''}</span>`:''}</div>
     <div class="mut">${iopen.length} posições em ${iw.length} ${iw.length===1?'conta':'contas'}${unpriced?` · <span class="neg">${unpriced} sem preço atual</span>`:''}${WL.length?` · ${WL.length} na watchlist`:''}</div>`:'<div class="mut">Ainda sem investimentos.</div>'}</div>
-   <div class="card"><div class="ch"><h2>Próximos e recorrentes</h2></div>
-    ${rec.map(o=>`<div class="lr"><span class="t">${esc(o.name.slice(0,34))}<small>todos os meses, por volta do dia ${o.day}</small></span><b>${eur(-o.amt)}</b></div>`).join('')||'<div class="mut">Ainda não encontrei pagamentos que se repitam todos os meses.</div>'}</div>
+   <div class="card"><div class="ch"><h2>Próximos e recorrentes</h2>${subs?'<button type="button" class="lk" data-go2="subs">Ver subscrições</button>':''}</div>
+    ${rec.map(o=>`<div class="lr"><span class="t">${esc(o.name.slice(0,34))}<small>${o.txt||'todos os meses, por volta do dia '+o.day}</small></span><b>${eur(-o.amt)}</b></div>`).join('')||'<div class="mut">'+(subs?'Ainda não há subscrições ativas.':'Ainda não encontrei pagamentos que se repitam todos os meses.')+'</div>'}</div>
   </div>`;
 }
 // «Opções do gráfico»: séries, barras por, categorias escondidas (recolhidas num menu)
@@ -2269,7 +2270,7 @@ function renderFmt(){
 function vDef(D){
   const admin=!!(S.me&&S.me.admin), groups=DEF_GROUPS.filter(g=>!g[2]||admin);
   let sec=S.sec.def; const menuOnly=!sec; if(!groups.some(g=>g[1].some(([k])=>k===sec))) sec='look';
-  const P={perfil:[vAccount,'Nome, palavra-passe e sessão'],look:[vLook,'Estilo, modo, cores e largura. Fica guardado na tua conta.'],moeda:[vMoeda,'A moeda em que vês os totais e os câmbios das outras'],
+  const P={perfil:[vAccount,'Nome, palavra-passe e sessão'],look:[vLook,'Estilo, modo, cores e largura. Fica guardado na tua conta.'],moeda:[vMoeda,'A moeda em que vês os totais e os câmbios das outras'],subs:[vSubsCfg,'Os pagamentos que se repetem, mensais e anuais, juntos no Resumo'],
     cot:[vQuotesCfg,'De onde vêm os preços dos títulos e das outras moedas'],disp:[vDevices,'Telemóveis com a app do Mealheiro ligados à tua conta'],ebcfg:[vBankCfg,'Ligação direta aos bancos para ir buscar os movimentos'],mcp:[vMcp,'Chaves para um assistente como o Claude ler e mudar os teus dados'],
     data:[()=>vData(D),'Descarregar e restaurar tudo o que é teu'],wipe:[()=>vWipe(D),'Apagar todos os teus dados'],users:[vUsers,'Contas de quem usa este servidor'],mkt:[vMkt,'Registo dos pedidos ao Yahoo Finance e teste de ligação'],about:[vAbout,'Versão, código e licença']}[sec];
   const title=SUBS.def.find(([k])=>k===sec)[1];
@@ -2566,6 +2567,66 @@ function askRules(ch,n){
     await saveSettings(); render(); toast(n+(n===1?' movimento atualizado':' movimentos atualizados')); };
   m.querySelector('#rqy').focus();
 }
+// ---------- Resumo › Subscrições (contas em subs.js, as mesmas do servidor) ----------
+const subsOn=()=>SB.status(S.settings).on;
+const subList=D=>SB.list(S.settings,D.bank,tagParts,today());
+const PER_L={m:'todos os meses',q:'de 3 em 3 meses',s:'de 6 em 6 meses',y:'todos os anos'}, PER_S={m:'/mês',q:'/trimestre',s:'/semestre',y:'/ano'};
+const dayMon=d=>+d.slice(8)+' '+MN[+d.slice(5,7)-1].toLowerCase()+(d.slice(0,4)!==today().slice(0,4)?' '+d.slice(0,4):'');
+function vSubs(D){
+  const q=SB.status(S.settings), cfg='<button type="button" class="b" id="sbcfg">Definições das subscrições</button>';
+  if(!q.ok) return pageHead('Subscrições',{})+`<div class="warn alrt"><span>${ico('alert')}As subscrições estão ligadas, mas falta escolher a etiqueta que as marca. Até lá não há nada para mostrar.</span><button type="button" class="b pp" id="sbcfg">Escolher ${ico('right')}</button></div>`;
+  const L=subList(D), sug=SB.suggest(S.settings,D.bank,tagParts,today()), act=L.filter(x=>!x.ended), end=L.filter(x=>x.ended), T=SB.totals(L), rises=act.filter(x=>x.rise);
+  if(S.subSort==='next') act.sort((a,b)=>a.next.localeCompare(b.next)); const nx=act.filter(x=>x.period!=='m').sort((a,b)=>a.next.localeCompare(b.next))[0];
+  const row=x=>`<button type="button" class="sbr" data-k="${esc(x.id)}"><span class="sbn"><b>${esc(x.name)}</b><small>${x.ended?'último pagamento a '+dayMon(x.last):SB.PERIODS[x.period][0]+' · próximo a '+dayMon(x.next)}${x.account?' · '+esc(x.account):''}</small>${!x.ended&&(x.rise||!x.sure)?`<small>${x.rise?`<span class="tagp c-laranja">subiu de ${eur(x.rise.from)} para ${eur(x.rise.to)}</span>`:''}${!x.sure?'<span class="pill">só um pagamento: confirma o período</span>':''}</small>`:''}</span>
+   <span class="sbv"><b>${eur(x.ended?x.amount:x.monthly)}</b><small>${x.ended?PER_S[x.period].slice(1):'/mês'+(x.period!=='m'?' · '+eur(x.amount)+PER_S[x.period]:'')}</small></span></button>`;
+  const kp=(l,v,s)=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+  return pageHead('Subscrições',{sub:'O que pagas com regularidade. As anuais aparecem divididas por mês só nesta página: nos gráficos contam no dia em que são pagas.',act:cfg})+
+  (L.length?`<div class="grid">${kp('Por mês',eur(T.month),T.n+(T.n===1?' subscrição ativa':' subscrições ativas'))}${kp('Por ano',eur(T.year,0),'ao ritmo de hoje')}${kp('Mensais',eur(T.monthly),T.nMonthly+' todos os meses')}${kp('Pôr de parte por mês',eur(T.other),nx?'para as que não são mensais. A próxima é '+esc(nx.name)+', '+eur(nx.amount)+' a '+dayMon(nx.next):'nenhuma anual')}</div>`:'')+
+  (rises.length?`<div class="warn"><span>${ico('alert')} ${rises.length===1?esc(rises[0].name)+' subiu de '+eur(rises[0].rise.from)+' para '+eur(rises[0].rise.to)+' a '+dayMon(rises[0].rise.date)+'.':rises.length+' subscrições subiram de preço: '+rises.map(x=>esc(x.name)).join(', ')+'.'}</span></div>`:'')+
+  (sug.length?`<div class="card"><h2>Parecem subscrições</h2><div class="mut" style="font-size:13px">Pagamentos que se repetem e ainda não têm a etiqueta ${tagPill(q.tag.t)}. Ao aceitares, a app cria uma regra que a põe nestes e nos próximos. A categoria não muda.</div>
+   ${sug.map((x,i)=>`<div class="sbs"><span class="sbn"><b>${esc(x.name)}</b><small>${x.n} pagamentos, ${PER_L[x.period]} · último a ${dayMon(x.last)}, ${eur(x.amount)}</small></span><button type="button" class="b pri sbok" data-i="${i}">Aceitar</button><button type="button" class="b sbno" data-i="${i}">Ignorar</button></div>`).join('')}</div>`:'')+
+  (act.length?`<div class="card"><div class="ch"><h2>Ativas</h2>${seg('Ordenar',[['cost','Mais caras'],['next','Próximo pagamento']],S.subSort==='next'?'next':'cost','sbsort')}</div>${act.map(row).join('')}</div>`:'')+
+  (end.length?`<details class="card"><summary><b>Terminadas ou paradas</b> <span class="mut">${end.length} ${ico('down')}</span></summary><div class="mut" style="font-size:13px;margin:6px 0">Não contam nos totais. Uma subscrição vem para aqui quando passa a data do pagamento e ele não aparece.</div>${end.map(row).join('')}</details>`:'')+
+  (!L.length&&!sug.length?emptyBox('Ainda sem subscrições',`Põe a etiqueta «${esc(q.tag.t.name)}» num movimento, ou cria uma regra que a ponha. As que se repetem aparecem aqui como sugestão.`,''):'');
+}
+function openSub(D,id){
+  const L=subList(D), x=L.find(y=>y.id===id); if(!x) return; const st=S.settings, f=st.subs.fix[id]||{}, by=new Map(D.bank.map(t=>[t.id,t])), P=x.ids.map(i=>by.get(i)).filter(Boolean).reverse(), oth=L.filter(y=>y.id!==id);
+  const auto=SB.list({...st,subs:{...st.subs,fix:{...st.subs.fix,[id]:{...f,period:''}}}},D.bank,tagParts,today()).find(y=>y.id===id)||x;
+  const pb=openPanel(x.name,`<div class="mdet"><div class="mamt">${eur(x.amount)}<small class="mut" style="font-size:14px;font-weight:400"> ${PER_S[x.period]}</small></div><div class="mdesc mut">${x.period!=='m'?eur(x.monthly)+' por mês · ':''}${x.n} ${x.n===1?'pagamento':'pagamentos'}, ${eur(x.paid)} desde ${dayMon(x.first)}</div>
+   <label class="fl">Nome<input id="sn" value="${esc(x.name)}"></label>
+   <label class="fl">De quanto em quanto tempo<select id="sp"><option value="">Automático (${SB.PERIODS[auto.period][0].toLowerCase()})</option>${Object.entries(SB.PERIODS).map(([k,[l]])=>`<option value="${k}" ${f.period===k?'selected':''}>${l}</option>`).join('')}</select></label>
+   <div class="row" style="margin-top:14px"><button class="b pri" id="ss">Guardar</button>${x.ended==='hand'?'<button class="b" id="se">Voltar a ativar</button>':x.ended?'':'<button class="b" id="se">Já terminou</button>'}</div>
+   ${oth.length?`<label class="fl" style="border-top:1px solid var(--line);padding-top:14px;margin-top:18px">É a mesma que<span class="row" style="margin:0;flex-wrap:nowrap"><select id="sj">${oth.map(y=>`<option value="${esc(y.id)}">${esc(y.name)} (${eur(y.amount)})</option>`).join('')}</select><button type="button" class="b" id="sjb">Juntar</button></span></label>`:''}
+   ${x.merged.length?`<div class="row" style="margin-top:10px"><button class="b" id="su">Separar as que juntaste (${x.merged.length})</button></div>`:''}
+   <h3 style="margin:20px 0 6px;font-size:14px">Pagamentos</h3>${P.slice(0,24).map(t=>`<div class="lr"><span class="d" style="width:auto;min-width:92px">${dayMon(t.date)}</span><span class="t">${esc(t.desc.slice(0,40))}</span><b>${eur(-t.amount)}</b></div>`).join('')}${P.length>24?`<div class="mut">e mais ${P.length-24}</div>`:''}</div>`), q=s=>pb.querySelector(s);
+  const done=async m=>{ closePanel(); await saveSettings(); render(); if(m) toast(m); };
+  q('#ss').addEventListener('click',()=>{ const n=q('#sn').value.trim(); SB.setFix(st,id,{name:n===x.name?f.name:n,period:q('#sp').value}); done(); });
+  if(q('#se')) q('#se').addEventListener('click',()=>{ SB.setFix(st,id,{ended:x.ended==='hand'?'':today()}); done(x.ended==='hand'?'Subscrição ativa':'Marcada como terminada. Se aparecer um pagamento novo, volta às ativas.'); });
+  if(q('#sjb')) q('#sjb').addEventListener('click',()=>{ const to=q('#sj').value; SB.setFix(st,to,{into:''}); SB.setFix(st,id,{into:to}); done('Subscrições juntas'); });
+  if(q('#su')) q('#su').addEventListener('click',()=>{ for(const m of x.merged) SB.setFix(st,m,{into:''}); done('Subscrições separadas'); });
+}
+// aceitar uma sugestão: cria a regra (só com a etiqueta) e passa-a logo pelos movimentos antigos
+async function acceptSub(x){
+  const old=S.settings.rules.map(compile).filter(Boolean); S.settings.rules.unshift(x.rule); await saveSettings();
+  const ch=ruleDiff(old).filter(c=>c.tags); for(const c of ch) TG.setRule(S.settings,c.t.id,c.tags); await saveSettings(); render(); toast(`${x.name}: ${ch.length} movimentos com a etiqueta. A regra ficou em Movimentos › Regras.`);
+}
+// Definições › Subscrições
+function vSubsCfg(){
+  const st=S.settings, q=SB.status(st), ig=st.subs.ignored, sw=(id,on,l)=>`<label class="switch"><input type="checkbox" id="${id}" ${on?'checked':''} aria-label="${l}"><span></span></label>`;
+  return `<div class="card"><div class="tgl"><div><b>Mostrar subscrições</b><div class="mut">Junta os pagamentos que se repetem numa aba do Resumo, com o custo por mês e por ano. Desligar não apaga etiquetas, regras nem correções.</div></div>${sw('sbon',q.on,'Mostrar subscrições')}</div>
+   ${q.on?`${!q.tag?`<div class="warn" style="margin:12px 0 0">${ico('alert')} ${st.subTag?'A etiqueta que estava associada já não existe.':'Falta a etiqueta.'} Sem uma etiqueta associada, as subscrições não funcionam. Escolhe-a aqui em baixo.</div>`:''}
+   <div class="srow"><div><b>Etiqueta das subscrições</b><div class="mut">Os movimentos com esta etiqueta aparecem na página. As regras e as sugestões põem-na por ti.</div></div><select id="sbtag" aria-label="Etiqueta das subscrições"><option value="">Escolher…</option>${TG.groups(st).filter(g=>g.tags.length).map(g=>`<optgroup label="${esc(g.name)}">${g.tags.map(x=>`<option value="${esc(x.id)}" ${st.subTag===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select></div>
+   <div class="srow"><div><b>Sugestões</b><div class="mut">Procura pagamentos que se repetem e ainda não têm a etiqueta.</div></div>${sw('sbsug',!st.subs.noSug,'Sugestões')}</div>`:''}</div>
+  ${q.on?`<div class="card"><h2>Sugestões ignoradas</h2>${ig.map((x,i)=>`<div class="sbs"><span class="sbn"><b>${esc(x.name)}</b><small>${eur(x.amount)}</small></span><button type="button" class="b sbun" data-i="${i}">Voltar a sugerir</button></div>`).join('')||'<div class="mut">Nenhuma.</div>'}</div>`:''}`;
+}
+function bindSubs(D,on){
+  const st=S.settings, done=async()=>{ await saveSettings(); render(); }, sug=e=>SB.suggest(st,D.bank,tagParts,today())[+e.currentTarget.dataset.i];
+  on('#sbcfg','click',()=>go('def','subs')); on('.sbsort','click',e=>{ S.subSort=e.currentTarget.dataset.v; render(); });
+  on('.sbr','click',e=>openSub(D,e.currentTarget.dataset.k));
+  on('.sbok','click',e=>{ const x=sug(e); if(x) acceptSub(x); }); on('.sbno','click',async e=>{ const x=sug(e); if(!x) return; SB.ignore(st,x); await done(); toast('Ignorada. Podes voltar atrás em Definições › Subscrições.'); });
+  on('#sbon','change',e=>{ st.subs.on=e.target.checked; done(); }); on('#sbtag','change',e=>{ st.subTag=e.target.value; done(); });
+  on('#sbsug','change',e=>{ st.subs.noSug=!e.target.checked; done(); }); on('.sbun','click',e=>{ st.subs.ignored.splice(+e.currentTarget.dataset.i,1); done(); });
+}
 // ---------- editor de regras ----------
 const RK={expense:'Despesa',income:'Rendimento',transfer:'Transf. própria',pass:'Terceiros (neutro)',sign:'Auto (pelo sinal)'};
 function openRule(i,pos){ const r=i>=0?JSON.parse(JSON.stringify(S.settings.rules[i])):{name:'',on:true,match:'all',conds:[{f:'text',op:'contains',v:['']}],category:'',sub:'',kind:'expense'}; S.redit={i,pos:pos||'end',r}; renderRule(); }
@@ -2705,12 +2766,12 @@ IC.invs=IC.inv; IC.mais='<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12"
 // chaves internas: inv = Património, invs = Investimentos
 const NAV=[['resumo','Resumo'],['mov','Movimentos'],['inv','Património'],['invs','Investimentos'],['imp','Importar']];
 const NAV_IC={resumo:'resumo',mov:'mov',inv:'pat',invs:'invs',imp:'imp',def:'def'};
-const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rendimentos']],mov:[['lista','Todos'],['rever','Por rever'],['cat','Categorias'],['tags','Etiquetas'],['rules','Regras']],
+const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rendimentos'],['subs','Subscrições']],mov:[['lista','Todos'],['rever','Por rever'],['cat','Categorias'],['tags','Etiquetas'],['rules','Regras']],
   imp:[['imp','Ficheiros'],['bank','Bancos'],['hist','Histórico'],['fmt','Formatos']],
   invs:[['geral','Visão geral'],['pos','Posições'],['perf','Desempenho'],['aloc','Alocação'],['div','Dividendos'],['ops','Operações'],['watch','Watchlist'],['fire','FIRE']],
   def:null};
 // Definições: um menu por grupos (o grupo Administração só aparece ao administrador)
-const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios']]],
+const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios'],['subs','Subscrições']]],
   ['Ligações',[['disp','Dispositivos'],['cot','Cotações'],['ebcfg','Bancos (Enable Banking)'],['mcp','Assistentes de IA (MCP)']]],
   ['Dados',[['data','Cópias de segurança'],['wipe','Apagar dados']]],
   ['Administração',[['users','Utilizadores'],['mkt','Diagnóstico do Yahoo']],true],
@@ -2733,14 +2794,14 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={perf:'desempenho',aloc:'alocacao',div:'dividendos',pos:'posicoes',ops:'operacoes',fire:'fire',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',watch:'watchlist'};
+const SUBPATH={perf:'desempenho',aloc:'alocacao',div:'dividendos',pos:'posicoes',ops:'operacoes',fire:'fire',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',watch:'watchlist'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
 // Investimentos: por agora uma aba por conta de investimento, mais a Watchlist
 const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
 const subsOf=tab=>tab==='inv'?null:SUBS[tab];
 const subPath=k=>k.startsWith('a:')?k.slice(2):SUBPATH[k];
 function subnav(tab){
-  const list=(subsOf(tab)||[]).filter(([k])=>k!=='users'||(S.me&&S.me.admin));
+  const list=(subsOf(tab)||[]).filter(([k])=>k==='users'?S.me&&S.me.admin:!(tab==='resumo'&&k==='subs')||subsOn());
   if(list.length<2) return '';
   return `<nav class="tabs" aria-label="Abas">${list.map(([k,l])=>`<button type="button" class="tab subsec${S.sec[tab]===k?' on':''}" data-t="${tab}" data-s="${k}" ${S.sec[tab]===k?'aria-current="page"':''}>${l}</button>`).join('')}</nav>`;
 }
@@ -2764,7 +2825,7 @@ function fromHash(){
   return true;
 }
 function go(tab,sec){
-  if(tab==='rend'||tab==='gastos'){ sec=tab; tab='resumo'; }
+  if(tab==='rend'||tab==='gastos'||tab==='subs'){ sec=tab; tab='resumo'; }
   if(tab==='resumo'&&!sec) sec='geral';
   if(tab==='inv'&&sec==='watch') tab='invs';
   if(tab==='inv'&&sec&&sec.startsWith('a:')) [tab,sec]=accDest(sec.slice(2));
@@ -2821,12 +2882,13 @@ function render(){
   // uma conta de investimento aberta por um endereço do Património passa para os Investimentos
   if(S.tab==='inv'&&(S.sec.inv||'').startsWith('a:')){ const x=accById(S.sec.inv.slice(2)); if(!x) S.sec.inv='geral'; else if(accKind(x)==='invest'){ S.tab='invs'; S.sec.invs=S.sec.inv; S.sec.inv='geral'; history.replaceState(null,'',hashOf()); } }
   if(S.tab==='invs'){ const s=S.sec.invs||''; if(s.startsWith('a:')){ S.invAcc=s.slice(2); S.sec.invs='geral'; history.replaceState(null,'',hashOf()); } else if(!s.startsWith('t:')&&!SUBS.invs.some(([k])=>k===s)){ S.sec.invs='geral'; history.replaceState(null,'',hashOf()); } }
+  if(S.sec.resumo==='subs'&&!subsOn()){ S.sec.resumo='geral'; if(S.tab==='resumo') history.replaceState(null,'',hashOf()); }
   $('#side').innerHTML=sideHtml(D); $('#bnav').innerHTML=bnavHtml();
   const pg=$('#pg'); if(pg) pg.innerHTML=titleHtml();
   const sub=(SUBS[S.tab]||subsOf(S.tab)||[]).find(([k])=>k===S.sec[S.tab]);
   document.title=[sub&&sub[0]!=='geral'&&S.tab!=='invs'?sub[1]:'',TITLE[S.tab],'Mealheiro'].filter(Boolean).join(' · ');
   const vr=$('#ver'); if(vr) vr.innerHTML=S.version?`<a href="${LINKS.changelog}" target="_blank" rel="noopener" title="Novidades desta versão${S.build?' (build '+esc(S.build)+')':''}">Mealheiro v${esc(S.version)}${S.build?' · '+esc(S.build):''}</a><span aria-hidden="true">·</span><a href="${REPO}" target="_blank" rel="noopener" title="Código no GitHub" aria-label="Código no GitHub"><svg viewBox="0 0 16 16" aria-hidden="true">${GH_ICON}</svg></a>`:'';
-  applyColors(); const RES={geral:vResumo,gastos:vGastos,rend:vRend};
+  applyColors(); const RES={geral:vResumo,gastos:vGastos,rend:vRend,subs:vSubs};
   const v={resumo:RES[S.sec.resumo]||vResumo,inv:vPat,invs:vInvs,mov:vMov,imp:vImp,def:vDef}[S.tab](D); $('#main').innerHTML=(S.tab==='def'?'':subnav(S.tab))+v; bind(D);
   if(S.scrollDr){ S.scrollDr=false; const el=$('#drill'); if(el){ const r=el.getBoundingClientRect(); if(r.top<0||r.top>innerHeight-120) el.scrollIntoView({block:'start'}); } }
   if(S.pendingSave&&!S.pendingCls){ S.pendingSave=false; saveSettings(); }
@@ -2844,7 +2906,7 @@ function bind(D){
   on('.subsec','click',e=>go(e.currentTarget.dataset.t,e.currentTarget.dataset.s));
   const goKpi=e=>go(e.currentTarget.dataset.go);
   on('.kpi[data-go]','click',goKpi); on('.kpi[data-go]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goKpi(e); } });
-  bindExtra(D,on); bindTags(D,on); bindWatch(on); bindFire(D,on);
+  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindWatch(on); bindFire(D,on);
   on('.kpi[data-gos]','click',e=>go('mov',e.currentTarget.dataset.gos)); on('.kpi[data-gos]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go('mov',e.currentTarget.dataset.gos); } });
   on('.gocontas','click',e=>{ e.preventDefault(); go('inv','geral'); });
   on('#accnew','click',()=>openAcc(null)); on('#accq','click',()=>refreshAccQuotes());

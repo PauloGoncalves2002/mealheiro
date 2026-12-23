@@ -11,6 +11,7 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 - **Movimentos:** pesquisa, filtros, edição em massa, divisão de um movimento por várias categorias (uma parte em «Transferências › De terceiros» fica fora das despesas), **abater** um reembolso de terceiros a uma despesa (a despesa fica dividida e o reembolso passa a fluxo de terceiros) e exportação para CSV ou Excel (só o que está filtrado).
 - **Regras automáticas:** cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data, dia do mês) e aplica-se quando todas ou qualquer uma se cumprem. As regras correm ao importar. Quando mudas uma, a app mostra os movimentos antigos que mudavam e pergunta se os queres atualizar.
 - **Etiquetas:** outra maneira de ver os movimentos, além da categoria: Prioridade (Essencial, Útil, Extra), Subscrição e as que criares. Põem-se à mão, por regras ou pela subcategoria, e as despesas podem ver-se por etiqueta.
+- **Subscrições** (desligadas de origem, em Definições › Subscrições): junta os pagamentos mensais e anuais numa página, com o custo por mês, o próximo pagamento e as subidas de preço, e sugere os que se repetem.
 - **Categorias configuráveis:** as categorias e as regras de partida são genéricas. Podes mudá-las, apagá-las, repor as predefinidas e exportá-las ou importá-las em JSON.
 - **Importação de qualquer banco:** há formatos incluídos e podes criar o teu para qualquer CSV ou Excel, com pré-visualização.
 - **Ligação direta aos bancos:** liga a CGD, o Crédito Agrícola, a Moey e outros bancos europeus pelo Enable Banking (PSD2) e os movimentos novos chegam sozinhos todos os dias, sem extratos.
@@ -165,7 +166,7 @@ DATA_DIR=./data npm start
 ```
 
 - `server/server.js`: servidor HTTP sem dependências (login, sessões, API, ficheiros).
-- `server/banks.js`: ligação direta aos bancos (Enable Banking: JWT, autorização, sincronização diária). `server/mcp.js`: servidor MCP (ferramentas para assistentes de IA); `server/rules.js`: regras e classificação do lado do servidor (cópia da lógica de `public/app.js`). `public/tags.js`: etiquetas, o mesmo ficheiro na página e no servidor.
+- `server/banks.js`: ligação direta aos bancos (Enable Banking: JWT, autorização, sincronização diária). `server/mcp.js`: servidor MCP (ferramentas para assistentes de IA); `server/rules.js`: regras e classificação do lado do servidor (cópia da lógica de `public/app.js`). `public/tags.js`: etiquetas, o mesmo ficheiro na página e no servidor, tal como `public/subs.js` (subscrições).
 - `public/parsers.js`: leitores dos extratos, também usados pelos testes em Node.
 - `public/app.js`: a interface.
 - `server/widget.js`: resumo para os widgets da app de telemóvel. `apps/movel`: a app para Android (Expo).
@@ -212,7 +213,7 @@ Ideias para próximas versões, sem ordem fixa.
 ### Orçamento e análise
 
 - [ ] Orçamentos por categoria com alertas (ex.: 80%)
-- [ ] Deteção de subscrições e aviso de subidas de preço
+- [x] Deteção de subscrições e aviso de subidas de preço
 - [ ] Previsão do saldo no fim do mês
 - [ ] Património líquido ao longo do tempo
 - [ ] Objetivos de poupança com progresso

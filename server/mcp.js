@@ -10,13 +10,14 @@ const crypto = require('node:crypto');
 const P = require('../public/parsers.js');
 const R = require('./rules.js');
 const Tags = require('../public/tags.js');
+const Subs = require('../public/subs.js');
 const Invest = require('../public/invest.js');
 const Fire = require('../public/fire.js');
 const Widget = require('./widget.js');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MANUAL_BATCH = 'b_manual';
-const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk'];
+const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs'];
 
 class ToolError extends Error {}
 const fail = (msg) => { throw new ToolError(msg); };
@@ -82,6 +83,9 @@ const TOOLS = [
   { name: 'listar_etiquetas', ro: true, title: 'Listar etiquetas',
     description: 'Grupos de etiquetas (ex.: Prioridade, Subscrição, Livres), com as etiquetas de cada um, quantos movimentos têm cada etiqueta, e as etiquetas por omissão de cada subcategoria. ' +
       'Num movimento, em cada grupo, ganha o que foi posto à mão, depois as regras automáticas, depois a subcategoria.', inputSchema: S.obj({}) },
+  { name: 'subscricoes', ro: true, title: 'Subscrições',
+    description: 'Subscrições do utilizador (despesas com a etiqueta associada, juntas por empresa): custo por mês e por ano, período, próximo pagamento, subidas de preço e as que parecem terminadas. As anuais vêm divididas por mês. Inclui as sugestões de pagamentos que se repetem e ainda não têm a etiqueta. ' +
+      'Se estiverem desligadas ou sem etiqueta, diz o que falta.', inputSchema: S.obj({}) },
   { name: 'listar_regras', ro: true, title: 'Listar regras automáticas',
     description: 'Regras automáticas pela ordem em que são testadas (para a categoria ganha a primeira que bate; as etiquetas de todas as que batem juntam-se), com índice, condições, categoria, etiquetas e quantos movimentos apanha.',
     inputSchema: S.obj({}) },
@@ -158,6 +162,11 @@ const TOOLS = [
     inputSchema: S.obj({ acao: S.str('criar_grupo, mudar_grupo, apagar_grupo, criar, mudar, juntar, apagar, por_omissao ou aceitar_sugestoes'), grupo: S.str('Nome do grupo.'), etiqueta: S.str('Nome da etiqueta, ou «Grupo: Nome».'), novo_nome: S.str(''),
       em: S.str('Etiqueta que fica (em juntar).'), cor: S.str('Cor: ' + Tags.COLORS.join(', ')), varias: S.bool('Um movimento pode ter várias etiquetas deste grupo.'), na_lista: S.bool('Mostrar na lista de movimentos (senão, só no detalhe).'),
       so_despesas: S.bool('O grupo só se aplica a despesas.'), posicao: S.int('Nova posição, a partir de 0.'), categoria: S.str(''), subcategoria: S.str('Vazio = movimentos sem subcategoria.'), etiquetas: S.arr({ type: 'string' }, 'Etiquetas (em por_omissao).') }, ['acao']) },
+  { name: 'gerir_subscricoes', title: 'Gerir subscrições',
+    description: 'Ações: ligar (etiqueta: a que marca as subscrições), desligar, sugestoes (valor true ou false), aceitar (id de uma sugestão: cria uma regra que põe a etiqueta nos pagamentos antigos e novos), ignorar (id de uma sugestão), voltar_a_sugerir (nome de uma ignorada), ' +
+      'mudar (id e nome ou periodo), juntar (id, em: id da que fica), separar (id), terminar (id), reativar (id). Os ids vêm de subscricoes.',
+    inputSchema: S.obj({ acao: S.str('ligar, desligar, sugestoes, aceitar, ignorar, voltar_a_sugerir, mudar, juntar, separar, terminar ou reativar'), id: S.str('Id da subscrição ou da sugestão.'), etiqueta: S.str('Nome da etiqueta ou «Grupo: Nome» (em ligar).'), nome: S.str(''),
+      periodo: S.str('mensal, trimestral, semestral, anual ou automatico'), em: S.str('Id da subscrição que fica (em juntar).'), valor: S.bool('Em sugestoes.') }, ['acao']) },
   { name: 'dividir_movimento', title: 'Dividir um movimento por categorias',
     description: 'Divide uma despesa ou rendimento por várias categorias (ex.: compra no supermercado com comida e casa). Os valores das partes são positivos e somam o valor do movimento. Lista vazia desfaz a divisão.',
     inputSchema: S.obj({ id: S.str('Id do movimento.'), partes: S.arr(S.obj({ categoria: S.str(''), subcategoria: S.str(''), valor: S.num('Valor positivo') }, ['categoria', 'valor']), 'Partes.') }, ['id', 'partes']) },
@@ -218,7 +227,7 @@ function create(ctx) {
     return { raw: st.settings, st: st.settings || {}, batches: st.batches };
   }
   function need(d) { if (!d.raw || !Array.isArray(d.raw.cats) || !d.raw.cats.length) fail('Ainda não há categorias guardadas: abre o Mealheiro no browser uma vez, para criar as categorias e regras por omissão, e tenta de novo.'); }
-  function ensureObjs(st) { st.rules = st.rules || []; st.overrides = st.overrides || {}; st.splits = st.splits || {}; st.offsets = st.offsets || {}; st.catAlias = st.catAlias || {}; st.subAlias = st.subAlias || {}; st.catDel = st.catDel || []; st.cats = st.cats || []; st.accounts = st.accounts || []; return Tags.ensure(st); }
+  function ensureObjs(st) { st.rules = st.rules || []; st.overrides = st.overrides || {}; st.splits = st.splits || {}; st.offsets = st.offsets || {}; st.catAlias = st.catAlias || {}; st.subAlias = st.subAlias || {}; st.catDel = st.catDel || []; st.cats = st.cats || []; st.accounts = st.accounts || []; return Subs.ensure(Tags.ensure(st)); }
   async function saveSettings(u, st) { await ctx.writeJson(settingsFile(u.id), st); ctx.touched(u.id); }
   async function saveBatch(u, b) { const ds = (b.rows || []).map(r => r.date).filter(Boolean).sort(); b.from = ds[0]; b.to = ds.at(-1); b.count = b.rows.length; await ctx.writeJson(batchFile(u.id, b.id), ctx.checkBatch(b, b.id)); ctx.touched(u.id); }
   async function delBatch(u, id) { await fsp.rm(batchFile(u.id, id), { force: true }); ctx.touched(u.id); }
@@ -654,6 +663,34 @@ function create(ctx) {
     else if (ac === 'aceitar_sugestoes') extra = { subcategorias: Tags.acceptSuggested(st) };
     else fail('Ação desconhecida: ' + ac);
     await saveSettings(u, st); return { ok: true, ...extra, grupos: st.tagGroups.map(g => ({ nome: g.name, etiquetas: g.tags.map(t => t.name) })) };
+  };
+  const isoToday = () => new Date().toISOString().slice(0, 10), PER = { mensal: 'm', trimestral: 'q', semestral: 's', anual: 'y' };
+  const outSub = (x) => ({ id: x.id, nome: x.name, periodo: Subs.PERIODS[x.period][0].toLowerCase(), ...(x.sure ? {} : { periodo_por_confirmar: true }), valor: x.amount, por_mes: x.monthly, por_ano: x.yearly, ultimo_pagamento: x.last, ...(x.ended ? { terminada: x.ended === 'hand' ? 'marcada à mão' : 'parece: o pagamento esperado não apareceu' } : { proximo_pagamento: x.next }),
+    pagamentos: x.n, conta: x.account || null, ...(x.rise ? { subida_de_preco: { de: x.rise.from, para: x.rise.to, em: x.rise.date } } : {}) });
+  H.subscricoes = async (u) => {
+    const d = await load(u), st = Subs.ensure(Tags.ensure(d.st)), q = Subs.status(st), ign = st.subs.ignored.map(x => x.name);
+    if (!q.ok) return { ligadas: q.on, funciona: false, nota: q.on ? 'Falta associar uma etiqueta: usa gerir_subscricoes com ligar e a etiqueta.' : 'As subscrições estão desligadas. Liga-as em Definições › Subscrições ou com gerir_subscricoes.' };
+    const movs = R.movements(st, d.batches), L = Subs.list(st, movs, ownParts, isoToday()), T = Subs.totals(L);
+    return { ligadas: true, funciona: true, etiqueta: q.tag.t.name, moeda: R.baseCcy(st), totais: { por_mes: T.month, por_ano: T.year, mensais: T.monthly, por_de_parte_por_mes: T.other }, subscricoes: L.map(outSub),
+      sugestoes: Subs.suggest(st, movs, ownParts, isoToday()).map(outSub), sugestoes_ligadas: q.suggest, ignoradas: ign };
+  };
+  H.gerir_subscricoes = async (u, a) => {
+    const d = await load(u); need(d); const st = ensureObjs(d.st), ac = a.acao, s = st.subs, movs = R.movements(st, d.batches); let extra = {};
+    const one = (L, id) => { const x = L.find(y => y.id === id); if (!x) fail(`Não encontrei «${id}». Ids: ${L.map(y => y.id).join(', ') || '(nenhum)'}.`); return x; };
+    const sub = id => one(Subs.list(st, movs, ownParts, isoToday()), id), sug = id => one(Subs.suggest(st, movs, ownParts, isoToday()), id);
+    if (ac === 'ligar') { if (a.etiqueta) st.subTag = findTag(st, a.etiqueta).t.id; if (!Tags.find(st, st.subTag)) fail('Indica a etiqueta que marca as subscrições (ex.: "Subscrição")'); s.on = true; }
+    else if (ac === 'desligar') s.on = false;
+    else if (ac === 'sugestoes') { if (typeof a.valor !== 'boolean') fail('Indica valor: true ou false'); s.noSug = !a.valor; }
+    else if (ac === 'aceitar') { const x = sug(a.id), old = R.compileAll(st); st.rules.unshift(x.rule); const now = R.compileAll(st); let n = 0;
+      for (const t of movs) { if (st.offsets[t.id]) continue; const b = Tags.fromRules(st, now, t); if (!Tags.same(Tags.fromRules(st, old, t), b)) { Tags.setRule(st, t.id, b); n++; } } extra = { regra: ruleOut(st, x.rule, 0), movimentos: n }; }
+    else if (ac === 'ignorar') Subs.ignore(st, sug(a.id));
+    else if (ac === 'voltar_a_sugerir') { const n = s.ignored.length; s.ignored = s.ignored.filter(x => R.norm(x.name) !== R.norm(a.nome || a.id)); if (s.ignored.length === n) fail('Não está nas ignoradas'); }
+    else if (ac === 'mudar') { sub(a.id); const p = R.norm(a.periodo || ''); if (p && p !== 'automatico' && !PER[p]) fail('Período: mensal, trimestral, semestral, anual ou automatico'); Subs.setFix(st, a.id, { ...(a.nome !== undefined ? { name: String(a.nome).trim() } : {}), ...(p ? { period: PER[p] || '' } : {}) }); }
+    else if (ac === 'juntar') { sub(a.id); sub(a.em); if (a.id === a.em) fail('Escolhe duas subscrições diferentes'); Subs.setFix(st, a.id, { into: a.em }); }
+    else if (ac === 'separar') { const x = sub(a.id); if (!x.merged.length) fail('Esta subscrição não tem outras juntas'); for (const m of x.merged) Subs.setFix(st, m, { into: '' }); }
+    else if (ac === 'terminar' || ac === 'reativar') { sub(a.id); Subs.setFix(st, a.id, { ended: ac === 'terminar' ? isoToday() : '' }); }
+    else fail('Ação desconhecida: ' + ac);
+    await saveSettings(u, st); return { ok: true, ...extra };
   };
   H.dividir_movimento = async (u, a) => {
     const d = await load(u); need(d); const st = ensureObjs(d.st);

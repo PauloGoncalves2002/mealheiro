@@ -506,3 +506,9 @@ html[data-hide] .fin input,html[data-hide] .fval,html[data-hide] .fmsg b,html[da
 /* categorias: subcategorias em lista, com a ordem */
 .ord{margin-left:auto;display:inline-flex;gap:6px}
 .subl{columns:300px;column-gap:18px}.subl .chip{display:flex;break-inside:avoid;margin:0 0 6px}.subl .chip input{flex:1;width:auto;min-width:0}.subl .chip .b{padding:6px}
+/* ---------- subscrições ---------- */
+.sbr,.sbs{display:flex;align-items:center;gap:10px;width:100%;border:0;border-top:1px solid var(--line);background:none;color:var(--t1);font:inherit;font-size:14px;text-align:left;padding:10px 6px}
+.sbr{cursor:pointer}.sbr:hover{background:var(--chip)}.card>.ch+.sbr,.card>h2+.sbs{border-top:0}
+.sbn{flex:1;min-width:0}.sbn b,.sbv b{display:block;font-weight:600}.sbn small,.sbv small{display:block;color:var(--t2);font-size:12px;margin-top:2px}
+.sbv{text-align:right;font-family:var(--font-num);flex:none}html[data-hide] .sbv,html[data-hide] .sbs small{filter:blur(7px)}
+.tgl .mut{font-size:13px;margin-top:2px}.tgl+.srow,.tgl+.warn+.srow{margin-top:12px}
