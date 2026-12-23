@@ -465,7 +465,7 @@ main .card a:not(.b){color:var(--s1)}
 .qrbox svg{width:min(240px,100%);border-radius:8px;flex:none}
 .qrbox .row{margin-top:12px}
 
-/* Investimentos › FIRE: dados à esquerda, resultado à direita */
+/* Ferramentas › Calculadora FIRE: dados à esquerda, resultado à direita */
 .cols.firec{grid-template-columns:minmax(260px,320px) minmax(0,1fr);align-items:start}
 .ff{margin-bottom:14px}.ff label{display:block;font-size:13px;font-weight:500;margin-bottom:4px}
 .ff small{display:block;color:var(--t2);font-size:12px;margin-top:4px}.ff small:empty{display:none}.ff small .lk{font-size:12px}
@@ -512,3 +512,17 @@ html[data-hide] .fin input,html[data-hide] .fval,html[data-hide] .fmsg b,html[da
 .sbn{flex:1;min-width:0}.sbn b,.sbv b{display:block;font-weight:600}.sbn small,.sbv small{display:block;color:var(--t2);font-size:12px;margin-top:2px}
 .sbv{text-align:right;font-family:var(--font-num);flex:none}html[data-hide] .sbv,html[data-hide] .sbs small{filter:blur(7px)}
 .tgl .mut{font-size:13px;margin-top:2px}.tgl+.srow,.tgl+.warn+.srow{margin-top:12px}
+/* Investimentos: secções da Carteira e a lista dos Ativos (no telemóvel ficam só as colunas principais) */
+.snav,.seg:has(.afilt){max-width:100%;overflow-x:auto;scrollbar-width:none}
+.snav::-webkit-scrollbar,.seg:has(.afilt)::-webkit-scrollbar{display:none}
+.arowx{cursor:pointer}
+.ativos .xm{display:none}
+.arowx:hover td{background:var(--chip)}
+@media (max-width:720px){
+ .snav button{padding:7px 8px}
+ .seg:has(.afilt) button{padding:7px 6px;font-size:12px}
+ .ativos .xh{display:none}
+ .ativos .xm{display:inline}
+ .ativos th,.ativos td{padding-left:4px;padding-right:4px}
+ .ativos td:first-child{white-space:normal;max-width:130px}
+}
