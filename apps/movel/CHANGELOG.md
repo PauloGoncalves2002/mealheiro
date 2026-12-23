@@ -1,5 +1,10 @@
 # Versões da app Android
 
+## 0.3.0 — 2026-12-23
+
+- Avisos dos preços-alvo: quando o preço de um ativo entra ou sai de um alvo, o telemóvel mostra o aviso. Precisa do servidor
+  0.30.0 e dos avisos ligados em Definições › Avisos. Com um servidor mais antigo, o resto da app funciona como antes.
+
 ## 0.2.0 — 2026-12-23
 
 Quatro widgets novos. Não precisa de uma versão nova no servidor.

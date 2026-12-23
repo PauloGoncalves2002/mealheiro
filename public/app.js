@@ -628,7 +628,7 @@ async function initDb(){
     const oc=S.settings.colors||{}; if(window.MealheiroUI&&Object.keys(oc).length){ const p=MealheiroUI.get(), m={inc:'ci',exp:'ce',inv:'cv',bal:'cb'}, o={};
       for(const k in m) if(oc[k]) o[m[k]]=oc[k]; const c=JSON.parse(JSON.stringify(p.cores||{})); c[p.estilo]={light:{...o,...((c[p.estilo]||{}).light||{})},dark:{...o,...((c[p.estilo]||{}).dark||{})}};
       delete S.settings.colors; MealheiroUI.set({cores:c}); }
-    loadBanks();
+    loadBanks(); loadAlerts();
   }catch(e){ console.warn('servidor indisponível',e); S.dbOk=false; throw e; }
 }
 // Dados alterados fora da página (noutra página, pelo MCP ou pelos bancos): volta a ler tudo do servidor e redesenha.
@@ -1117,6 +1117,7 @@ function vResumo(D){
   const unc=D.bank.filter(t=>t.category===OUT&&t.sub===NOCAT&&!t.manual).length;
   if(unc) alerts.push([`${unc} movimentos sem categoria`,'Rever','gounc']);
   if(unp.length) alerts.push([`${unp.length} transferências próprias sem par entre contas importadas (provavelmente de/para a corretora ou de extratos em falta)`,'Ver','gounp']);
+  { const n=newAlerts(); if(n.length) alerts.push([n.length===1?n[0].title+'. '+n[0].body:n.length+' avisos novos dos teus preços-alvo','Ver','goalerts']); }
   for(const l of bankWarn()) alerts.push([l.status==='expired'?`O acesso ao banco ${l.aspsp} expirou`:`O acesso ao banco ${l.aspsp} acaba ${l.daysLeft<=0?'hoje':l.daysLeft===1?'amanhã':'daqui a '+l.daysLeft+' dias'}`,l.status==='expired'?'Voltar a ligar':'Renovar','gobank']);
   for(const mo of Object.values(D.accs)){ if(mo.src!=='moey'||!mo.months.size) continue; const ms=[...mo.months].sort(), miss=monthsBetween(ms[0],ms.at(-1)).filter(m=>!mo.months.has(m)); if(miss.length) alerts.push(['Meses em falta em '+mo.name+': '+miss.map(mLabel).join(', '),'Importar','goimp2']); }
   const topE=catTotals(tx,'expense'), totE=sum(topE,x=>x[1].t), maxE=topE[0]?topE[0][1].t:1;
@@ -1761,7 +1762,7 @@ function vAtivos(D,ws){
   const head=view==='pos'?h('Preço','xh')+h('Quantidade','xh')+h('Valor')+h('Peso','xh')+h('L/P não realizado','xh')+h('L/P total'):h('Preço')+h('Dia')+h('1 M','xh')+h('YTD')+h('1 A','xh')+'<th class="xh">1 ano</th>'+h('Alvos','xh')+h('Desde','xh');
   const none={all:'Ainda não tens nem segues nenhum ativo. Importa as operações da tua corretora ou procura um ativo para seguir.',open:'Sem posições abertas.',watch:one?'A watchlist não pertence a nenhuma conta. Tira o filtro da conta para a veres.':'Ainda não segues nenhum ativo. Usa «Seguir outro».',closed:'Ainda não vendeste nenhum ativo por completo.'}[f];
   return `<div class="fbar movf"><label class="srch">${ico('search')}<input type="search" id="aq" placeholder="Nome, símbolo ou ISIN" value="${esc(S.aQ||'')}" aria-label="Procurar nos teus ativos"></label>${ws.length>1?fpill('invacc','Conta',S.invAcc||'',ws.map(w=>[w.a.id,w.a.name])):''}<button type="button" class="b" id="wref" ${S.wBusy||S.mktBusy||!all.length?'disabled':''}>${S.wBusy||S.mktBusy?'A atualizar…':'Atualizar cotações'}</button><button type="button" class="b pri" id="wnew" aria-expanded="${!!add}">${ico('plus')} Seguir outro</button></div>
-  ${add?`<div class="card"><h2>Seguir um ativo que não tens</h2><div class="mut" style="margin-bottom:8px">Ações, ETF, índices, cripto ou câmbios. Não conta para o teu património.</div>${watchSearch()}</div>`:''}
+  ${alertsCard()}${add?`<div class="card"><h2>Seguir um ativo que não tens</h2><div class="mut" style="margin-bottom:8px">Ações, ETF, índices, cripto ou câmbios. Não conta para o teu património.</div>${watchSearch()}</div>`:''}
   <div class="fbar" style="justify-content:space-between">${seg('Que ativos mostrar',AFILT.map(([k,l])=>[k,`${l} (${all.filter(is[k]).length})`]),f,'afilt')}${seg('O que ver de cada ativo',[['pos','Posição'],['cot','Cotação']],view,'aview')}</div>
   <div class="card">${L.length?`<div class="tw"><table class="ativos"><thead><tr><th>Ativo</th>${head}</tr></thead><tbody>${L.map(row).join('')}</tbody></table></div><div class="mut" id="anone" hidden>Nenhum ativo com esse texto. Para o seguir, usa «Seguir outro».</div>`:`<div class="mut">${none}</div>`}
    ${S.wMsg?`<div class="mut" style="margin-top:8px;font-size:12px">${esc(S.wMsg)}</div>`:''}${D.inv.n&&S.qmsg?`<div class="mut" style="margin-top:8px;font-size:12px">${esc(S.qmsg)}</div>`:''}</div>`;
@@ -1774,6 +1775,46 @@ function watchSearch(){
       <td class="n">${seguido(q.symbol)?'<span class="mut">já segues</span>':`<button class="b pp wadd" data-sym="${esc(q.symbol)}" data-name="${esc(q.name)}">Seguir</button>`}</td></tr>`).join('')}</tbody></table></div>`:(R.err?'':'<div class="mut">O Yahoo não encontrou nada com esse texto.</div>')}
     ${rawOk&&!R.quotes.some(q=>q.symbol.toUpperCase()===R.q.toUpperCase())?`<div class="row" style="margin:8px 0 0"><span class="mut">Sabes o símbolo do Yahoo?</span><button class="b pp wadd" data-sym="${esc(R.q.trim())}" data-name="">Seguir «${esc(R.q.trim())}» tal como está</button></div>`:''}`;
   return `<form class="row" id="wform" style="margin-bottom:6px"><input id="wq" value="${esc(S.wQ||'')}" placeholder="Símbolo, ISIN ou nome (ex.: AAPL, VWCE.DE, BTC-EUR, IE00BK5BQT80)" aria-label="Ativo a procurar" style="flex:1;min-width:200px" autocomplete="off"><button class="b pri" type="submit">Procurar</button></form>${res}`;
+}
+// ---------- avisos dos preços-alvo (a verificação e o envio são do servidor: server/alerts.js) ----------
+const newAlerts=()=>((S.alerts&&S.alerts.log)||[]).filter(e=>!e.seen);
+const alertsShown=()=>S.tab==='resumo'||(S.tab==='invs'&&S.sec.invs==='ativos')||(S.tab==='def'&&S.sec.def==='avisos');
+async function loadAlerts(){ const n=newAlerts().length, first=!S.alerts; S.alertsAt=Date.now(); try{ S.alerts=await api('alerts'); }catch(e){ S.alerts={err:e.message,log:[]}; } if(!document.querySelector('.modal')&&alertsShown()&&(newAlerts().length!==n||(first&&S.tab==='def'))) render(); }
+// com a página aberta, vê se há avisos novos quando se volta a ela
+window.addEventListener('focus',()=>{ if(S.dbOk&&S.alerts&&S.alerts.cfg&&S.alerts.cfg.on&&Date.now()-S.alertsAt>5*60e3) loadAlerts(); });
+const alertAt=t=>fdate(isoD(new Date(t)))+' às '+new Date(t).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'});
+const alertRow=e=>`<div class="srow"><div><b>${esc(e.title)}</b><div class="mut">${esc(e.body)} · ${alertAt(e.at)}${e.failed.length?` · <span class="neg">não chegou ao ${e.failed.map(c=>c==='ntfy'?'ntfy':'Discord').join(' nem ao ')}</span>`:''}</div></div></div>`;
+function alertsCard(){ const L=newAlerts(); return L.length?`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Avisos novos</h2><button type="button" class="b" id="alseen">Marcar como vistos</button></div>${L.slice(0,5).map(alertRow).join('')}${L.length>5?`<div class="mut" style="font-size:12px">E mais ${L.length-5}, em Definições › Avisos.</div>`:''}</div>`:''; }
+function vAlertsCfg(){
+  const A=S.alerts; if(!A) return '<div class="card">A carregar…</div>'; if(A.err) return `<div class="card"><div class="warn">${esc(A.err)}</div></div>`;
+  if(!A.enabled) return '<div class="card"><div class="mut">Os avisos precisam das cotações do Yahoo Finance, que estão desligadas neste servidor.</div></div>';
+  const c=A.cfg, sw=(k,on,l)=>`<label class="switch"><input type="checkbox" class="alsw" data-k="${k}" ${on?'checked':''} aria-label="${l}"><span></span></label>`, row=(t,d,x)=>`<div class="srow"><div><b>${t}</b><div class="mut">${d}</div></div>${x}</div>`;
+  const n=wList().filter(w=>Invest.targetsOf(w).length&&!w.mute).length;
+  return `<div class="card"><div class="tgl"><div><b>Avisar quando um preço chega a um alvo</b><div class="mut">O servidor vê os preços mesmo com a página fechada. ${n?`${n} ${n===1?'ativo tem':'ativos têm'} preços-alvo.`:'Ainda não tens preços-alvo: define-os na página de cada ativo, em Investimentos › Ativos.'}</div></div>${sw('on',c.on,'Avisos dos preços-alvo')}</div>
+  ${c.on?`${row('Ver os preços','Os preços do Yahoo podem ter uns minutos de atraso.',`<select id="alevery" aria-label="De quanto em quanto tempo">${[[1,'De hora a hora'],[3,'A cada 3 horas'],[6,'A cada 6 horas'],[12,'A cada 12 horas'],[24,'Uma vez por dia']].map(([v,l])=>`<option value="${v}" ${c.every===v?'selected':''}>${l}</option>`).join('')}</select>`)}
+   ${row('Alvos de compra','Avisar sobre os preços a que queres comprar.',sw('buy',c.buy,'Alvos de compra'))}${row('Alvos de venda','Avisar sobre os preços a que queres vender.',sw('sell',c.sell,'Alvos de venda'))}
+   ${row('Quando entra','O preço chegou ao alvo.',sw('enter',c.enter,'Quando entra'))}${row('Quando sai','O preço voltou a afastar-se do alvo.',sw('leave',c.leave,'Quando sai'))}
+   ${row('Folga para sair','Quanto o preço tem de se afastar do alvo para contar como saída. Evita avisos seguidos quando anda à volta dele.',`<span class="row" style="margin:0;gap:6px;flex:none;flex-wrap:nowrap"><input id="algap" inputmode="decimal" value="${esc(numFmt(c.gap,2))}" style="width:70px" aria-label="Folga em percentagem"> %</span>`)}`:''}</div>
+  ${c.on?`<div class="card"><h2>Onde avisar</h2>${row('Nesta página','No Resumo e em Investimentos › Ativos, sempre.','')}
+   ${row('App de telemóvel','Precisa da app 0.3.0 e de «Avisar neste telemóvel» ligado nela. O telemóvel só pergunta de tempos a tempos: pode chegar com uma hora ou mais de atraso.',sw('phone',c.phone,'App de telemóvel'))}
+   ${row('ntfy','Chega logo ao telemóvel ou ao computador com a app do ntfy. O nome do ativo e os preços passam pelo servidor do ntfy. No ntfy.sh, quem souber o tópico lê os avisos: escolhe um difícil de adivinhar.',sw('ntfy',c.ntfy.on,'ntfy'))}
+   <div class="alch"><input id="nturl" value="${esc(c.ntfy.url)}" placeholder="https://ntfy.sh" aria-label="Servidor do ntfy"><input id="nttopic" value="${esc(c.ntfy.topic)}" placeholder="Tópico" aria-label="Tópico do ntfy" autocomplete="off"><input id="nttoken" type="password" value="${esc(c.ntfy.token)}" placeholder="Chave de acesso (opcional)" aria-label="Chave de acesso do ntfy" autocomplete="new-password"><button type="button" class="b alsave" data-c="ntfy">Guardar</button><button type="button" class="b altest" data-c="ntfy" ${c.ntfy.topic?'':'disabled'}>Testar</button></div>
+   ${row('Discord','Escreve num canal teu. Cria o webhook em Definições do canal › Integrações.',sw('discord',c.discord.on,'Discord'))}
+   <div class="alch"><input id="dsurl" type="password" value="${esc(c.discord.url)}" placeholder="https://discord.com/api/webhooks/…" aria-label="Webhook do Discord" autocomplete="new-password"><button type="button" class="b alsave" data-c="discord">Guardar</button><button type="button" class="b altest" data-c="discord" ${c.discord.url?'':'disabled'}>Testar</button></div></div>
+  <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Últimos avisos</h2><button type="button" class="b" id="alcheck" ${S.alBusy?'disabled':''}>${S.alBusy?'A verificar…':'Verificar agora'}</button></div>
+   <div class="mut" style="font-size:12px">${A.last?'Última verificação: '+alertAt(A.last)+'.':'Ainda não houve nenhuma verificação. A primeira só regista onde estão os preços, sem avisar.'}${A.error?` <span class="neg">${esc(A.error)}</span>`:''}</div>
+   ${A.log.map(alertRow).join('')||'<div class="mut" style="margin-top:8px">Ainda não houve avisos.</div>'}</div>`:''}`;
+}
+function bindAlerts(on){
+  on('.goalerts','click',()=>go('invs','ativos'));
+  const put=async(b,msg)=>{ try{ S.alerts=await api('alerts',{method:'PUT',body:b}); if(msg) toast(msg); }catch(e){ toast(e.message); } render(); };
+  const fields=c=>c==='ntfy'?{url:$('#nturl').value,topic:$('#nttopic').value,token:$('#nttoken').value}:{url:$('#dsurl').value};
+  on('#alseen','click',async()=>{ try{ S.alerts=await api('alerts/seen',{method:'POST',body:{}}); }catch(e){ toast(e.message); } render(); });
+  on('.alsw','change',e=>{ const k=e.target.dataset.k, v=e.target.checked; put(k==='ntfy'||k==='discord'?{[k]:{...fields(k),on:v}}:{[k]:v}); });
+  on('#alevery','change',e=>put({every:+e.target.value})); on('#algap','change',e=>{ const v=num(e.target.value); if(v==null||v<0||v>20){ toast('A folga tem de estar entre 0 e 20%'); return render(); } put({gap:v}); });
+  on('.alsave','click',e=>{ const c=e.currentTarget.dataset.c; put({[c]:fields(c)},'Guardado'); });
+  on('.altest','click',async e=>{ const b=e.currentTarget; b.disabled=true; try{ await api('alerts/test',{method:'POST',body:{channel:b.dataset.c}}); toast('Aviso de teste enviado'); }catch(x){ toast(x.message); } b.disabled=false; });
+  on('#alcheck','click',async()=>{ S.alBusy=true; render(); try{ S.alerts=await api('alerts/check',{method:'POST',body:{}}); }catch(e){ toast(e.message); } S.alBusy=false; render(); });
 }
 // página de um ativo que só se segue (sem posição)
 function vSeguido(sym){
@@ -1797,6 +1838,7 @@ function openWatch(sym,name){
    <button type="button" class="b" id="tgadd" style="margin:0 0 14px">${ico('plus')} Outro alvo</button>
    <label class="mut" for="wn" style="display:block">Nome</label><input id="wn" value="${esc(w.name||'')}" style="width:100%;margin:2px 0 10px">
    <label class="mut" for="wnote">Nota</label><input id="wnote" value="${esc(w.note||'')}" maxlength="300" placeholder="Porque o segues, por exemplo" style="width:100%;margin:2px 0 10px">
+   <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0 10px"><input type="checkbox" id="walert" ${w.mute?'':'checked'}> Avisar quando o preço entrar ou sair destes alvos${S.alerts&&S.alerts.cfg&&!S.alerts.cfg.on?' <span class="mut">(os avisos estão desligados em Definições › Avisos)</span>':''}</label>
    <div class="row" style="justify-content:flex-end;margin:12px 0 0"><button class="b" id="wcancel">Cancelar</button><button class="b pri" id="wsave">Guardar</button></div>`);
   const box=m.querySelector('#tglist'), clean=()=>T.filter(t=>num(t.px)>0).map(t=>({side:t.side,px:num(t.px),g:num(t.g)||0,date:t.date}));
   const hint=(el,t)=>{ const c=Invest.cleanTargets([{side:t.side,px:num(t.px),g:num(t.g)||0,date:t.date}],today())[0]; el.querySelector('.tgnow').textContent=!c?'':c.g?`Hoje: ${money(Invest.targetAt(c,today(),it&&it.splits),ccy)} · daqui a um ano: ${money(Invest.targetAt(c,today(),it&&it.splits)*(1+c.g/100),ccy)}`:'Preço fixo'; el.querySelector('.tgsince').hidden=!c||!c.g; };
@@ -1812,7 +1854,7 @@ function openWatch(sym,name){
   q('#wcancel','click',closeModal);
   q('#wsave','click',async()=>{ if(T.some(t=>String(t.px).trim()&&!(num(t.px)>0))) return toast('Há um alvo com um preço que não é válido');
     w.name=(v('#wn')||'').trim().slice(0,80)||w.name; w.note=(v('#wnote')||'').trim().slice(0,300); if(!w.note) delete w.note;
-    w.targets=Invest.cleanTargets(clean(),today()); delete w.target; if(!w.targets.length) delete w.targets;
+    w.targets=Invest.cleanTargets(clean(),today()); delete w.target; if(!w.targets.length) delete w.targets; if(m.querySelector('#walert').checked) delete w.mute; else w.mute=true;
     if(!old) wList().push(w); closeModal(); await saveSettings(); render(); if(!old){ toast('Passaste a seguir '+sym); loadWatch(false); } });
 }
 function bindWatch(D,on){
@@ -2335,7 +2377,7 @@ function renderFmt(){
 function vDef(D){
   const admin=!!(S.me&&S.me.admin), groups=DEF_GROUPS.filter(g=>!g[2]||admin);
   let sec=S.sec.def; const menuOnly=!sec; if(!groups.some(g=>g[1].some(([k])=>k===sec))) sec='look';
-  const P={perfil:[vAccount,'Nome, palavra-passe e sessão'],look:[vLook,'Estilo, modo, cores e largura. Fica guardado na tua conta.'],moeda:[vMoeda,'A moeda em que vês os totais e os câmbios das outras'],subs:[vSubsCfg,'Os pagamentos que se repetem, mensais e anuais, juntos no Resumo'],
+  const P={perfil:[vAccount,'Nome, palavra-passe e sessão'],look:[vLook,'Estilo, modo, cores e largura. Fica guardado na tua conta.'],moeda:[vMoeda,'A moeda em que vês os totais e os câmbios das outras'],subs:[vSubsCfg,'Os pagamentos que se repetem, mensais e anuais, juntos no Resumo'],avisos:[vAlertsCfg,'Quando o preço de um ativo entra ou sai de um preço-alvo'],
     cot:[vQuotesCfg,'De onde vêm os preços dos títulos e das outras moedas'],disp:[vDevices,'Telemóveis com a app do Mealheiro ligados à tua conta'],ebcfg:[vBankCfg,'Ligação direta aos bancos para ir buscar os movimentos'],mcp:[vMcp,'Chaves para um assistente como o Claude ler e mudar os teus dados'],
     data:[()=>vData(D),'Descarregar e restaurar tudo o que é teu'],wipe:[()=>vWipe(D),'Apagar todos os teus dados'],users:[vUsers,'Contas de quem usa este servidor'],mkt:[vMkt,'Registo dos pedidos ao Yahoo Finance e teste de ligação'],about:[vAbout,'Versão, código e licença']}[sec];
   const title=SUBS.def.find(([k])=>k===sec)[1];
@@ -2840,7 +2882,7 @@ const CART=SUBS.invs.slice(0,4), INV_TABS=[['geral','Carteira'],['ativos','Ativo
 const invTab=s=>s==='fire'?'fire':/^(ativos$|t:|s:)/.test(s||'')?'ativos':'geral';
 const AF_PATH={open:'posicoes',watch:'watchlist',closed:'vendidos'};
 // Definições: um menu por grupos (o grupo Administração só aparece ao administrador)
-const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios'],['subs','Subscrições']]],
+const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios'],['subs','Subscrições'],['avisos','Avisos']]],
   ['Ligações',[['disp','Dispositivos'],['cot','Cotações'],['ebcfg','Bancos (Enable Banking)'],['mcp','Assistentes de IA (MCP)']]],
   ['Dados',[['data','Cópias de segurança'],['wipe','Apagar dados']]],
   ['Administração',[['users','Utilizadores'],['mkt','Diagnóstico do Yahoo']],true],
@@ -2863,7 +2905,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={perf:'desempenho',div:'dividendos',ops:'operacoes',fire:'fire',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
+const SUBPATH={perf:'desempenho',div:'dividendos',ops:'operacoes',fire:'fire',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
 const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
 const subsOf=tab=>tab==='inv'?null:SUBS[tab];
@@ -2977,7 +3019,7 @@ function bind(D){
   on('.subsec','click',e=>go(e.currentTarget.dataset.t,e.currentTarget.dataset.s));
   const goKpi=e=>go(e.currentTarget.dataset.go);
   on('.kpi[data-go]','click',goKpi); on('.kpi[data-go]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goKpi(e); } });
-  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindWatch(D,on); bindFire(D,on);
+  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindWatch(D,on); bindAlerts(on); bindFire(D,on);
   on('.kpi[data-gos]','click',e=>go('mov',e.currentTarget.dataset.gos)); on('.kpi[data-gos]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go('mov',e.currentTarget.dataset.gos); } });
   on('.gocontas','click',e=>{ e.preventDefault(); go('inv','geral'); });
   on('#accnew','click',()=>openAcc(null)); on('#accq','click',()=>refreshAccQuotes());
