@@ -10,6 +10,15 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.41.0 — 2026-12-23
+
+- **Indicadores técnicos no gráfico.** Em Indicadores › Técnicos há FVG com Fibonacci, Bollinger, VWAP, RSI, MACD, estocástico, ATR, ADX, OBV,
+  SAR parabólico e Ichimoku. Os números, as cores e os níveis de cada um mudam-se nas definições dele. Os que não têm a escala do preço
+  ficam num painel próprio, por baixo.
+- **FVG com Fibonacci** marca as falhas entre três velas que ainda não fecharam, com linhas a 50% e a 61,8%. Podes escolher o tamanho mínimo,
+  quantas aparecem e o que as dá por fechadas.
+- Dois modelos novos: «Técnico», com médias, Bollinger, RSI e MACD, e «Múltiplos e FVG», com o corredor, as falhas e o P/E no volume.
+
 ## 0.40.0 — 2026-12-23
 
 - **Desenhar no gráfico.** À esquerda há uma barra com linha de tendência, raio, linha horizontal e vertical, canal, Fibonacci,

@@ -115,3 +115,38 @@ test('os desenhos guardam-se por ativo, fora da árvore, e só os que estão int
   assert.deepStrictEqual(Velas.clean({ mine: { x: T } }).mine.x[0].c.map(n => n.k), ['candle']); assert.strictEqual(Velas.inside(T, g.id), 'des'); assert.deepStrictEqual([Velas.can(g, 'price'), Velas.can(g, 'des'), Velas.can(ok, 'price'), Velas.can(ok, 'des')], [true, false, false, true]);
   const N = Velas.withDes(Velas.TPL.Simples(), g); assert.strictEqual(Velas.des(N), g); assert.strictEqual(Velas.des(Velas.bare(N, true)).c.length, 0); assert.strictEqual(Velas.prune(Velas.bare(N, true))[0].c[0].des, true);
 });
+
+// série de exemplo da StockCharts para o RSI de 14
+const RSI = [44.3389, 44.0902, 44.1497, 43.6124, 44.3278, 44.8264, 45.0955, 45.4245, 45.8433, 46.0826, 45.8931, 46.0328, 45.614, 46.282, 46.282, 46.0028, 46.0328, 46.4116, 46.2222, 45.6439];
+const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) <= e, `${a} em vez de ${b}`), ohlcv = L => L.map(([high, low, close, volume = 1, d0 = '2026-01-05'], i) => ({ timestamp: i, d0, d1: d0, open: close, high, low, close, volume }));
+test('RSI, MACD e Bollinger', () => {
+  const r = Velas.rsi(RSI, 14); assert.deepStrictEqual([r.length, r[13]], [RSI.length, null]); [70.53, 66.32, 66.55, 69.41, 66.36, 57.97].forEach((v, i) => near(r[14 + i], v, 0.06));
+  assert.deepStrictEqual([Velas.rsi([1, 2, 3], 2)[2], Velas.rsi([1, 1, 1], 2)[2], Velas.rsi([3, 2, 1], 2)[2], Velas.rsi([], 2)], [100, 50, 0, []]);
+  const A = Array.from({ length: 60 }, (_, i) => i), m = Velas.macd(A, 12, 26, 9); assert.deepStrictEqual([m.m[24], m.s[32]], [null, null]); near(m.m[25], 7); near(m.s[33], 7); near(m.h[40], 0);   // numa reta, cada média anda atrasada (n - 1) / 2
+  const b = Velas.boll([1, 2, 3, 4, 5], 5, 2); assert.strictEqual(b.mid[4], 3); near(b.up[4], 3 + 2 * Math.sqrt(2)); near(b.lo[4], 3 - 2 * Math.sqrt(2)); assert.strictEqual(b.up[3], null);
+});
+test('ATR, ADX, estocástico, OBV e VWAP', () => {
+  const B = ohlcv([[10, 8, 9, 10], [12, 9, 11, 20], [11, 10, 10, 30], [15, 12, 14, 40]]);
+  // amplitudes: 2, 3, 1 e 5 (a última conta desde o fecho anterior)
+  const a = Velas.atr(B, 2); assert.strictEqual(a[0], null); near(a[1], 2.5); near(a[2], 1.75); near(a[3], 3.375);
+  const s = Velas.stoch(B, 2, 1, 2); near(s.k[1], 75); near(s.k[2], 100 / 3); near(s.k[3], 80); near(s.d[2], (75 + 100 / 3) / 2); assert.strictEqual(s.d[1], null);
+  assert.deepStrictEqual(Velas.obv(B), [0, 20, -10, 30]); assert.deepStrictEqual(Velas.obv(ohlcv([[1, 1, 1, 0]])), [null]);
+  const up = Velas.adx(ohlcv(Array.from({ length: 40 }, (_, i) => [i + 2, i, i + 1])), 14); assert.strictEqual(up.x[26], null); near(up.x[27], 100); near(up.p[14], 50); near(up.m[14], 0);
+  const V = Velas.vwap(ohlcv([[3, 3, 3, 1, '2026-01-05'], [6, 6, 6, 2, '2026-01-05'], [9, 9, 9, 1, '2026-01-06'], [9, 9, 9, 0, '2026-01-12']]), 'D'); assert.deepStrictEqual(V, [3, 5, 9, null]);
+  assert.deepStrictEqual(Velas.vwap(ohlcv([[3, 3, 3, 1, '2026-01-05'], [6, 6, 6, 2, '2026-01-09'], [9, 9, 9, 1, '2026-01-12']]), 'S'), [3, 5, 9]);
+});
+test('SAR muda de lado quando o preço o atravessa, e a nuvem do Ichimoku é o meio dos extremos', () => {
+  const B = ohlcv([...Array.from({ length: 10 }, (_, i) => [i + 11, i + 9, i + 10]), [12, 5, 6], [7, 3, 4]]), s = Velas.sar(B, 0.02, 0.2); assert.strictEqual(s[0], null); assert.ok(s.slice(1, 10).every((v, i) => v.up && v.v <= B[i + 1].low)); assert.deepStrictEqual([s[10].up, s[10].v], [false, 20]); assert.ok(s[11].v >= 12);
+  const k = Velas.ichi(B, 2, 3, 4); assert.deepStrictEqual([k.t[1], k.k[2], k.a[2], k.b[3], k.b[2]], [10.5, 11, 11.25, 11.5, null]);
+});
+test('FVG: a falha entre a 1.ª e a 3.ª vela, até o preço a atravessar', () => {
+  const B = ohlcv([[10, 9, 9.5], [13, 10, 12.5], [14, 12, 13], [13, 9.5, 11], [12, 9, 9.2]]), [z, ...more] = Velas.fvg(B, 0, 'close');
+  assert.deepStrictEqual(z, { i: 2, up: true, hi: 12, lo: 10, end: 4 }); assert.strictEqual(more.length, 0); assert.strictEqual(Velas.fvg(B, 0, 'wick')[0].end, 3); assert.strictEqual(Velas.fvg(B, 20, 'close').length, 0);
+  assert.deepStrictEqual(Velas.fvg(ohlcv([[10, 9, 9], [8, 6, 6], [7, 5, 5]]), 0, 'close'), [{ i: 2, up: false, hi: 9, lo: 7, end: null }]);
+});
+test('cada indicador com painel próprio só vive nele, e o nome acompanha os números', () => {
+  const T = [Velas.pane('Preço', 'price', [Velas.MK.candle(), Velas.MK.rsi(), Velas.MK.bb()]), Velas.pane('RSI', 'rsi', [Velas.MK.rsi(7.4), Velas.MK.vol(), Velas.MK.macd()]), Velas.pane('X', 'constructor', [])], o = Velas.cleanTree(T);
+  assert.deepStrictEqual(o.map(p => [p.fam, p.c.map(n => n.k)]), [['price', ['candle', 'bb']], ['rsi', ['rsi']]]); assert.strictEqual(o[1].c[0].per, 7);
+  assert.deepStrictEqual([Velas.auto({ ...Velas.MK.bb(), dev: 2.5 }), Velas.auto(Velas.MK.ma(21, 's1', 'ema')), Velas.auto(Velas.MK.vwap())], ['Bollinger 20, 2,5', 'Exponencial 21', null]);
+  for (const k of Object.keys(Velas.TPL)) { const t = Velas.TPL[k](); assert.deepStrictEqual(Velas.cleanTree(t), t, k); Velas.walk(t, n => { if (Velas.auto(n)) assert.strictEqual(n.n, Velas.auto(n)); }); }
+});
