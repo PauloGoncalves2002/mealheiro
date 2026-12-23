@@ -609,7 +609,7 @@ async function apiCall(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','candles','dcf'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','candles','dcf','grafs'];
 async function initDb(){
   try{
     const st=await api('state');
@@ -1381,7 +1381,7 @@ function invOps(D,ws,key){ const out=[];
 function opsTable(L){ return L.length?`<div class="tw"><table><thead><tr><th>Data</th><th>Título</th><th>Conta</th><th>Operação</th><th class="n">Quantidade</th><th class="n">Preço</th><th class="n">Total</th></tr></thead><tbody>
   ${L.map(o=>`<tr><td>${fdate(o.date)}</td><td><button type="button" class="mopen tgo" data-k="${esc(o.key)}">${esc(o.name.slice(0,40))}</button></td><td>${esc(o.acc.name)}</td><td><span class="pill">${o.qty>0?'Compra':'Venda'}</span>${o.note?` <span class="mut">${esc(o.note)}</span>`:''}</td><td class="n">${numFmt(Math.abs(o.qty),6)}</td><td class="n">${o.price!=null?money(o.price,o.ccy):'–'}</td><td class="n ${o.total!=null?cls(o.total):''}">${o.total!=null?money(o.total,o.tccy):'–'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="mut">Sem operações.</div>'; }
 function vInvs(D){
-  const sec=S.sec.invs||'geral'; if(sec==='fire') return vFire(D); if(sec.startsWith('s:')) return vSeguido(sec.slice(2));
+  const sec=S.sec.invs||'geral'; if(sec==='fire') return ferrNav('fire')+vFire(D); if(sec==='graf') return ferrNav('graf')+vGraf(D); if(sec.startsWith('s:')) return vSeguido(sec.slice(2));
   const accs=invAccs(), ws=accs.map(a=>D.wallet.find(w=>w.a.id===a.id)).filter(Boolean);
   if(sec==='ativos') return vAtivos(D,ws);
   if(!ws.length) return emptyBox('Ainda sem contas de investimento','Importa as transações da DEGIRO ou cria uma conta de investimento no Património para registares operações à mão.','#goimp Importar');
@@ -1652,7 +1652,7 @@ function accSeries(D,w){
 // ---------- Investimentos › Ativos: a watchlist (ativos que se seguem, com as cotações do Yahoo na moeda de cada um)
 // junta-se às posições abertas e fechadas ----------
 const wList=()=>Array.isArray(S.settings.watchlist)?S.settings.watchlist:(S.settings.watchlist=[]);
-const wShown=()=>S.tab==='invs'&&/^(ativos$|s:|t:)/.test(S.sec.invs||'');
+const wShown=()=>S.tab==='invs'&&/^(ativos$|graf$|s:|t:)/.test(S.sec.invs||'');
 const seguido=sym=>sym?wList().find(w=>w.sym.toUpperCase()===sym.toUpperCase()):null;
 // símbolo de uma posição: o do Yahoo na DEGIRO, o que se escreveu nos outros ativos
 const symOf=x=>x.dg?(S.settings.quotes[x.dg.isin]||{}).sym||yOver(x.dg.isin):x.asset&&x.asset.sym||'';
@@ -1946,6 +1946,107 @@ function bindValor(on){
     if(v==null||(l?v<l[0]||v>l[1]:!(v>0))){ toast(l?`Escreve um número entre ${l[0]} e ${l[1]}`:'O fluxo de partida tem de ser maior do que zero'); e.target.value=e.target.defaultValue; return; } put(k,l?v:v*1e6); });
   on('.dcfr','click',e=>put(e.currentTarget.dataset.k,null));
 }
+// ---------- Ferramentas › Gráficos de empresas (dados e fórmulas em public/graf.js) ----------
+const grafs=()=>Graf.clean(S.settings.grafs);
+const GTPL=[['Crescimento e margens',[['Receitas','bar'],['Fluxo de caixa livre','bar'],['Margem operacional','line'],['Margem de fluxo livre','line']]],['Avaliação',[['P/E','line'],['Preço / fluxo livre','line'],['Lucro por ação','bar']]],['Rentabilidade',[['ROE','line'],['ROIC','line'],['Margem líquida','line']]]];
+const gser=(co,k,t,c)=>({co,k,t,c});
+// empresas à mão: as que se têm ou seguem e que têm símbolo nos EUA
+function grafCos(D){ const out=new Map(), put=(sym,name)=>{ if(!Fund.hasAccounts(sym)) return; const us=secSym(sym); if(us&&!out.has(us)) out.set(us,name||us); };
+  for(const w of D.wallet) if(accKind(w.a)==='invest') for(const x of invSecs(D,w).filter(x=>x.open).sort((a,b)=>(b.val||0)-(a.val||0))) put(symOf(x),x.name);
+  for(const w of wList()) put(w.sym,w.name); return out; }
+// preço nos EUA desde 2009 (para os múltiplos de cada ano)
+async function loadGpx(us){ const P=S.gpx=S.gpx||{}; if(P[us]) return; P[us]={busy:true}; try{ P[us]=(await api('market/watch',{method:'POST',body:{items:[{symbol:us,from:'2009-01-01'}]}})).items[us]||{}; }catch(e){ P[us]={error:e.message}; } if(wShown()) render(); }
+// linhas de uma empresa para o gráfico, ou {msg} enquanto não há
+function grafRows(us,q){
+  const C=(S.co||{})[us], P=(S.gpx||{})[us]; if(!C) setTimeout(()=>loadCompany(us),0); if(!P) setTimeout(()=>loadGpx(us),0);
+  if(!C||C.busy) return {msg:'a pedir as contas…'}; if(C.need) return {need:true}; if(!C.annual) return {msg:C.none||C.err||'sem contas'}; if(!P||P.busy) return {msg:'a obter o preço…'};
+  let px=P.prices||[]; if(px.length&&P.currency!==C.ccy){ const x=(S.fxs||{})[C.ccy+P.currency]; if(!x) setTimeout(()=>loadFx(C.ccy,P.currency),0); const L=(x&&x.L)||[]; let i=0; px=L.length?px.filter(p=>p[0]>=L[0][0]).map(([d,p])=>{ while(i+1<L.length&&L[i+1][0]<=d) i++; return [d,p/L[i][1]]; }):[]; }
+  return {C,name:C.name,ccy:C.ccy,noPx:!px.length,rows:Graf.rows(C,P.splits,px,q&&C.quarters.length>0)};
+}
+const gfmt=(v,f)=>v==null?'–':f==='p'?numFmt(v,1)+'%':f==='x'?numFmt(v,1)+'×':f==='d'?numFmt(v,2):f==='b'?numFmt(v,0):bigN(v);
+const gper=(k,q)=>q?k.slice(5)+'T '+k.slice(2,4):k;
+// um painel por unidade: nunca dois eixos no mesmo gráfico
+function grafPanel(u,L,K,q,multi){
+  const phone=innerWidth<600, W=phone?350:760, H=multi?(phone?180:210):(phone?240:300), l=phone?44:58, r=6, T=10, B=22, n=K.length, bars=L.filter(s=>s.t==='bar'), lines=L.filter(s=>s.t!=='bar'), all=L.flatMap(s=>s.v).filter(v=>v!=null);
+  let lo=Math.min(...all), hi=Math.max(...all); if(bars.length||(lo>0&&lo<hi*.5)) lo=Math.min(0,lo); if(bars.length) hi=Math.max(0,hi); if(lo===hi){ hi+=1; lo-=1; }
+  const nice=x=>{ const p=Math.pow(10,Math.floor(Math.log10(x))), z=x/p; return (z<=1?1:z<=2?2:z<=2.5?2.5:z<=5?5:10)*p; }, st=nice((hi-lo)/4); lo=Math.floor(lo/st+1e-9)*st; hi=Math.ceil(hi/st-1e-9)*st;
+  const Y=v=>T+(H-T-B)*(hi-v)/(hi-lo), cw=(W-l-r)/n, X=i=>l+cw*(i+.5), ticks=[]; for(let v=lo;v<=hi+st/9;v+=st) ticks.push(Math.abs(v)<st/99?0:v);
+  const bw=Math.min(26,cw*.76/Math.max(1,bars.length)), every=Math.ceil(n/(phone?5:10)), dc=[0,1,2].find(i=>Math.abs(st*10**i-Math.round(st*10**i))<1e-6)??2, tf=v=>L[0].u==='d'?numFmt(v,dc):L[0].u==='p'?numFmt(v,dc)+'%':L[0].u==='x'?numFmt(v,dc)+'×':L[0].u==='b'?numFmt(v,0):bigN(v);
+  return `<div class="mut" style="font-size:12px;margin:10px 0 2px">${esc(u)}</div><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(u+': '+L.map(s=>s.label).join(', '))}. Os valores estão na tabela por baixo.">
+   ${ticks.map(v=>`<line class="gl" x1="${l}" x2="${W-r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" ${v===0?'style="stroke:var(--t2)"':''}/><text x="${l-6}" y="${(Y(v)+3.5).toFixed(1)}" text-anchor="end">${tf(v)}</text>`).join('')}
+   ${bars.map((s,j)=>s.v.map((v,i)=>v==null?'':`<rect x="${(X(i)+bw*(j-bars.length/2)+(bw>4?1:.2)).toFixed(1)}" width="${Math.max(.8,bw-(bw>4?2:.4)).toFixed(1)}" y="${Math.min(Y(v),Y(0)).toFixed(1)}" height="${Math.max(1,Math.abs(Y(v)-Y(0))).toFixed(1)}" rx="${bw>8?2:0}" fill="var(--g${s.c})"/>`).join('')).join('')}
+   ${lines.map(s=>{ let d='', pen=false; s.v.forEach((v,i)=>{ if(v==null){ pen=false; return; } d+=(pen?'L':'M')+X(i).toFixed(1)+','+Y(v).toFixed(1); pen=true; }); return `<path d="${d}" fill="none" stroke="var(--g${s.c})" stroke-width="2.2" stroke-linejoin="round"/>${s.v.map((v,i)=>v==null||(n>24&&s.v[i-1]!=null&&s.v[i+1]!=null)?'':`<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="${n>24?2:3.5}" fill="var(--g${s.c})" stroke="var(--surface)" stroke-width="1.5"/>`).join('')}`; }).join('')}
+   ${K.map((k,i)=>`${(n-1-i)%every===0?`<text x="${X(i).toFixed(1)}" y="${H-5}" text-anchor="middle">${esc(gper(k,q))}</text>`:''}<rect x="${(X(i)-cw/2).toFixed(1)}" y="0" width="${cw.toFixed(1)}" height="${H}" fill="transparent" data-tip="${esc(gper(k,q)+L.map(s=>`\n${s.label}: ${gfmt(s.v[i],s.u)}`).join(''))}"/>`).join('')}</svg>`;
+}
+const gname=n=>String(n||'').replace(/,? (inc|corp|corporation|co|ltd|plc|n\.?v|s\.?e|s\.?a)\.?$/i,'').slice(0,28);
+function vGraf(D){
+  const St=grafs(), g=St.list.find(x=>x.id===S.gId)||St.list[0]||null, COS=grafCos(D), E=S.gE=S.gE||{tab:'data',q:'',nm:'',fx:'',f:'p'}; S.gId=g?g.id:null;
+  const chips=`<div class="gpick">${St.list.map(x=>`<button type="button" class="b pp ggo${g&&x.id===g.id?' on':''}" data-id="${esc(x.id)}" ${g&&x.id===g.id?'aria-pressed="true"':''}>${esc(x.name)}</button>`).join('')}<button type="button" class="b pp" id="gnew">${ico('plus')} Novo gráfico</button></div>`;
+  const sub='Compara contas, margens e múltiplos de várias empresas, com as tuas fórmulas.';
+  const adder=(on,all)=>`<div class="gpick">${all.map(([us,n])=>`<button type="button" class="b pp gco${on.includes(us)?' on':''}" data-co="${esc(us)}" aria-pressed="${on.includes(us)}">${esc(gname(((S.co||{})[us]||{}).name||n))}</button>`).join('')}<form id="gcof" class="row" style="margin:0;gap:6px"><input id="gcos" placeholder="Outro símbolo (ex.: MSFT)" aria-label="Símbolo nos EUA de outra empresa" style="width:190px" autocomplete="off"><button class="b pp" type="submit">Juntar</button></form></div>`;
+  if(!g){ const pick=S.gCo||[...COS.keys()][0]||'', all=[...COS]; if(pick&&!COS.has(pick)) all.push([pick,pick]);
+    return pageHead('Gráficos de empresas',{sub})+`<div class="card"><h2>Começar um gráfico</h2><p class="mut" style="margin-top:0">Escolhe uma empresa cotada nos EUA e um ponto de partida. Depois podes juntar outras empresas, outros dados e fórmulas.</p>${adder([pick],all)}
+     <div class="gpick" style="margin-bottom:0">${GTPL.map(([n],i)=>`<button type="button" class="b gtpl" data-i="${i}" ${pick?'':'disabled'}>${n}</button>`).join('')}<button type="button" class="b gtpl" data-i="-1" ${pick?'':'disabled'}>Em branco</button></div></div>`; }
+  const defs=Graf.defs(St.own), on=g.cos, used=[...new Set([...g.s.map(s=>s.co),...on])], R=Object.fromEntries(used.map(c=>[c,grafRows(c,g.q)])), all=[...COS]; for(const c of used) if(!COS.has(c)) all.push([c,(R[c]&&R[c].name)||c]);
+  if(used.some(c=>R[c].need)) return pageHead('Gráficos de empresas',{sub})+contasGate(used.find(c=>R[c].need));
+  const nm=c=>gname((R[c]&&R[c].name)||COS.get(c)||c), one=new Set(g.s.map(s=>s.co)).size<2, noQ=g.q?used.filter(c=>R[c].C&&!R[c].C.quarters.length):[];
+  // períodos: os de todas as empresas, os últimos n anos
+  let K=[...new Set(used.filter(c=>R[c].rows&&!noQ.includes(c)).flatMap(c=>R[c].rows.map(r=>r.k)))].sort(); if(g.n!==99) K=K.slice(-g.n*(g.q?4:1));
+  const L=g.s.map((s,j)=>{ const d=defs[s.k], x=R[s.co], ok=d&&x&&x.rows&&!noQ.includes(s.co); let v=K.map(()=>null);
+    if(ok){ const V=Graf.values(x.rows,s.k,defs,g.q), at=Object.fromEntries(x.rows.map((r,i)=>[r.k,V[i]])); v=K.map(k=>at[k]==null?null:at[k]); if(g.base) v=Graf.base100(v); }
+    const u=g.base?'b':d?d.f:'n', ccy=x&&x.ccy||''; return {...s,j,v,u,label:one?s.k:s.k+', '+nm(s.co),unit:u==='b'?'Primeiro valor de cada série = 100':u==='m'?'Dinheiro, em '+ccy:u==='d'?'Por ação, em '+ccy:Graf.FORMATS[u]+(u==='n'?' (ações ou fórmulas)':''),msg:!d?'esta fórmula já não existe':noQ.includes(s.co)?'só tem contas anuais':x&&x.msg||''}; });
+  const vis=L.filter(s=>!s.off&&s.v.some(v=>v!=null)), units=[...new Set(vis.map(s=>s.unit))];
+  const chgOf=s=>{ const a=s.v.findIndex(v=>v!=null), b=s.v.length-1-[...s.v].reverse().findIndex(v=>v!=null); if(a<0||b<=a) return '–'; const x=s.v[a], y=s.v[b], yrs=(b-a)/(g.q?4:1); return s.u==='p'?(Math.abs(y-x)<.05?'':y>x?'+':'−')+numFmt(Math.abs(y-x),1)+' p.p.':x>0&&y>0&&yrs>=1?chg(Math.pow(y/x,1/yrs)-1):'–'; };
+  const table=L.length?`<div class="tw gscr"><table class="gtab"><thead><tr><th>Série</th><th>Desenho</th>${K.map(k=>`<th class="n">${esc(gper(k,g.q))}</th>`).join('')}<th class="n" data-tip="Crescimento médio por ano. Nas percentagens, a diferença entre o primeiro e o último valor, em pontos.">Variação</th><th></th></tr></thead><tbody>
+   ${L.map(s=>`<tr class="${s.off?'off':''}"><td><button type="button" class="mopen gs goff" data-j="${s.j}" aria-pressed="${!s.off}" title="${s.off?'Mostrar':'Esconder'}"><span class="gsw" style="background:${s.off?'var(--line)':`var(--g${s.c})`}"></span><span>${esc(s.k)}${one?'':`<small class="mut" style="display:block">${esc(nm(s.co))}</small>`}</span></button></td>
+    <td><select class="gty" data-j="${s.j}" aria-label="Como desenhar ${esc(s.label)}"><option value="bar">Barras</option><option value="line" ${s.t==='line'?'selected':''}>Linha</option></select></td>${s.msg?`<td colspan="${K.length+1}" class="mut">${esc(s.msg)}</td>`:K.map((k,i)=>`<td class="n ${s.v[i]<0?'neg':''}">${gfmt(s.v[i],s.u)}</td>`).join('')+`<td class="n"><b>${chgOf(s)}</b></td>`}<td><button type="button" class="lk gdel" data-j="${s.j}" aria-label="Tirar ${esc(s.label)}">Tirar</button></td></tr>`).join('')}</tbody></table></div>`:'';
+  const px=vis.length||L.length?used.filter(c=>R[c].rows&&R[c].noPx&&L.some(s=>s.co===c&&/^(Preço|P\/E|Capit|Retorno do fluxo)/.test(s.k))):[];
+  // o que se pode juntar
+  const t=E.q.trim().toLowerCase(), GR={}; for(const d of Object.values(defs)) if(!t||d.k.toLowerCase().includes(t)) (GR[d.g]=GR[d.g]||[]).push(d); const isFx=E.tab==='fx', has=k=>on.length>0&&on.every(c=>g.s.some(s=>s.co===c&&s.k===k));
+  const dataList=Object.entries(GR).map(([gr,A])=>`<div class="mut" style="font-size:12px">${gr}</div><div class="gpick">${A.map(d=>`<button type="button" class="b pp gdat${!isFx&&has(d.k)?' on':''}" data-k="${esc(d.k)}" ${isFx?'':`aria-pressed="${has(d.k)}"`}>${esc(d.k)}</button>`).join('')}</div>`).join('')||'<div class="mut">Nenhum dado com esse nome.</div>';
+  const own=Object.keys(St.own);
+  return pageHead('Gráficos de empresas',{sub})+chips+`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(g.name)}</h2><div class="row" style="gap:12px;margin:0"><button type="button" class="lk" id="gren">Mudar nome</button><button type="button" class="lk" id="grm">Apagar</button></div></div>
+   <div class="row" style="gap:8px">${seg('Período',[['a','Anual'],['q','Trimestral']],g.q?'q':'a','gq')}${seg('Quanto mostrar',[['3','3 anos'],['5','5 anos'],['10','10 anos'],['99','Tudo']],String(g.n),'gn')}${seg('Escala',[['v','Valores'],['b','Base 100']],g.base?'b':'v','gb')}</div>
+   ${units.length?units.map(u=>grafPanel(u,vis.filter(s=>s.unit===u),K,g.q,units.length>1)).join(''):`<div class="mut" style="padding:24px 0">${L.length?(L.some(s=>/…$/.test(s.msg))?'A obter os dados…':'Nenhuma série com valores neste período.'):'Escolhe dados aqui em baixo para começar.'}</div>`}
+   ${table}${px.length?`<div class="mut" style="font-size:12px;margin-top:6px">Sem preço para ${esc(px.map(nm).join(', '))}: os múltiplos não aparecem.</div>`:''}</div>
+  <div class="card"><h2>Juntar ao gráfico</h2><div class="mut" style="font-size:12px">Empresas a que se aplica</div>${adder(on,all)}${used.filter(c=>R[c].msg&&on.includes(c)).map(c=>`<div class="mut" style="font-size:12px;margin-bottom:6px">${esc(nm(c))}: ${esc(R[c].msg)}</div>`).join('')}
+   ${seg('O que juntar',[['data','Dados'],['fx','Fórmula']],isFx?'fx':'data','gtab2')}
+   ${isFx?`<div style="margin-top:10px"><div class="row" style="gap:8px;align-items:flex-end"><div style="flex:1 1 180px"><label class="mut" for="gfn" style="font-size:12px;display:block">Nome</label><input id="gfn" maxlength="50" value="${esc(E.nm)}" placeholder="ex.: Regra dos 40" style="width:100%"></div><div><label class="mut" for="gff" style="font-size:12px;display:block">Mostrar como</label><select id="gff">${Object.entries(Graf.FORMATS).map(([k,l])=>`<option value="${k}" ${E.f===k?'selected':''}>${l}</option>`).join('')}</select></div></div>
+     <label class="mut" for="gfx" style="font-size:12px;display:block;margin-top:8px">Fórmula</label><textarea id="gfx" rows="2" maxlength="500" spellcheck="false" placeholder="ex.: cresc([Receitas]) + [Margem de fluxo livre]" style="width:100%">${esc(E.fx)}</textarea><div id="gprev" class="mut" style="font-size:13px;margin:4px 0 8px" aria-live="polite"></div>
+     <div class="row" style="gap:8px"><button type="button" class="b pri" id="gsave">Guardar e juntar</button>${own.length?`<span class="mut" style="font-size:12px">As minhas:</span>${own.map(k=>`<button type="button" class="b pp gown" data-k="${esc(k)}">${esc(k)}</button>`).join('')}`:''}${St.own[E.nm.trim()]?'<button type="button" class="lk" id="gowndel">Apagar esta fórmula</button>':''}</div>
+     <details style="margin:8px 0"><summary class="lk" style="display:inline-block">O que posso escrever</summary><div class="mut" style="font-size:13px">Os dados vão entre [ ], com + − * / ^, parêntesis e < >. As funções separam os valores com «;»:<br>${Object.values(Graf.FN).map(x=>esc(x[2])).join('<br>')}</div></details></div>`:''}
+   <input type="search" id="gq" value="${esc(E.q)}" placeholder="Procurar um dado" aria-label="Procurar um dado" style="width:100%;margin:10px 0"><div class="mut" style="font-size:12px;margin-bottom:6px">${isFx?'Toca num dado para o pôr na fórmula.':'Toca num dado para o pôr ou tirar do gráfico.'} ${g.s.length} de ${Graf.MAX} séries.</div><div id="gdl">${dataList}</div></div>
+  <div class="mut" style="font-size:12px">Fonte: contas entregues à SEC e preços do Yahoo, na moeda das contas de cada empresa. ${g.q?'Cada trimestre é o do calendário a que pertence a maior parte dos dias. O P/E e os outros múltiplos usam os últimos 12 meses.':'Cada ano é o ano fiscal da empresa e o preço é o do último dia desse ano.'}</div>`;
+}
+function bindGraf(D,on){
+  if(S.tab!=='invs'||S.sec.invs!=='graf') return;
+  const E=S.gE, St=grafs(), g=St.list.find(x=>x.id===S.gId), defs=Graf.defs(St.own), save=()=>{ S.settings.grafs=St; render(); return saveSettings(); };
+  const free=L=>[...Array(Graf.MAX).keys()].find(i=>!L.some(s=>s.c===i));
+  const join=k=>{ if(!g.cos.length){ toast('Escolhe pelo menos uma empresa'); return false; } const f=(defs[k]||{}).f; for(const co of g.cos){ if(g.s.some(s=>s.co===co&&s.k===k)) continue; const c=free(g.s); if(c==null){ toast(`Cada gráfico leva até ${Graf.MAX} séries. Tira uma para juntar outra.`); return true; } g.s.push(gser(co,k,f==='p'||f==='x'?'line':'bar',c)); } return true; };
+  const add=(name,co,L)=>{ const x={id:rid('g_'),name,q:false,n:5,base:false,cos:co?[co]:[],s:L.map(([k,t],i)=>gser(co,k,t,i))}; St.list.push(x); S.gId=x.id; return save(); };
+  on('.ggo','click',e=>{ S.gId=e.currentTarget.dataset.id; render(); });
+  on('.gtpl','click',e=>{ const t=GTPL[+e.currentTarget.dataset.i], co=S.gCo||[...grafCos(D).keys()][0]; add(t?t[0]:'O meu gráfico',co,t?t[1]:[]); });
+  on('#gnew','click',()=>{ const co=g&&g.cos[0]||[...grafCos(D).keys()][0]||''; const {q,m}=modal(`<h2>Novo gráfico</h2><label class="mut" for="gnn">Nome</label><input id="gnn" maxlength="60" placeholder="ex.: Comparar margens" style="width:100%;margin:2px 0 10px"><label class="mut" for="gnt">Começar com</label><select id="gnt" style="width:100%;margin:2px 0 10px"><option value="-1">Em branco</option>${GTPL.map(([n],i)=>`<option value="${i}">${n}</option>`).join('')}</select><div class="row" style="justify-content:flex-end;margin:12px 0 0"><button class="b" id="gnc">Cancelar</button><button class="b pri" id="gnok">Criar</button></div>`); m.querySelector('#gnn').focus();
+    q('#gnc','click',closeModal); q('#gnok','click',()=>{ const t=GTPL[+m.querySelector('#gnt').value], n=m.querySelector('#gnn').value.trim()||(t?t[0]:'O meu gráfico'); closeModal(); add(n,co,t?t[1]:[]); }); });
+  on('#gcof','submit',e=>{ e.preventDefault(); const v=$('#gcos').value.trim().toUpperCase(); if(!/^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(v)) return toast('Escreve o símbolo que a empresa tem nos EUA'); if(!g){ S.gCo=v; return render(); } if(!g.cos.includes(v)){ if(g.cos.length>=12) return toast('No máximo 12 empresas'); g.cos.push(v); } save(); });
+  on('.gco','click',e=>{ const c=e.currentTarget.dataset.co; if(!g){ S.gCo=c; return render(); } if(g.cos.includes(c)) g.cos=g.cos.filter(x=>x!==c); else g.cos.push(c); save(); });
+  if(!g) return;
+  on('#gren','click',()=>{ const {q,m}=modal(`<h2>Mudar o nome</h2><input id="gnn" maxlength="60" value="${esc(g.name)}" aria-label="Nome do gráfico" style="width:100%"><div class="row" style="justify-content:flex-end;margin:12px 0 0"><button class="b" id="gnc">Cancelar</button><button class="b pri" id="gnok">Guardar</button></div>`); m.querySelector('#gnn').focus(); q('#gnc','click',closeModal); q('#gnok','click',()=>{ g.name=m.querySelector('#gnn').value.trim().slice(0,60)||g.name; closeModal(); save(); }); });
+  on('#grm','click',()=>{ if(!confirm(`Apagar o gráfico «${g.name}»?`)) return; St.list=St.list.filter(x=>x!==g); S.gId=null; save(); });
+  on('.gq','click',e=>{ g.q=e.currentTarget.dataset.v==='q'; save(); }); on('.gn','click',e=>{ g.n=+e.currentTarget.dataset.v; save(); }); on('.gb','click',e=>{ g.base=e.currentTarget.dataset.v==='b'; save(); });
+  on('.goff','click',e=>{ const s=g.s[+e.currentTarget.dataset.j]; if(s.off) delete s.off; else s.off=true; save(); }); on('.gty','change',e=>{ g.s[+e.target.dataset.j].t=e.target.value; save(); }); on('.gdel','click',e=>{ g.s.splice(+e.currentTarget.dataset.j,1); save(); });
+  on('.gtab2','click',e=>{ E.tab=e.currentTarget.dataset.v; render(); });
+  on('#gq','input',e=>{ E.q=e.target.value; const p=e.target.selectionStart; render(); const i=$('#gq'); if(i){ i.focus(); i.setSelectionRange(p,p); } });
+  const fx=$('#gfx'), prev=()=>{ const el=$('#gprev'); if(!el) return; if(!E.fx.trim()){ el.textContent=''; return; } const bad=Graf.check(E.fx,defs,E.nm.trim()); if(bad){ el.textContent=bad+'.'; el.className='neg'; return; } el.className='mut';
+    const co=g.cos.find(c=>{ const x=grafRows(c,g.q); return x.rows; }), x=co&&grafRows(co,g.q); if(!x){ el.textContent='A fórmula está bem escrita.'; return; } const V=Graf.formula(x.rows,E.fx,null,defs,g.q); el.textContent=gname(x.name)+': '+x.rows.map((r,i)=>[r.k,V[i]]).slice(-4).map(([k,v])=>gper(k,g.q)+' '+gfmt(v,E.f)).join(' · '); };
+  if(fx){ prev(); on('#gfx','input',()=>{ E.fx=fx.value; prev(); }); on('#gfn','input',e=>{ E.nm=e.target.value; prev(); }); on('#gff','change',e=>{ E.f=e.target.value; prev(); });
+    on('.gown','click',e=>{ const k=e.currentTarget.dataset.k; E.nm=k; E.fx=St.own[k].s; E.f=St.own[k].f; render(); });
+    on('#gowndel','click',()=>{ const k=E.nm.trim(), n=St.list.filter(x=>x.s.some(s=>s.k===k)).length, u=Object.entries(St.own).find(([a,d])=>a!==k&&d.s.includes('['+k+']')); if(u) return toast(`A fórmula «${u[0]}» usa esta. Muda-a primeiro.`); if(!confirm(`Apagar a fórmula «${k}»?${n?` Sai também de ${n} ${n===1?'gráfico':'gráficos'}.`:''}`)) return; delete St.own[k]; for(const x of St.list) x.s=x.s.filter(s=>s.k!==k); E.nm=''; E.fx=''; save(); });
+    on('#gsave','click',()=>{ const k=E.nm.trim(), bad=!k?'Dá um nome à fórmula':/[\[\]]/.test(k)||(defs[k]&&!defs[k].own)?'Escolhe outro nome: este já é de um dado ou tem [ ]':Graf.check(E.fx,defs,k); if(bad) return toast(bad); if(!St.own[k]&&Object.keys(St.own).length>=60) return toast('No máximo 60 fórmulas'); St.own[k]={f:E.f,s:E.fx.trim()}; defs[k]={f:E.f}; join(k); save(); }); }
+  on('.gdat','click',e=>{ const k=e.currentTarget.dataset.k; if(E.tab==='fx'){ const a=fx.selectionStart, b=fx.selectionEnd, t='['+k+']'; fx.value=fx.value.slice(0,a)+t+fx.value.slice(b); E.fx=fx.value; fx.focus(); fx.setSelectionRange(a+t.length,a+t.length); return prev(); }
+    if(g.cos.length&&g.cos.every(c=>g.s.some(s=>s.co===c&&s.k===k))) g.s=g.s.filter(s=>!(s.k===k&&g.cos.includes(s.co))); else if(!join(k)) return; save(); });
+  document.querySelectorAll('.gscr').forEach(el=>{ el.scrollLeft=el.scrollWidth; });
+}
 // ---------- avisos dos preços-alvo (a verificação e o envio são do servidor: server/alerts.js) ----------
 const newAlerts=()=>((S.alerts&&S.alerts.log)||[]).filter(e=>!e.seen);
 const alertsShown=()=>S.tab==='resumo'||(S.tab==='invs'&&S.sec.invs==='ativos')||(S.tab==='def'&&S.sec.def==='avisos');
@@ -2004,7 +2105,7 @@ function openWatch(sym,name,extra){
   const n2=v=>v==null||v===''?'':String(v).replace('.',','), T=Invest.targetsOf(w).map(t=>({side:t.side,m:t.m||'',x:t.m==='dcf'?n2(Math.abs(t.x)):n2(t.x),up:t.x>0,px:n2(t.px),g:n2(t.g),date:t.date||today(),px0:n2(t.px)})), canM=hasContas(sym)&&!!secSym(sym); if(extra) T.push({side:'buy',px:'',g:'',date:today(),...extra}); if(!T.length) T.push({side:'buy',px:'',g:'',date:today()});
   const {q,v,m}=modal(`<h2>${esc(old?w.name||sym:name||sym)}</h2>
    <b>Preços-alvo</b> <span class="mut">${esc(ccy?'em '+ccy:'na moeda do ativo')}</span><div id="tglist"></div>
-   <button type="button" class="b" id="tgadd" style="margin:0 0 14px">${ico('plus')} Outro alvo</button>
+   <button type="button" class="b" id="alvoadd" style="margin:0 0 14px">${ico('plus')} Outro alvo</button>
    <label class="mut" for="wn" style="display:block">Nome</label><input id="wn" value="${esc(w.name||'')}" style="width:100%;margin:2px 0 10px">
    <label class="mut" for="wnote">Nota</label><input id="wnote" value="${esc(w.note||'')}" maxlength="300" placeholder="Porque o segues, por exemplo" style="width:100%;margin:2px 0 10px">
    <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0 10px"><input type="checkbox" id="walert" ${w.mute?'':'checked'}> Avisar quando o preço entrar ou sair destes alvos${S.alerts&&S.alerts.cfg&&!S.alerts.cfg.on?' <span class="mut">(os avisos estão desligados em Definições › Avisos)</span>':''}</label>
@@ -2023,7 +2124,7 @@ function openWatch(sym,name,extra){
       el.querySelectorAll('[data-k]').forEach(f=>f.addEventListener('input',()=>{ const k=f.dataset.k; t[k]=f.value; if(k==='m') return draw(); if(k==='date') t.dset=true; if(k==='px'&&!t.dset&&t.px!==t.px0){ t.date=today(); el.querySelector('[data-k=date]').value=t.date; } hint(el,t); }));
       el.querySelector('.tgdel').addEventListener('click',()=>{ T.splice(+el.dataset.i,1); draw(); }); }); };
   draw();
-  q('#tgadd','click',()=>{ if(T.length>=10) return toast('No máximo 10 alvos por ativo'); T.push({side:T.some(t=>t.side==='buy')?'sell':'buy',px:'',g:'',date:today()}); draw(); const L=box.querySelectorAll('[data-k=px]'); L[L.length-1].focus(); });
+  q('#alvoadd','click',()=>{ if(T.length>=10) return toast('No máximo 10 alvos por ativo'); T.push({side:T.some(t=>t.side==='buy')?'sell':'buy',px:'',g:'',date:today()}); draw(); const L=box.querySelectorAll('[data-k=px]'); L[L.length-1].focus(); });
   q('#wcancel','click',closeModal);
   q('#wsave','click',async()=>{ if(T.some(t=>t.m?!Invest.cleanTargets([one(t)],today()).length:String(t.px).trim()&&!(num(t.px)>0))) return toast('Há um alvo com um valor que não é válido');
     w.name=(v('#wn')||'').trim().slice(0,80)||w.name; w.note=(v('#wnote')||'').trim().slice(0,300); if(!w.note) delete w.note;
@@ -3050,11 +3151,13 @@ const NAV=[['resumo','Resumo'],['mov','Movimentos'],['inv','Património'],['invs
 const NAV_IC={resumo:'resumo',mov:'mov',inv:'pat',invs:'invs',imp:'imp',def:'def'};
 const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rendimentos'],['subs','Subscrições']],mov:[['lista','Todos'],['rever','Por rever'],['cat','Categorias'],['tags','Etiquetas'],['rules','Regras']],
   imp:[['imp','Ficheiros'],['bank','Bancos'],['hist','Histórico'],['fmt','Formatos']],
-  invs:[['geral','Resumo'],['perf','Desempenho'],['div','Dividendos'],['ops','Operações'],['ativos','Ativos'],['fire','Calculadora FIRE']],
+  invs:[['geral','Resumo'],['perf','Desempenho'],['div','Dividendos'],['ops','Operações'],['ativos','Ativos'],['graf','Gráficos de empresas'],['fire','Calculadora FIRE']],
   def:null};
 // Investimentos: as quatro primeiras são secções da aba Carteira; a barra só mostra as três abas
-const CART=SUBS.invs.slice(0,4), INV_TABS=[['geral','Carteira'],['ativos','Ativos'],['fire','Ferramentas']];
-const invTab=s=>s==='fire'?'fire':/^(ativos$|t:|s:)/.test(s||'')?'ativos':'geral';
+const CART=SUBS.invs.slice(0,4), INV_TABS=[['geral','Carteira'],['ativos','Ativos'],['graf','Ferramentas']];
+// secções da aba Ferramentas
+const ferrNav=cur=>`<div class="fbar"><nav class="seg snav" aria-label="Ferramentas">${[['graf','Gráficos de empresas'],['fire','Calculadora FIRE']].map(([k,l])=>`<button type="button" class="subsec${cur===k?' on':''}" data-t="invs" data-s="${k}" ${cur===k?'aria-current="page"':''}>${l}</button>`).join('')}</nav></div>`;
+const invTab=s=>s==='fire'||s==='graf'?'graf':/^(ativos$|t:|s:)/.test(s||'')?'ativos':'geral';
 const AF_PATH={open:'posicoes',watch:'watchlist',closed:'vendidos'};
 // Definições: um menu por grupos (o grupo Administração só aparece ao administrador)
 const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios'],['subs','Subscrições'],['avisos','Avisos']]],
@@ -3080,7 +3183,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={perf:'desempenho',div:'dividendos',ops:'operacoes',fire:'fire',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
+const SUBPATH={perf:'desempenho',div:'dividendos',ops:'operacoes',fire:'fire',graf:'graficos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
 const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
 const subsOf=tab=>tab==='inv'?null:SUBS[tab];
@@ -3188,14 +3291,15 @@ function render(){
   try{ localStorage.setItem('fp_ui',JSON.stringify({ser:S.ser,sort:S.sort,gran:S.gran,det:S.det,by:S.by,hid:[...S.hid],segOpen:S.segOpen})); }catch(_){}
 }
 function bind(D){
-  const on=(s,ev,fn)=>document.querySelectorAll(s).forEach(e=>e.addEventListener(ev,fn));
+  // só a página: uma janela ou painel aberto tem os seus próprios botões, e a página pode voltar a desenhar-se por trás
+  const on=(s,ev,fn)=>document.querySelectorAll(s).forEach(e=>{ if(!e.closest('.modal,#panel')) e.addEventListener(ev,fn); });
   on('#side [data-t],#bnav [data-t],#pg [data-t]','click',e=>{ e.preventDefault(); go(e.currentTarget.dataset.t); });
   on('#side .ac','click',e=>{ e.preventDefault(); go(...accDest(e.currentTarget.dataset.acc)); });
   on('#bmore','click',openMore);
   on('.subsec','click',e=>go(e.currentTarget.dataset.t,e.currentTarget.dataset.s));
   const goKpi=e=>go(e.currentTarget.dataset.go);
   on('.kpi[data-go]','click',goKpi); on('.kpi[data-go]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goKpi(e); } });
-  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindValor(on); bindFire(D,on);
+  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindValor(on); bindGraf(D,on); bindFire(D,on);
   on('.kpi[data-gos]','click',e=>go('mov',e.currentTarget.dataset.gos)); on('.kpi[data-gos]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go('mov',e.currentTarget.dataset.gos); } });
   on('.gocontas','click',e=>{ e.preventDefault(); go('inv','geral'); });
   on('#accnew','click',()=>openAcc(null)); on('#accq','click',()=>refreshAccQuotes());

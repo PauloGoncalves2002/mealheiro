@@ -10,6 +10,15 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.34.0 — 2026-12-23
+
+- **Gráficos de empresas.** Em Investimentos › Ferramentas podes comparar várias empresas no mesmo gráfico: receitas, lucros, caixa,
+  margens, rentabilidade, crescimento e múltiplos, por ano ou por trimestre, em barras ou linhas, em valores ou em base 100. Os valores
+  aparecem numa tabela por baixo, e os gráficos ficam guardados.
+- **Fórmulas tuas.** Junta dados numa fórmula, como `cresc([Receitas]) + [Margem de fluxo livre]`, e usa-a em qualquer empresa e gráfico.
+- A calculadora FIRE continua em Ferramentas, agora numa página à parte dos gráficos.
+- Corrigido: o botão «Outro alvo», na janela dos preços-alvo, podia abrir também o painel de criar um grupo de etiquetas.
+
 ## 0.33.0 — 2026-12-23
 
 - **Avaliação das empresas.** A página de cada ativo tem uma aba «Avaliação»: o P/E, o preço / fluxo livre e o preço / vendas mês a mês,
