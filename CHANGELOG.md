@@ -10,6 +10,17 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.37.0 — 2026-12-23
+
+- **Resultados, dividendos e desdobramentos no gráfico.** Aparecem em baixo, com as letras R, D e S. Ao passar por cima vês o lucro por ação
+  e as receitas desse trimestre, com a diferença para o ano anterior, ou o valor do dividendo. Os resultados estão no dia em que as contas
+  foram entregues à SEC.
+- **P/E, preço / fluxo livre e preço / vendas** num painel por baixo do preço, com a mediana do histórico, ou o P/E no painel do volume.
+- **Corredor de múltiplos.** O preço a um múltiplo baixo e a um alto, os habituais de cada ativo ou os que escolheres, com projeção para a
+  frente. Estes indicadores estão em Indicadores › Empresa, e há um modelo novo, «Empresa».
+- As linhas dos alvos por múltiplos e o histórico da Avaliação passam a contar as contas desde o dia em que foram entregues, e não 45 dias
+  depois do fim do trimestre.
+
 ## 0.36.0 — 2026-12-23
 
 - **Super Gráfico.** Em Investimentos › Ferramentas, o gráfico de preço ocupa a página toda e tem ao lado a lista do que tens, segues e já

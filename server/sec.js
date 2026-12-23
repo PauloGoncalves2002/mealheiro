@@ -5,7 +5,7 @@
 const path = require('node:path');
 const Fund = require('../public/fund.js');
 
-const V = 1, DAY = 864e5, TICKER_RE = /^[A-Z0-9][A-Z0-9.-]{0,9}$/;
+const V = 2, DAY = 864e5, TICKER_RE = /^[A-Z0-9][A-Z0-9.-]{0,9}$/;
 class SecError extends Error { constructor(msg, status = 502, extra) { super(msg); this.status = status; Object.assign(this, extra); } }
 
 function create({ readJson, writeJson, dataDir, version = '', contact = '', base = '', now = Date.now, fetchFn = fetch }) {

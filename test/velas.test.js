@@ -34,7 +34,7 @@ test('os modelos guardam-se e voltam iguais', () => {
 });
 
 test('definições estragadas não entram no gráfico', () => {
-  const bad = { tree: [{ k: 'p', fam: 'price', n: 'Preço', c: [{ k: 'ma', per: 9999, color: 'red;background:url(x)', n: '<b>', id: '"x' }, { k: 'inventado' }, { k: 'grid', dir: 'z' }, { k: 'constructor' }, { k: 'g', n: 'G', c: [{ k: 'ops', side: 'sell', op: 5 }] }, null] }, { k: 'p', fam: 'vol', c: [{ k: 'candle' }, { k: 'vol' }] }, { k: 'p', fam: 'vol', c: [] }], view: { log: 'sim', all: true }, mine: { a: [], b: 3 }, fav: 'x' };
+  const bad = { v: 3, tree: [{ k: 'p', fam: 'price', n: 'Preço', c: [{ k: 'ma', per: 9999, color: 'red;background:url(x)', n: '<b>', id: '"x' }, { k: 'inventado' }, { k: 'grid', dir: 'z' }, { k: 'constructor' }, { k: 'g', n: 'G', c: [{ k: 'ops', side: 'sell', op: 5 }] }, null] }, { k: 'p', fam: 'vol', c: [{ k: 'candle' }, { k: 'vol' }] }, { k: 'p', fam: 'vol', c: [] }], view: { log: 'sim', all: true }, mine: { a: [], b: 3 }, fav: 'x' };
   const o = Velas.clean(bad), P = o.tree[0], kinds = P.c.map(n => n.k);
   assert.deepStrictEqual(kinds, ['ma', 'g', 'candle']);   // sem preço, junta-se as velas
   assert.deepStrictEqual([P.c[0].per, P.c[0].color, /^\w+$/.test(P.c[0].id), P.c[1].c[0].op], [50, 's1', true, 1]);
@@ -73,4 +73,18 @@ test('os gráficos já guardados ganham a camada da pré-abertura e do pós-fech
   const t = Velas.TPL.Completo(); Velas.walk(t, n => { if (n.c) n.c = n.c.filter(c => c.k !== 'sess'); }); const n = o => { let c = 0; Velas.walk(o.tree, q => { if (q.k === 'sess') c++; }); return c; };
   const a = Velas.clean({ tree: t, view: { log: true } }); assert.strictEqual(n(a), 1); assert.strictEqual(n(Velas.clean(JSON.parse(JSON.stringify(a)))), 1);
   assert.strictEqual(n(Velas.clean({ tree: t, view: a.view })), 0);   // quem a apagou não a volta a ver
+});
+
+test('os gráficos já guardados ganham os acontecimentos, uma só vez', () => {
+  const ev = o => { const L = []; Velas.walk(o.tree, n => { if (n.k === 'ev') L.push(n.e); }); return L; }, t = Velas.TPL.Completo(); t[0].c = t[0].c.filter(n => n.n !== Velas.EV);
+  const a = Velas.clean({ tree: t, view: { ext: true } }); assert.deepStrictEqual(ev(a), ['res', 'div', 'spl']); assert.deepStrictEqual(ev(Velas.clean(JSON.parse(JSON.stringify(a)))), ['res', 'div', 'spl']);
+  assert.deepStrictEqual(ev(Velas.clean({ v: 3, tree: t })), []);   // quem os apagou não os volta a ver
+});
+test('os múltiplos cabem no painel da avaliação, no do volume e no do preço', () => {
+  const t = Velas.TPL.Empresa(); t[1].c.push(Velas.MK.ma(50, 's1'), Velas.MK.vol()); t[2].c.push(Velas.MK.mult('ps'), Velas.MK.corr('pe'));
+  const o = Velas.cleanTree(t); assert.deepStrictEqual(o.map(p => [p.fam, p.c.map(n => n.k)]).slice(1), [['val', ['mult']], ['vol', ['volma', 'vol', 'mult']]]);
+  assert.strictEqual(Velas.cleanTree([Velas.pane('Preço', 'price', [{ k: 'mult', m: 'x' }, { k: 'corr', m: 'pfcf', lo: -1 }])])[0].c[0].lo, 20);
+});
+test('quartis e mediana, sem as falhas', () => {
+  assert.deepStrictEqual(Velas.stats([null, ...Array.from({ length: 21 }, (_, i) => i)]), { lo: 5, med: 10, hi: 15 }); assert.strictEqual(Velas.stats([1, 2, null]), null);
 });

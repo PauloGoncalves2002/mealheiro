@@ -55,16 +55,24 @@
   // ---------- camadas ----------
   const T = () => St.tree, first = q => X.first(T(), q), find = id => X.find(T(), id), locked = id => X.locked(T(), id), main = () => T().find(p => p.fam === 'price');
   const vis = n => n.on && (!n.tf || n.tf.includes(view.tf)), isPrice = n => n.k === 'candle' || n.k === 'line';
-  const hasVol = () => C.some(b => b.volume), drawn = P => P.fam === 'price' || (vis(P) && hasVol());
+  const hasVol = () => C.some(b => b.volume), drawn = P => P.fam === 'price' || (vis(P) && (P.fam === 'val' ? flat(P).some(({ n }) => series(n).some(v => v != null)) : hasVol() || flat(P).some(({ n }) => n.k === 'mult' && series(n).some(v => v != null))));
   const flat = P => { const out = [], rec = (L, op) => { for (const n of L) if (vis(n)) { if (n.c) rec(n.c, op * n.op); else out.push({ n, op: op * n.op }); } }; if (P && vis(P)) rec(P.c, P.op); return out; };
   const once = (k, f) => { if (!memo.has(k)) memo.set(k, f()); return memo.get(k); }, closes = () => once('c', () => C.map(b => b.close));
   const targets = sd => once('t' + sd, () => (H.targets || []).filter(t => t.side === sd).map(t => ({ name: t.name, step: t.step, v: C.reduce((A, b, i) => { const now = i === C.length - 1; A.push(i && !now && C[i - 1].d1 === b.d1 ? A[i - 1] : t.at(b.d1, now)); return A; }, []) })).filter(t => t.v.some(v => v != null)));
-  const series = n => ({ ma: () => once(n.t + n.per, () => (n.t === 'ema' ? X.ema : X.sma)(closes(), n.per)), line: closes, vol: () => once('v', () => C.map(b => b.volume)), volma: () => once('vm' + n.per, () => X.sma(C.map(b => b.volume), n.per)) }[n.k] || (() => null))();
+  const series = n => ({ ma: () => once(n.t + n.per, () => (n.t === 'ema' ? X.ema : X.sma)(closes(), n.per)), line: closes, vol: () => once('v', () => C.map(b => b.volume)), mult: () => multOf(n.m), volma: () => once('vm' + n.per, () => X.sma(C.map(b => b.volume), n.per)) }[n.k] || (() => null))();
+  // contas da empresa: { per: dia → valores por ação ou null, res: [...] }, ou { msg } enquanto não há. Só se pedem se houver uma
+  // camada que precise delas
+  const co = () => once('co', () => (H.company ? H.company() : null) || { msg: '' }), perOf = (d, m) => { const p = co().per && co().per(d); return (p && p[m]) || null; };
+  const multOf = m => once('x' + m, () => { let d = '', p = null; return C.map(b => { if (b.d1 !== d) { d = b.d1; p = perOf(d, m); } return p ? b.close / p : null; }); });
+  // os múltiplos típicos vêm de todo o histórico por dia, e não só das velas que estão no gráfico
+  const usual = m => once('u' + m, () => X.stats(H.rows.map(r => { const p = perOf(r[0], m); return p ? r[4] / p : null; })));
+  const lims = n => { const u = n.auto && usual(n.m); return u ? [u.lo, u.hi] : [Math.min(n.lo, n.hi), Math.max(n.lo, n.hi)]; }, bandOf = (n, j) => once('b' + n.id + n.m + lims(n)[j], () => { let d = '', p = null; const x = lims(n)[j]; return C.map(b => { if (b.d1 !== d) { d = b.d1; p = perOf(d, n.m); } return p ? p * x : null; }); });
+  const events = e => once('e' + e, () => ((e === 'res' ? co().res : (H.events || {})[e]) || []).map(v => { let i = C.length && v.date <= C[C.length - 1].d1 ? X.at(C, v.date) : null; if (i != null && intra()) i = X.dayOf(C, i); return { ...v, i }; }).filter(v => v.i != null));
   const avgOf = n => (H.trades ? H.trades[n.side] : null), marks = sd => once('m' + sd, () => ((H.trades && H.trades.marks) || []).filter(m => m.side === sd).map(m => ({ ...m, i: X.trade(C, m.date, m.price) })).filter(m => m.i != null));
 
   // ---------- pintura ----------
   function paint({ ctx: x, chart: ch, bounding: B, xAxis, yAxis }, P) {
-    const R = ch.getVisibleRange(), a = Math.max(0, R.from - 1), b = Math.min(C.length, R.to + 1), v0 = Math.min(C.length - 1, Math.max(0, Math.ceil(R.realFrom ?? a))), W = B.width, Ht = B.height, top = P.fam === 'price', tags = [];
+    const R = ch.getVisibleRange(), a = Math.max(0, R.from - 1), b = Math.min(C.length, R.to + 1), v0 = Math.min(C.length - 1, Math.max(0, Math.ceil(R.realFrom ?? a))), W = B.width, Ht = B.height, top = P.fam === 'price', tags = [], pins = [];
     const PX = i => xAxis.convertToPixel(i), hb = Math.max(0.5, ch.getBarSpace().halfGapBar || 1), list = flat(P).reverse();
     if (!top) list.unshift(...flat(main()).filter(({ n }) => n.k === 'grid' || n.k === 'sess').reverse());   // a grelha continua nos painéis de baixo
     for (const { n, op } of list) {
@@ -73,6 +81,8 @@
       const hline = y => { x.beginPath(); x.moveTo(0, y); x.lineTo(W, y); x.stroke(); }, vline = q => { x.beginPath(); x.moveTo(q, 0); x.lineTo(q, Ht); x.stroke(); }, tag = (v, t, c, secret) => { if (St.view.tags && top && v != null) tags.push({ y: Y(v), v, t: t || n.n, c: hex(c || n.color), secret }); };
       // o volume por cima do preço tem a sua escala, no quarto de baixo
       if (S && top && X.fam(n.k) === 'vol') { const hi = Math.max(1, ...S.slice(a, b)); Y = v => Ht - v / hi * Ht * 0.25; }
+      // um múltiplo fora do seu painel também: o mínimo e o máximo do que se vê
+      if (n.k === 'mult' && P.fam !== 'val') { const V = S.slice(a, b).filter(v => v != null), l = Math.min(...V), h = Math.max(...V); Y = v => Ht * 0.92 - (h > l ? (v - l) / (h - l) : 0.5) * Ht * 0.8; }
       const trace = V => { x.beginPath(); let up = true; for (let i = a; i < b; i++) { if (V[i] == null) { up = true; continue; } x[up ? 'moveTo' : 'lineTo'](PX(i), Y(V[i])); up = false; } x.stroke(); };
       const kind = {
         bg() {}, cross() {}, ax() {},
@@ -96,14 +106,24 @@
           // os alvos pelas contas mudam em degraus; os outros são uma reta
           x.beginPath(); let o = null; for (let i = a; i < b; i++) { const v = t.v[i]; if (v == null) { o = null; continue; } const y = Y(v), q = PX(i); if (o == null) x.moveTo(q, y); else if (t.step) { x.lineTo(q, o); x.lineTo(q, y); } else x.lineTo(q, y); o = y; }
           if (o != null && b >= C.length) x.lineTo(W, o); x.stroke(); tag(t.v[C.length - 1], t.name); } },
+        mult() { pen(); trace(S); const u = n.med && usual(n.m); if (u && P.fam === 'val') { x.lineWidth = 1; x.setLineDash(DASH.dashed); x.globalAlpha = op * 0.7; hline(Y(u.med)); } },
+        corr() {
+          // depois da última vela, os dois preços crescem gr % por ano
+          const L = [bandOf(n, 0), bandOf(n, 1)], z = C.length - 1, day = { D: 252, S: 52, M: 12 }[view.tf], k = q => (1 + n.gr / 100) ** ((q - z) / day), end = day ? Math.max(z, R.realTo + 1) : z, at = (V, i) => (i <= z ? V[i] : V[z] == null ? null : V[z] * k(i));
+          if (n.fill) { x.fillStyle = hex(n.up); x.globalAlpha = op * 0.08; for (let i = a; i < end; i++) { const q = [at(L[0], i), at(L[1], i), at(L[1], i + 1), at(L[0], i + 1)]; if (q.some(v => v == null)) continue; x.fillRect(PX(i), Y(q[1]), PX(i + 1) - PX(i) + 0.3, Y(q[0]) - Y(q[1])); } x.globalAlpha = op; }
+          L.forEach((V, j) => { pen(j ? n.up : n.down); trace(V); if (end > z && V[z] != null && b > z) { x.setLineDash(DASH.dotted); x.beginPath(); x.moveTo(PX(z), Y(V[z])); for (let i = z + 1; i <= end; i++) x.lineTo(PX(i), Y(at(V, i))); x.stroke(); } tag(V[z], num(lims(n)[j], 1) + '×', j ? n.up : n.down); });
+        },
+        ev() { const r = narrow() ? 7 : 8, ch = { res: 'R', div: 'D', spl: 'S' }[n.e]; x.font = `600 ${r + 3}px ${FT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.setLineDash([]);
+          for (const v of events(n.e)) { if (v.i < a || v.i >= b) continue; const q = PX(v.i); let up = 0; while (pins.some(p => p.up === up && Math.abs(p.q - q) < r * 2)) up++; pins.push({ q, up }); const y = Ht - r - 4 - up * (r * 2 + 3); x.beginPath(); x.arc(q, y, r, 0, 7); x.fillStyle = hex('surface'); x.fill(); x.strokeStyle = x.fillStyle = hex(n.color); x.lineWidth = 1.5; x.stroke(); x.fillText(ch, q, y + 0.5); } },
         added() { let i = H.added ? X.at(C, H.added) : null; if (i == null) return; i = X.dayOf(C, i); pen(); vline(Math.round(PX(i)) + 0.5); },
         last() { pen(dayUp() ? n.up : n.down); hline(Y(C[C.length - 1].close)); },
         hilo() { let h = v0, l = v0; for (let i = v0; i < b; i++) { if (C[i].high > C[h].high) h = i; if (C[i].low < C[l].low) l = i; } if (!C[h]) return; pen(); hline(Y(C[h].high)); hline(Y(C[l].low)); tag(C[h].high, 'Máximo'); tag(C[l].low, 'Mínimo'); },
       }; kind[n.k](); x.restore();
     }
     // etiquetas à direita, sem se taparem; as que estão fora da escala ficam na ponta, com uma seta (no telemóvel e nas velas de minutos e horas ficam só na legenda, para não taparem o preço)
-    x.save(); x.font = '600 11px ' + FT; x.textBaseline = 'middle'; const L = tags.filter(t => (W >= 500 && !intra()) || (t.y >= 0 && t.y <= Ht)).sort((p, q) => p.y - q.y); let y0 = 2, m = Ht - 16;
-    for (const t of L) { t.z = Math.max(y0, Math.min(Ht - 34, t.y - 9)); y0 = t.z + 19; t.s = (narrow() ? [t.secret && H.hidden() ? t.t : price(t.v)] : t.secret && H.hidden() ? [t.t] : [t.t, price(t.v)]).join('  ') + (t.y < 0 ? ' ↑' : t.y > Ht ? ' ↓' : ''); }
+    x.save(); x.font = '600 11px ' + FT; x.textBaseline = 'middle'; const L = tags.filter(t => (W >= 500 && !intra()) || (t.y >= 0 && t.y <= Ht)).sort((p, q) => p.y - q.y); // por baixo fica o lugar dos acontecimentos
+    const low = Ht - (pins.length ? 22 * (1 + Math.max(...pins.map(p => p.up))) : 0); let y0 = 2, m = low - 16;
+    for (const t of L) { t.z = Math.max(y0, Math.min(low - 34, t.y - 9)); y0 = t.z + 19; t.s = (narrow() ? [t.secret && H.hidden() ? t.t : price(t.v)] : t.secret && H.hidden() ? [t.t] : [t.t, price(t.v)]).join('  ') + (t.y < 0 ? ' ↑' : t.y > Ht ? ' ↓' : ''); }
     for (const t of L.slice().reverse()) { t.z = Math.min(t.z, m - 18); m = t.z - 1; }
     for (const t of L) { const w = x.measureText(t.s).width + 12; x.globalAlpha = 0.92; x.fillStyle = hex('surface'); x.fillRect(W - w - 3, t.z, w, 17); x.globalAlpha = 1; x.fillStyle = t.c; x.fillRect(W - 3, t.z, 3, 17); x.fillText(t.s, W - w + 3, t.z + 9); }
     x.restore(); return true;
@@ -113,9 +133,9 @@
 
   // ---------- KLineChart ----------
   const scene = P => ({
-    name: 'MEALHEIRO_' + P.fam, series: 'price', precision: P.fam === 'price' ? dec() : 0, calcParams: [++rev], figures: [{ key: 'lo', type: 'line' }, { key: 'hi', type: 'line' }],
+    name: 'MEALHEIRO_' + P.fam, series: 'price', precision: P.fam === 'price' ? dec() : P.fam === 'val' ? 1 : 0, calcParams: [++rev], figures: [{ key: 'lo', type: 'line' }, { key: 'hi', type: 'line' }],
     // valores que entram na escala, além das velas: nenhum, a não ser que se peça (um alvo distante esmagava o preço)
-    calc: L => { const p = T().find(q => q.id === P.id) || P, vol = p.fam === 'vol', F = !vol && !St.view.all ? [] : flat(p).flatMap(({ n }) => (n.k === 'avg' ? [C.map(() => avgOf(n))] : n.k === 'tgt' ? targets(n.side).map(t => t.v) : n.k === 'ma' || vol ? [series(n)] : [])).filter(Boolean);
+    calc: L => { const p = T().find(q => q.id === P.id) || P, vol = p.fam === 'vol', own = p.fam !== 'price', F = !own && !St.view.all ? [] : flat(p).flatMap(({ n }) => (n.k === 'avg' ? [C.map(() => avgOf(n))] : n.k === 'tgt' ? targets(n.side).map(t => t.v) : n.k === 'corr' ? [bandOf(n, 0), bandOf(n, 1)] : vol && n.k === 'mult' ? [] : n.k === 'ma' || own ? [series(n)] : [])).filter(Boolean);
       return L.map((_, i) => { const v = F.map(A => A[i]).filter(q => q != null); return v.length ? { lo: vol ? 0 : Math.min(...v), hi: Math.max(...v) } : {}; }); },
     draw: q => { const p = T().find(z => z.id === P.id); return p && C.length ? paint(q, p) : true; },
   });
@@ -162,9 +182,9 @@
     const theme = () => { if (!H) return; CC = {}; draw(); layers(); }; new MutationObserver(theme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-mode', 'data-estilo', 'data-oled', 'style'] });
   }
   // o zoom e a última vela à vista, para repor quando o gráfico sai da página e volta
-  let at = null, gone = false;
-  const where = () => { if (!gone && C.length && $('k').clientWidth) at = { bar: chart.getBarSpace().bar, last: chart.getVisibleRange().realTo - 1.5, sym: H.sym, tf: view.tf }; };
-  const place = p => { if (p.sym !== H.sym || p.tf !== view.tf) return; chart.setBarSpace(p.bar); chart.scrollToDataIndex(p.last); chart.resize(); };
+  let at = null, gone = false; const wide = () => (chart.getSize('candle_pane', 'main') || {}).width || 1;   // guarda-se quantas velas cabem: a largura do eixo pode mudar
+  const where = () => { if (!gone && C.length && $('k').clientWidth) at = { n: wide() / chart.getBarSpace().bar, last: chart.getVisibleRange().realTo - 1.5, sym: H.sym, tf: view.tf }; };
+  const place = p => { if (p.sym !== H.sym || p.tf !== view.tf) return; chart.setBarSpace(wide() / p.n); chart.scrollToDataIndex(p.last); chart.resize(); };
   // põe o período escolhido a ocupar a largura toda
   function fit() {
     const s = chart.getSize('candle_pane', 'main'), w = s && s.width; if (!w || !C.length) return; const off = Math.min(90, w * 0.1); chart.setOffsetRightDistance(off); let n = 0;
@@ -191,12 +211,17 @@
   }
 
   // ---------- legenda ----------
-  const inLeg = n => ['ma', 'vol', 'volma'].includes(n.k) || (n.k === 'avg' && avgOf(n) != null) || (n.k === 'tgt' && targets(n.side).length > 0);
+  const inLeg = n => ['ma', 'vol', 'volma', 'mult', 'corr'].includes(n.k) || (n.k === 'avg' && avgOf(n) != null) || (n.k === 'tgt' && targets(n.side).length > 0);
   const units = (L, dim, out) => { for (const n of L) { const d = dim || !vis(n); if (n.c) units(n.c, d, out); else if (inLeg(n)) out.push([n, d]); } return out; };
   function values(n, i) {
     const c = C[i].close, say = v => `${price(v)} <small>${pct(v / c - 1)}</small>`;
     if (n.k === 'avg') return `<span class="sec" style="color:${hex(n.color)}">${say(avgOf(n))}</span>`;
     if (n.k === 'tgt') return targets(n.side).map(t => (t.v[i] == null ? '' : `<span style="color:${hex(n.color)}">${say(t.v[i])}</span>`)).join('');
+    if (n.k === 'mult' || n.k === 'corr') {
+      if (!co().per) return `<small>${esc(co().msg || 'sem contas')}</small>`; const cr = (v, t, c) => `<span style="color:${hex(c)}">${v}${t ? ` <small>${t}</small>` : ''}</span>`;
+      if (n.k === 'corr') return [0, 1].map(j => { const v = bandOf(n, j)[i]; return v == null ? '' : cr(price(v), num(lims(n)[j], 1) + '×', j ? n.up : n.down); }).join('') || '<small>sem valor positivo nas contas</small>';
+      const v = series(n)[i], u = n.med && usual(n.m); return cr(v == null ? '–' : num(v, 1) + '×', u ? 'mediana ' + num(u.med, 1) + '×' : '', n.color);
+    }
     const v = series(n)[i]; return `<span style="color:${hex(n.color || (C[i].close >= C[i].open ? n.up : n.down))}">${X.fam(n.k) === 'vol' ? big(v) : price(v)}</span>`;
   }
   const iconBtn = (a, ic, t, c) => `<button type="button" data-a="${a}" class="${c || ''}" aria-label="${esc(t)}" title="${esc(t)}">${svg(ic)}</button>`;
@@ -210,10 +235,10 @@
     }
     const h = out.join(''); if (legend.h !== h) { legend.h = h; $('legs').innerHTML = h; }
   }
-  // compras e vendas da vela debaixo da mira
+  // compras, vendas e acontecimentos da vela debaixo da mira, ou de uma encostada a ela
   function tip(x) {
-    const q = $('tip'), L = hover == null ? [] : flat(main()).filter(({ n }) => n.k === 'ops').flatMap(({ n }) => marks(n.side).filter(m => m.i === hover)); q.hidden = !L.length; if (!L.length) return;
-    q.innerHTML = L.slice(-6).map(m => esc(H.trade(m))).join('<br><br>').replace(/\n/g, '<br>'); const w = q.offsetWidth, W = $('wrap').clientWidth; q.style.left = Math.max(4, x + 16 + w > W - 60 ? x - w - 16 : x + 16) + 'px';
+    const q = $('tip'), A = hover == null ? [] : flat(main()).flatMap(({ n }) => (n.k === 'ops' ? marks(n.side).map(m => ({ i: m.i, t: () => H.trade(m) })) : n.k === 'ev' ? events(n.e).map(v => ({ i: v.i, t: () => v.text })) : [])), far = A.reduce((s, m) => Math.min(s, Math.abs(m.i - hover)), 1e9), L = far * chart.getBarSpace().bar <= 7 ? A.filter(m => Math.abs(m.i - hover) === far) : []; q.hidden = !L.length; if (!L.length) return;
+    q.innerHTML = L.slice(-6).map(m => esc(m.t())).join('<br><br>').replace(/\n/g, '<br>'); const w = q.offsetWidth, W = $('wrap').clientWidth; q.style.left = Math.max(4, x + 16 + w > W - 60 ? x - w - 16 : x + 16) + 'px';
   }
 
   // ---------- guardar, desfazer ----------
@@ -252,7 +277,7 @@
   }
   function drag(e) {
     const g = e.target.closest('.grip'); if (!g) return; e.preventDefault(); const row = g.closest('.prow'), id = row.dataset.id, t = $('tree'); if (locked(id)) return say('Esta camada está bloqueada.'); row.classList.add('drag'); let to = null;
-    const clr = () => t.querySelectorAll('.pre,.pos,.into').forEach(r => r.classList.remove('pre', 'pos', 'into')), only = (n, fam) => fam === 'price' || !X.first([n], q => !q.c && X.fam(q.k) === 'price');
+    const clr = () => t.querySelectorAll('.pre,.pos,.into').forEach(r => r.classList.remove('pre', 'pos', 'into')), only = (n, fam) => !X.first([n], q => !q.c && !X.fits(q.k, fam));
     const move = v => { clr(); to = null; const b = t.getBoundingClientRect(); if (v.clientY < b.top + 24) t.scrollTop -= 10; if (v.clientY > b.bottom - 24) t.scrollTop += 10;
       const el = document.elementFromPoint(v.clientX, v.clientY), r = el && el.closest('.prow'); if (!r || !t.contains(r)) return; const A = find(id).n, Z = find(r.dataset.id).n; if (X.find([A], Z.id)) return;
       const z = r.getBoundingClientRect(), y = (v.clientY - z.top) / z.height, pa = A.k === 'p', pz = Z.k === 'p', w = Z.c && !pa && (pz || (y > 0.25 && y < 0.75)) ? 'into' : y < 0.5 ? 'pre' : 'pos';
@@ -264,12 +289,12 @@
 
   // ---------- janelas: definições de uma camada, indicadores e definições do gráfico ----------
   const COL = [['color', 'Cor', 'color']], LINE = [['w', 'Espessura', 'number', 0.5, 6, 0.5], ['dash', 'Traço', 'select', { solid: 'Contínuo', dashed: 'Tracejado', dotted: 'Pontos' }]], UD = [['up', 'Cor a subir', 'color'], ['down', 'Cor a descer', 'color']], PER = ['per', 'Período (velas)', 'number', 2, 400, 1];
-  const DATA = { candle: [['t', 'Tipo', 'select', { candle: 'Velas', hollow: 'Velas ocas', ohlc: 'Barras' }]], ma: [['t', 'Tipo', 'select', { sma: 'Simples', ema: 'Exponencial' }], PER], volma: [PER] };
-  const STYLE = { candle: UD, vol: UD, last: [...UD, ...LINE], line: [...COL, ...LINE, ['fill', 'Preencher por baixo', 'check']], ops: [...COL, ['size', 'Tamanho', 'number', 3, 40, 1]], cross: COL, ax: COL, bg: [...COL, ['grad', 'Degradê', 'check'], ['color2', 'Cor em baixo', 'color']] };
+  const DATA = { candle: [['t', 'Tipo', 'select', { candle: 'Velas', hollow: 'Velas ocas', ohlc: 'Barras' }]], ma: [['t', 'Tipo', 'select', { sma: 'Simples', ema: 'Exponencial' }], PER], volma: [PER], mult: [['m', 'Múltiplo', 'select', X.MULT], ['med', 'Mediana do histórico', 'check']], corr: [['m', 'Múltiplo', 'select', X.MULT], ['auto', 'Usar os múltiplos habituais deste ativo', 'check'], ['lo', 'Múltiplo baixo, sem os habituais', 'number', 0.1, 1000, 0.1], ['hi', 'Múltiplo alto, sem os habituais', 'number', 0.1, 1000, 0.1], ['gr', 'Crescimento na projeção (% por ano)', 'number', -50, 100, 0.5]] };
+  const STYLE = { candle: UD, vol: UD, last: [...UD, ...LINE], line: [...COL, ...LINE, ['fill', 'Preencher por baixo', 'check']], ops: [...COL, ['size', 'Tamanho', 'number', 3, 40, 1]], corr: [['up', 'Cor de cima', 'color'], ['down', 'Cor de baixo', 'color'], ...LINE, ['fill', 'Preencher', 'check']], ev: COL, cross: COL, ax: COL, bg: [...COL, ['grad', 'Degradê', 'check'], ['color2', 'Cor em baixo', 'color']] };
   const field = (n, [k, t, ty, a, b, c], dis) => { const at = `data-n="${n.id}" data-f="${k}" ${dis || ''}`; return `<label><span>${t}</span>${ty === 'select' ? `<select ${at}>${Object.entries(a).map(([v, l]) => `<option value="${v}" ${n[k] === v ? 'selected' : ''}>${l}</option>`).join('')}</select>` : ty === 'check' ? `<input type="checkbox" ${at} ${n[k] ? 'checked' : ''}>` : ty === 'color' ? `<input type="color" ${at} value="${hex(n[k])}">` : `<input type="${ty}" ${at} value="${n[k]}" min="${a}" max="${b}" step="${c}">`}</label>`; };
   function onField(e) {
     const t = e.target, k = t.dataset.f, f = t.dataset.n && find(t.dataset.n); if (!k || !f || locked(f.n.id)) return; const v = t.type === 'checkbox' ? t.checked : /number|range/.test(t.type) ? +t.value : t.value; if (t.type === 'number' && (!t.value || v < +t.min || v > +t.max)) return;
-    if (!t.dataset.u) { keep(); t.dataset.u = 1; } const n = f.n, auto = n.k === 'ma' && n.n === (n.t === 'ema' ? 'Exponencial ' : 'Média ') + n.per; n[k] = k === 'per' ? Math.round(v) : v; if (auto) n.n = (n.t === 'ema' ? 'Exponencial ' : 'Média ') + n.per; layers(); draw(); store();
+    if (!t.dataset.u) { keep(); t.dataset.u = 1; } const n = f.n, auto = n.k === 'ma' && n.n === (n.t === 'ema' ? 'Exponencial ' : 'Média ') + n.per; if (k === 'm' && n.n.endsWith(X.MULT[n.m])) n.n = n.n.slice(0, -X.MULT[n.m].length) + X.MULT[v]; n[k] = k === 'per' ? Math.round(v) : v; if (auto) n.n = (n.t === 'ema' ? 'Exponencial ' : 'Média ') + n.per; memo.delete('co'); layers(); draw(); store();
   }
   let win = null; const head = t => `<header><b>${esc(t)}</b>${iconBtn('fechar', 'x', 'Fechar')}</header>`, tabs = (L, cur, a) => L.map(([k, t]) => `<button type="button" data-${a}="${esc(k)}" aria-pressed="${k === cur}">${esc(t)}</button>`).join('');
   const show = (cls, h) => { dlg.className = 'pgd ' + cls; dlg.innerHTML = h; if (!dlg.open) dlg.showModal(); };
@@ -284,6 +309,10 @@
     ['Média simples', 'Técnicos', 'Média dos fechos, com o período que quiseres', addTo(() => M.ma(50, 'amber')), has(n => n.k === 'ma' && n.t === 'sma')], ['Média exponencial', 'Técnicos', 'Dá mais peso às velas recentes', addTo(() => M.ma(21, 'teal', 'ema')), has(n => n.k === 'ma' && n.t === 'ema')],
     ['Volume', 'Técnicos', 'Num painel por baixo, com a média de 20', () => change(() => { const p = T().find(q => q.fam === 'vol'); if (p) { p.on = true; p.c.unshift(M.volma(), M.vol()); } else T().push(X.pane('Volume', 'vol', [M.volma(), M.vol()])); }), () => T().some(p => p.fam === 'vol')], ['Volume por cima do preço', 'Técnicos', 'No fundo do gráfico do preço', addTo(() => ({ ...M.vol(), op: 0.35 })), () => !!X.first(main().c, n => n.k === 'vol')],
     ['Máximo e mínimo', 'Técnicos', 'Do período que se vê', addTo(M.hilo), has(n => n.k === 'hilo')], ['Pré-abertura e pós-fecho', 'Técnicos', 'Fundo mais escuro fora da sessão, nas velas de minutos e horas', addTo(M.sess, X.BG), has(n => n.k === 'sess')],
+    ...[['pe', 'Preço a dividir pelo lucro por ação dos últimos 12 meses'], ['pfcf', 'Preço a dividir pelo fluxo de caixa livre por ação'], ['ps', 'Preço a dividir pelas vendas por ação']].map(([m, t]) => [X.MULT[m], 'Empresa', t + ', num painel por baixo', () => change(() => { const p = T().find(q => q.fam === 'val'), c = p ? { pe: 's1', pfcf: 'teal', ps: 'pink' }[m] : 's1'; if (p) { p.on = true; p.c.unshift(M.mult(m, c)); } else T().splice(1, 0, X.pane('Avaliação', 'val', [M.mult(m, c)])); }), () => T().some(p => p.fam === 'val' && X.first(p.c, n => n.m === m))]),
+    ['P/E no painel do volume', 'Empresa', 'Com a sua própria escala', () => change(() => { const p = T().find(q => q.fam === 'vol'); if (p) { p.on = true; p.c.unshift(M.mult('pe', 's1')); } else T().push(X.pane('Volume', 'vol', [M.mult('pe', 's1'), M.volma(), M.vol()])); }), () => T().some(p => p.fam === 'vol' && X.first(p.c, n => n.k === 'mult'))],
+    ['Corredor de múltiplos', 'Empresa', 'O preço a um múltiplo baixo e a um alto, com projeção', addTo(() => M.corr('pe')), has(n => n.k === 'corr')],
+    ...[['Resultados', 'Dia em que as contas foram entregues', 'res'], ['Dividendos', 'Por ação, no primeiro dia sem direito a eles', 'div'], ['Desdobramentos', 'Divisões das ações', 'spl']].map(([n, t, e]) => [n, 'Empresa', t, addTo(() => M.ev(e), X.EV), has(q => q.k === 'ev' && q.e === e)]),
     ...[['Compras', 'As tuas compras deste ativo', 'ops', 'buy'], ['Vendas', 'As tuas vendas deste ativo', 'ops', 'sell'], ['Preço médio de compra', 'Das unidades que ainda tens', 'avg', 'buy'], ['Preço médio de venda', 'De todas as vendas', 'avg', 'sell']].map(([n, t, k, s]) => [n, 'A minha carteira', t, addTo(() => M[k](s), X.OPS), has(q => q.k === k && q.side === s)]),
     ['Dia em que o começaste a seguir', 'A minha carteira', 'Linha vertical, nos ativos da watchlist', addTo(M.added, X.OPS), has(n => n.k === 'added')], ['Alvos de compra', 'A minha carteira', 'Os preços-alvo de compra que definiste', addTo(() => M.tgt('buy'), X.TGT), has(n => n.k === 'tgt' && n.side === 'buy')], ['Alvos de venda', 'A minha carteira', 'Os preços-alvo de venda que definiste', addTo(() => M.tgt('sell'), X.TGT), has(n => n.k === 'tgt' && n.side === 'sell')],
   ];
@@ -292,7 +321,7 @@
   const indList = () => LIB.filter(i => (find0 ? norm(i[0] + ' ' + i[2]).includes(norm(find0)) : cat === 'Favoritos' ? St.fav.includes(i[0]) : i[1] === cat)).map(i => { const h = i[4](), dis = h && !many(i[0]); return `<div class="ind"><button type="button" class="st" data-st="${esc(i[0])}" aria-pressed="${St.fav.includes(i[0])}" aria-label="Favorito: ${esc(i[0])}">${svg('star')}</button><button type="button" class="ad" data-ad="${LIB.indexOf(i)}" ${dis ? 'disabled' : ''}>${esc(i[0])}<small>${esc(i[2])}</small></button>${h ? '<em>No gráfico</em>' : ''}</div>`; }).join('') || `<p class="mut">${find0 ? 'Nada com esse nome.' : 'Marca com a estrela os que usas mais.'}</p>`;
   const list = () => { dlg.querySelector('.list').innerHTML = indList(); };
   function indicators() {
-    find0 = ''; win = { ind: true }; show('', head('Indicadores') + `<input class="psrch" type="search" placeholder="Procurar" aria-label="Procurar indicadores"><div class="two"><div class="cats">${tabs(['Favoritos', 'Técnicos', 'A minha carteira'].map(c => [c, c]), cat, 'cat')}</div><div class="list">${indList()}</div></div>`); if (!narrow()) dlg.querySelector('.psrch').focus();
+    find0 = ''; win = { ind: true }; show('', head('Indicadores') + `<input class="psrch" type="search" placeholder="Procurar" aria-label="Procurar indicadores"><div class="two"><div class="cats">${tabs(['Favoritos', 'Técnicos', 'Empresa', 'A minha carteira'].map(c => [c, c]), cat, 'cat')}</div><div class="list">${indList()}</div></div>`); if (!narrow()) dlg.querySelector('.psrch').focus();
   }
   const PARTS = [['Linha do preço atual', M.last, '', n => n.k === 'last'], ['Máximo e mínimo do que se vê', M.hilo, '', n => n.k === 'hilo'], ['Eixo do preço', () => M.ax('y'), X.BG, n => n.ax === 'y'], ['Eixo do tempo', () => M.ax('x'), X.BG, n => n.ax === 'x'], ['Linhas horizontais', () => M.grid('h'), X.BG, n => n.dir === 'h'], ['Linhas verticais', () => M.grid('v'), X.BG, n => n.dir === 'v'], ['Mira', M.cross, X.BG, n => n.k === 'cross']];
   function config(tab) {
@@ -311,7 +340,7 @@
       if (d.tf) { const n = find(win.id).n; change(() => { const A = new Set(n.tf || Object.keys(X.TF)); if (A.has(d.tf)) A.delete(d.tf); else A.add(d.tf); if (A.size === Object.keys(X.TF).length) delete n.tf; else n.tf = [...A]; }); edit(win.id, 'vis'); }
       if (d.cat) { cat = d.cat; find0 = ''; dlg.querySelector('.psrch').value = ''; for (const c of b.parentNode.children) c.setAttribute('aria-pressed', c === b); list(); }
       if (d.st) { St.fav = St.fav.includes(d.st) ? St.fav.filter(f => f !== d.st) : [...St.fav, d.st]; list(); store(); }
-      if (d.ad) { LIB[+d.ad][3](); list(); say(`«${LIB[+d.ad][0]}» está no gráfico.`); } });
+      if (d.ad) { const I = LIB[+d.ad]; I[3](); list(); say(I[1] === 'Empresa' && !/^D/.test(I[0]) && !co().per ? `«${I[0]}» foi juntado. ${co().msg || 'A pedir as contas…'}` : `«${I[0]}» está no gráfico.`); } });
   }
 
   // ---------- barras e menus ----------
@@ -354,7 +383,7 @@
   window.Grafico = {
     // Põe o gráfico no elemento host. o: { sym, name, rows (por dia, ver Velas.bars), candles (há abertura, máximo e mínimo),
     // trades (Invest.tradeMarks), trade(m) → texto, targets: [{ side, name, step, at(dia, último) }], added,
-    // intraday(tamanho) → promessa com { rows, tz, fetched }, saved (settings.chart), save(o), editTargets(), hidden() }
+    // events: { div, spl } e company() → { per(dia), res } ou { msg }, com acontecimentos { date, text }, intraday(tamanho) → promessa com { rows, tz, fetched }, saved (settings.chart), save(o), editTargets(), hidden() }
     show(host, o) {
       if (!root) build(); const other = !H || H.sym !== o.sym, was = H; H = o; const s = JSON.stringify(o.saved || null);
       // as definições mudaram noutra página (ou é a primeira vez)
