@@ -35,7 +35,8 @@ test('os modelos guardam-se e voltam iguais', () => {
 
 test('definições estragadas não entram no gráfico', () => {
   const bad = { v: 3, tree: [{ k: 'p', fam: 'price', n: 'Preço', c: [{ k: 'ma', per: 9999, color: 'red;background:url(x)', n: '<b>', id: '"x' }, { k: 'inventado' }, { k: 'grid', dir: 'z' }, { k: 'constructor' }, { k: 'g', n: 'G', c: [{ k: 'ops', side: 'sell', op: 5 }] }, null] }, { k: 'p', fam: 'vol', c: [{ k: 'candle' }, { k: 'vol' }] }, { k: 'p', fam: 'vol', c: [] }], view: { log: 'sim', all: true }, mine: { a: [], b: 3 }, fav: 'x' };
-  const o = Velas.clean(bad), P = o.tree[0], kinds = P.c.map(n => n.k);
+  const o = Velas.clean(bad), P = o.tree[0], des = P.c.shift(), kinds = P.c.map(n => n.k);
+  assert.deepStrictEqual([des.des, des.c], [true, []]);   // o grupo dos desenhos existe sempre
   assert.deepStrictEqual(kinds, ['ma', 'g', 'candle']);   // sem preço, junta-se as velas
   assert.deepStrictEqual([P.c[0].per, P.c[0].color, /^\w+$/.test(P.c[0].id), P.c[1].c[0].op], [50, 's1', true, 1]);
   assert.deepStrictEqual([o.tree.length, o.tree[1].c.map(n => n.k)], [2, ['vol']]);
@@ -87,4 +88,30 @@ test('os múltiplos cabem no painel da avaliação, no do volume e no do preço'
 });
 test('quartis e mediana, sem as falhas', () => {
   assert.deepStrictEqual(Velas.stats([null, ...Array.from({ length: 21 }, (_, i) => i)]), { lo: 5, med: 10, hi: 15 }); assert.strictEqual(Velas.stats([1, 2, null]), null);
+});
+
+const cal = (n, all) => Array.from({ length: n }, (_, i) => new Date(Date.parse('2024-01-01') + i * 864e5)).filter(d => all || d.getUTCDay() % 6).map((d, i) => [d.toISOString().slice(0, 10), i + 1, i + 1, i + 1, i + 1, 1]);
+test('um ponto de um desenho volta à mesma vela, também antes da primeira e depois da última', () => {
+  for (const all of [false, true]) for (const tf of ['D', 'S', 'M']) { const B = Velas.bars(cal(400, all), tf); for (let i = -40; i < B.length + 40; i++) assert.strictEqual(Velas.pos(B, tf, Velas.point(B, tf, i, 5)), i, tf + i); }
+  const B = Velas.intra(hours, '1h', true); for (let i = 0; i < B.length + 30; i++) assert.strictEqual(Velas.pos(B, '1h', Velas.point(B, '1h', i, 5)), i);
+  // sexta e segunda são velas seguidas; no que se negoceia todos os dias, não
+  assert.strictEqual(Velas.point(Velas.bars(cal(5), 'D'), 'D', 5, 1).d, '2024-01-08'); assert.strictEqual(Velas.point(Velas.bars(cal(12, true), 'D'), 'D', 12, 1).d, '2024-01-13');
+});
+test('um desenho feito nas velas de dia fica no mesmo dia nas outras', () => {
+  const p = { d: '2026-01-06', v: 1 }, q = { d: '2026-01-06', t: Date.parse('2026-01-06T15:00:00Z'), v: 1 }, H = Velas.intra(hours, '1h', true), W = Velas.bars(cal(30), 'S');
+  assert.deepStrictEqual([Velas.pos(H, '1h', p), Velas.pos(H, '1h', q)], [8, 10]); assert.strictEqual(Velas.pos(W, 'S', { d: '2024-01-10', v: 1 }), 1); assert.strictEqual(Velas.pos(W, 'S', { ...q, d: '2024-01-10' }), 1);
+});
+test('uma linha passa a preço-alvo com o valor de hoje e o que cresce num ano', () => {
+  const B = Velas.bars(cal(100), 'D'), n = (t, a, b) => Velas.MK.des(t, [Velas.point(B, 'D', a[0], a[1]), ...(b ? [Velas.point(B, 'D', b[0], b[1])] : [])]);
+  assert.deepStrictEqual(Velas.lineTarget(B, 'D', n('hl', [3, 50])), { px: 50, g: 0 });
+  const z = B.length - 1, r = Velas.lineTarget(B, 'D', n('tr', [z - 10, 90], [z - 5, 95])); assert.ok(Math.abs(r.px - 100) < 1e-9 && Math.abs(r.g - 252) < 1e-9);
+  assert.strictEqual(Velas.lineTarget(B, 'D', n('tr', [z - 10, 90], [z - 5, 1])), null); assert.strictEqual(Velas.lineTarget(B, 'D', n('tr', [4, 90], [4, 1])), null);
+});
+test('os desenhos guardam-se por ativo, fora da árvore, e só os que estão inteiros', () => {
+  const ok = Velas.MK.des('tr', [{ d: '2024-01-01', v: 1 }, { d: '2024-02-01', v: 2 }], '2024-03-01'), a = Velas.clean({ v: 3, draw: { AAA: [ok, { k: 'des', t: 'tr', pts: [ok.pts[0]] }, { k: 'des', t: 'constructor', pts: [] }, { k: 'ma' }, Velas.group('Meus', [Velas.MK.des('tx', [{ d: '2024-01-01', v: 1 }])]), { ...ok, pts: [{ d: '2024-99-01', v: 1 }, ok.pts[1]] }], 'com espaço': [ok], BBB: [{ k: 'vol' }] } });
+  assert.deepStrictEqual(Object.keys(a.draw), ['AAA']); assert.deepStrictEqual(a.draw.AAA.map(n => n.k), ['des', 'g']); assert.deepStrictEqual([a.draw.AAA[0].pts, a.draw.AAA[0].at, a.draw.AAA[1].c[0].txt], [ok.pts, '2024-03-01', 'Texto']);
+  // um desenho não vive fora do grupo dele, nem outra camada lá dentro; os modelos não levam desenhos
+  const g = Velas.group('Desenhos', [ok, Velas.MK.vol()], { des: true }), T = [Velas.pane('Preço', 'price', [g, Velas.fresh(ok), Velas.MK.candle()])]; assert.deepStrictEqual(Velas.cleanTree(T)[0].c.map(n => [n.k, n.c && n.c.length]), [['g', 1], ['candle', undefined]]);
+  assert.deepStrictEqual(Velas.clean({ mine: { x: T } }).mine.x[0].c.map(n => n.k), ['candle']); assert.strictEqual(Velas.inside(T, g.id), 'des'); assert.deepStrictEqual([Velas.can(g, 'price'), Velas.can(g, 'des'), Velas.can(ok, 'price'), Velas.can(ok, 'des')], [true, false, false, true]);
+  const N = Velas.withDes(Velas.TPL.Simples(), g); assert.strictEqual(Velas.des(N), g); assert.strictEqual(Velas.des(Velas.bare(N, true)).c.length, 0); assert.strictEqual(Velas.prune(Velas.bare(N, true))[0].c[0].des, true);
 });
