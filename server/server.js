@@ -14,6 +14,7 @@ const Widget = require('./widget.js');
 const Alerts = require('./alerts.js');
 const Sec = require('./sec.js');
 const Calls = require('./calls.js');
+const Docs = require('./docs.js');
 
 const ROOT = path.resolve(__dirname, '..');
 // versão da app (fonte única: package.json; antes da 1.0 é 0.MENOR.CORREÇÃO)
@@ -313,7 +314,7 @@ function mcpUser(tok) {
 }
 let MCPS = null;
 const loadXlsx = () => { try { return require('xlsx'); } catch (_) { try { return require(path.join(CFG.vendorDirs.xlsx, 'xlsx.full.min.js')); } catch (__) { return null; } } };
-const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx, market: () => (CFG.yahoo ? market() : null), sec: () => (CFG.sec ? sec() : null), calls, avKeyOf }));
+const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx, market: () => (CFG.yahoo ? market() : null), sec: () => (CFG.sec ? sec() : null), calls, avKeyOf, docs }));
 // POST /mcp (chave em «Authorization: Bearer …») ou POST /mcp/<chave> (para clientes que só aceitam um URL)
 async function handleMcp(req, res, pth) {
   const mh = { 'Cache-Control': 'no-store' };
@@ -456,9 +457,16 @@ async function sendFiling(res, parts) {
   }
   res.writeHead(200, { ...H, 'Content-Type': DOC_MIME[ext], 'Content-Length': b.length, 'Cache-Control': 'private, max-age=604800' }); res.end(b);
 }
+let DOCS = null;
+const docs = () => DOCS || (DOCS = Docs.create({ dataDir: CFG.dataDir, version: VERSION }));
 async function handleCompany(req, res, u, p, m, url) {
   if (!CFG.sec) throw httpErr(503, 'As contas das empresas estão desligadas neste servidor (SEC=off)');
   if (p === 'company/contact' && m === 'PUT') { if (!u.admin) throw httpErr(403, 'Só um administrador define o contacto'); return send(res, 200, await sec().setContact((await readBody(req, 1024)).contact)); }
+  // PDF oficiais: junta-se por ligação ou ficheiro; a página guarda depois a referência nas definições
+  if (p === 'company/pdf' && m === 'POST') { const b = await readBody(req, 56e6);
+    try { return send(res, 200, typeof b.data === 'string' ? await docs().put(Buffer.from(b.data, 'base64')) : await docs().fetchUrl(b.url)); } catch (e) { throw e instanceof Docs.DocError ? httpErr(e.status, e.message) : e; } }
+  if (p.startsWith('company/pdf/') && m === 'GET') { let b; try { b = await docs().read(p.slice(12)); } catch (e) { throw e instanceof Docs.DocError ? httpErr(e.status, e.message) : e; }
+    res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': 'application/pdf', 'Content-Length': b.length, 'Cache-Control': 'private, max-age=31536000, immutable' }); return res.end(b); }
   if (p.startsWith('company/file/') && m === 'GET') return sendFiling(res, p.slice(13).split('/'));
   const G = k => url.searchParams.get(k) || '';
   if (!['company', 'company/results', 'company/documents', 'company/transcript', 'company/segments'].includes(p) || m !== 'GET') throw httpErr(404, 'Rota desconhecida');

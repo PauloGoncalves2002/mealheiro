@@ -10,6 +10,12 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.42.0 — 2026-12-23
+
+- **PDF oficiais nos resultados.** Em cada trimestre podes juntar a transcrição, os slides ou a carta que a empresa publica no próprio site,
+  colando a ligação ou escolhendo um ficheiro. O PDF fica guardado no servidor e abre dentro da app, também no telemóvel.
+- Um assistente ligado por MCP pode procurar o PDF e juntá-lo por ti, com a ferramenta `juntar_pdf_resultados`.
+
 ## 0.41.0 — 2026-12-23
 
 - **Indicadores técnicos no gráfico.** Em Indicadores › Técnicos há FVG com Fibonacci, Bollinger, VWAP, RSI, MACD, estocástico, ATR, ADX, OBV,
