@@ -182,9 +182,9 @@
     const theme = () => { if (!H) return; CC = {}; draw(); layers(); }; new MutationObserver(theme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-mode', 'data-estilo', 'data-oled', 'style'] });
   }
   // o zoom e a última vela à vista, para repor quando o gráfico sai da página e volta
-  let at = null, gone = false;
-  const where = () => { if (!gone && C.length && $('k').clientWidth) at = { bar: chart.getBarSpace().bar, last: chart.getVisibleRange().realTo - 1.5, sym: H.sym, tf: view.tf }; };
-  const place = p => { if (p.sym !== H.sym || p.tf !== view.tf) return; chart.setBarSpace(p.bar); chart.scrollToDataIndex(p.last); chart.resize(); };
+  let at = null, gone = false; const wide = () => (chart.getSize('candle_pane', 'main') || {}).width || 1;   // guarda-se quantas velas cabem: a largura do eixo pode mudar
+  const where = () => { if (!gone && C.length && $('k').clientWidth) at = { n: wide() / chart.getBarSpace().bar, last: chart.getVisibleRange().realTo - 1.5, sym: H.sym, tf: view.tf }; };
+  const place = p => { if (p.sym !== H.sym || p.tf !== view.tf) return; chart.setBarSpace(wide() / p.n); chart.scrollToDataIndex(p.last); chart.resize(); };
   // põe o período escolhido a ocupar a largura toda
   function fit() {
     const s = chart.getSize('candle_pane', 'main'), w = s && s.width; if (!w || !C.length) return; const off = Math.min(90, w * 0.1); chart.setOffsetRightDistance(off); let n = 0;
