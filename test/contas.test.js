@@ -93,3 +93,15 @@ test('DCF: valor, crescimento que o preço pressupõe e pressupostos por omissã
   const V = Fund.perShare(f, [], 0.5, { g: 3 }); assert.ok(Math.abs(V.pe - t.eps / 2) < 1e-9); assert.ok(V.dcf > 0); assert.strictEqual(Fund.perShare(f, [], null), null);
   assert.deepStrictEqual([Fund.symbol('APC.DE', { 'APC.DE': 'aapl' }), Fund.symbol('SAP.DE', {}), Fund.symbol('BRK-B'), Fund.hasAccounts('BTC-EUR'), Fund.hasAccounts('BRK-B')], ['AAPL', '', 'BRK-B', false, true]);
 });
+
+test('valor por ação em cada dia: acompanha as contas conhecidas, os desdobramentos e o câmbio, e acaba no de hoje', () => {
+  const years = [2022, 2023, 2024, 2025], f = Fund.normalize(empresa({ years, rev: y => 1000 * (y - 2021) })), own = { g: 5, r: 10, gt: 2 };
+  const at = Fund.perShareAt(f, [], null, own, '2026-03-01'), eps = y => f.annual.find(a => a.y === y).eps;
+  assert.strictEqual(at('2022-06-01'), null);   // ainda não havia contas
+  assert.ok(Math.abs(at('2023-03-01').pe - eps(2022)) < 0.02); assert.ok(at('2025-03-01').pe > at('2024-03-01').pe);
+  assert.deepStrictEqual(at('2026-03-01'), Fund.perShare(f, [], 1, own));   // hoje é o mesmo valor do alvo
+  assert.deepStrictEqual(Fund.perShareAt(f, [], null, own, '2026-01-20')('2026-01-20'), Fund.perShare(f, [], 1, own));   // contas que saíram antes dos 45 dias
+  const S = [['2026-02-20', 2]];   // depois de um desdobramento, os anos antigos também vêm em ações novas
+  assert.ok(Math.abs(Fund.perShareAt(f, S, null, own, '2026-03-01')('2023-03-01').pe - at('2023-03-01').pe / 2) < 1e-9);
+  assert.ok(Math.abs(Fund.perShareAt(f, [], [['2020-01-01', 0.5]], own, '2026-03-01')('2024-03-01').pe - at('2024-03-01').pe / 2) < 1e-9);
+});

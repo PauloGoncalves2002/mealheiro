@@ -10,6 +10,12 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.34.1 — 2026-12-23
+
+- **Alvos por P/E no gráfico.** A linha de um alvo por P/E, preço / fluxo livre, preço / vendas ou DCF passa a acompanhar as contas: em
+  cada data mostra o preço que esse múltiplo dava com os 12 meses de contas conhecidos então. Antes era uma linha horizontal com o valor de hoje.
+- Os preços-alvo mostram a conta por trás do valor, por exemplo «P/E de 20 × 5,00 US$ de lucro por ação».
+
 ## 0.34.0 — 2026-12-23
 
 - **Gráficos de empresas.** Em Investimentos › Ferramentas podes comparar várias empresas no mesmo gráfico: receitas, lucros, caixa,
