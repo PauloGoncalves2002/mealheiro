@@ -49,9 +49,9 @@
   const refs = a => a.r != null ? [a.r] : [...(a.a ? refs(a.a) : []), ...(a.b ? refs(a.b) : []), ...(a.L || []).flatMap(refs)];
   // dados e fórmulas próprias ({ nome: { f, s } }), num só dicionário. Com o mesmo nome vale a própria: já existia antes do dado
   G.defs = own => { const o = Object.assign(Object.create(null), BASE); for (const [k, d] of Object.entries(own || {})) if (d && d.s) o[k] = { g: 'As minhas', k, f: G.FORMATS[d.f] ? d.f : 'n', s: '=' + d.s, own: true }; return o; };
-  // confirma uma fórmula: o que há de errado nela, ou ''. name: o nome que vai ter (para não se usar a si própria)
-  G.check = function (src, defs, name) {
-    try { const seen = new Set(), walk = s => { for (const r of refs(G.parse(s))) { if (r === name) throw Error('A fórmula usa-se a si própria'); const d = defs[r]; if (!d) throw Error('Não conheço [' + r + ']'); if (d.s[0] === '=' && !seen.has(r)) { seen.add(r); walk(d.s.slice(1)); } } }; walk(src); return ''; } catch (e) { return e.message; }
+  // confirma uma fórmula: o que há de errado nela, ou ''. name: o nome que vai ter (para não se usar a si própria); bars: é para velas
+  G.check = function (src, defs, name, bars) {
+    try { const seen = new Set(), walk = s => { for (const r of refs(G.parse(s))) { if (r === name) throw Error('A fórmula usa-se a si própria'); const d = defs[r]; if (!d && bars && symOf(r, defs)) continue; if (!d) throw Error('Não conheço [' + r + ']'); if (d.s[0] === '=' && !seen.has(r)) { seen.add(r); walk(d.s.slice(1)); } } }; walk(src); return ''; } catch (e) { return e.message; }
   };
 
   // Linhas de uma empresa, do período mais antigo para o mais recente. f: as contas (Fund.normalize); px: preços do fecho
@@ -62,32 +62,42 @@
     const t = per === 't', q = t || per === 'q' || per === true, year = i => Fund.window(f.quarters.slice(Math.max(0, i - 3), i + 1), splits);
     const S = (q ? f.quarters : f.annual).map((r, i) => ({ r: t ? year(i) : Fund.derive(r, splits), i })).filter(x => x.r), at = end => { let v = null; for (const p of px || []) { if (p[0] > end) break; v = p; } return v && Date.parse(end) - Date.parse(v[0]) < 10 * 864e5 ? v[1] : null; };
     return S.map(({ r, i }) => {
-      const y = t ? r : q ? year(i) : r, o = { ...r, px: at(r.end) }, div = (a, b) => (a != null && b ? a / b : null), pos = (a, b) => (b > 0 ? div(a, b) : null), pc = v => (v == null ? null : v * 100), Y = y || {};
-      const mid = new Date(Date.parse(r.end) - 45 * 864e5); o.k = q ? mid.getUTCFullYear() + '-' + (Math.floor(mid.getUTCMonth() / 3) + 1) : String(r.y);
-      const cap = o.px > 0 && r.sh > 0 ? o.px * r.sh : null; o.ev = cap == null ? null : cap + (r.debt || 0) - (r.cash || 0);
-      o.pe = pos(o.px, Y.eps); o.pfcf = pos(o.px, Y.fcfps); o.ps = pos(o.px, Y.rps); o.pb = pos(cap, r.eq); o.eve = pos(o.ev, Y.ebitda); o.evo = pos(o.ev, Y.op); o.evs = pos(o.ev, Y.rev);
-      o.fcfy = pc(pos(Y.fcfps, o.px)); o.dy = pc(pos(Y.div, cap)); o.shy = Y.div == null && Y.buy == null ? null : pc(pos((Y.div || 0) + (Y.buy || 0), cap)); o.pay = pc(pos(Y.div, Y.ni));
-      o.roe = pc(pos(Y.ni, r.eq)); o.roa = pc(pos(Y.ni, r.assets)); o.at = pos(Y.rev, r.assets); o.conv = pc(pos(Y.fcf, Y.ni)); o.nde = pos(r.net == null ? null : -r.net, Y.ebitda);
-      // ROIC: resultado operacional menos 21% de imposto, sobre o capital próprio mais a dívida menos o dinheiro
-      const ic = r.eq == null ? null : r.eq + (r.debt || 0) - (r.cash || 0); o.roic = Y.op == null ? null : pc(pos(Y.op * 0.79, ic)); return o;
+      const y = t ? r : q ? year(i) : r, o = { ...r, ...worth(r, y || {}, at(r.end)), ...ratios(r, y || {}) }, mid = new Date(Date.parse(r.end) - 45 * 864e5);
+      o.k = q ? mid.getUTCFullYear() + '-' + (Math.floor(mid.getUTCMonth() / 3) + 1) : String(r.y); return o;
     });
   };
+  const div = (a, b) => (a != null && b ? a / b : null), pos = (a, b) => (b > 0 ? div(a, b) : null), pc = v => (v == null ? null : v * 100);
+  // o que depende do preço px, na moeda das contas. r: o período, Y: os 12 meses que acabam com ele
+  const worth = (r, Y, px) => {
+    const o = { px }, cap = px > 0 && r.sh > 0 ? px * r.sh : null; o.ev = cap == null ? null : cap + (r.debt || 0) - (r.cash || 0);
+    o.pe = pos(px, Y.eps); o.pfcf = pos(px, Y.fcfps); o.ps = pos(px, Y.rps); o.pb = pos(cap, r.eq); o.eve = pos(o.ev, Y.ebitda); o.evo = pos(o.ev, Y.op); o.evs = pos(o.ev, Y.rev);
+    o.fcfy = pc(pos(Y.fcfps, px)); o.dy = pc(pos(Y.div, cap)); o.shy = Y.div == null && Y.buy == null ? null : pc(pos((Y.div || 0) + (Y.buy || 0), cap)); return o;
+  }, PRICED = new Set(['px', 'ev', 'pe', 'pfcf', 'ps', 'pb', 'eve', 'evo', 'evs', 'fcfy', 'dy', 'shy']);
+  const ratios = (r, Y) => {
+    const o = { pay: pc(pos(Y.div, Y.ni)) }; o.roe = pc(pos(Y.ni, r.eq)); o.roa = pc(pos(Y.ni, r.assets)); o.at = pos(Y.rev, r.assets); o.conv = pc(pos(Y.fcf, Y.ni)); o.nde = pos(r.net == null ? null : -r.net, Y.ebitda);
+    // ROIC: resultado operacional menos 21% de imposto, sobre o capital próprio mais a dívida menos o dinheiro
+    const ic = r.eq == null ? null : r.eq + (r.debt || 0) - (r.cash || 0); o.roic = Y.op == null ? null : pc(pos(Y.op * 0.79, ic)); return o;
+  };
+  // os 12 meses de contas que se conheciam a partir de cada dia, com os rácios que não dependem do preço: [[dia, linha], ...]
+  G.known = (f, splits, today) => Fund.known(f, splits, today).map(([d, r]) => [d, { ...r, ...ratios(r, r) }]);
   // valores de um dado ou fórmula em cada linha (null onde não se sabe). q: as linhas são trimestres (um ano são 4)
   G.values = function (rows, name, defs, q) { return G.formula(rows, null, name, defs, q); };
-  G.formula = function (rows, src, name, defs, q) {
-    const trees = Object.create(null), memo = new Map(), step = q ? 4 : 1; let left = 200000;
+  G.formula = function (rows, src, name, defs, q) { const at = calc(rows, defs, q, 200000), t = src == null ? { r: name } : G.parse(src); return rows.map((_, i) => at(t, i)); };
+  const ok = v => (typeof v === 'number' && isFinite(v) ? v : null), op = (o, x, y) => (x == null || y == null ? null : ok(o === '+' ? x + y : o === '-' ? x - y : o === '*' ? x * y : o === '/' ? (y === 0 ? null : x / y) : o === '^' ? Math.pow(x, y) : o === '<' ? +(x < y) : +(x > y)));
+  // devolve (árvore, linha, câmbio) → valor. left: limite de contas, para uma fórmula não pendurar a página
+  function calc(rows, defs, q, left) {
+    const trees = Object.create(null), memo = new Map(), step = q ? 4 : 1; let rate = 1;
     // o período n antes, se não faltar nenhum pelo meio
-    const back = (i, n) => { const j = i - n; if (i < 0 || !(j >= 0) || j >= rows.length) return -1; const d = (Date.parse(rows[i].end) - Date.parse(rows[j].end)) / 864e5 / (365.25 / step); return Math.abs(d - n) < 0.3 ? j : -1; };
-    const ok = v => (typeof v === 'number' && isFinite(v) ? v : null);
+    const back = (i, n) => { const gap = j => Math.abs((Date.parse(rows[i].end) - Date.parse(rows[j].end)) / 864e5 / (365.25 / step) - n) < 0.3; if (i < 0) return -1; if (i - n >= 0 && gap(i - n)) return i - n; for (let j = Math.max(0, i - n); j < i; j++) if (gap(j)) return j; return -1; };
     const val = (k, i, deep) => {
-      if (i < 0 || !rows[i] || deep > 30) return null; const d = defs[k]; if (!d) return null; if (d.s[0] !== '=') return ok(rows[i][d.s]);
+      if (i < 0 || !rows[i] || deep > 30) return null; const d = defs[k]; if (!d) return null; if (d.s[0] !== '=') { const v = ok(rows[i][d.s]); return v != null && rate !== 1 && 'md'.includes(d.f) ? v * rate : v; }
       const id = k + '|' + i; if (memo.has(id)) return memo.get(id); if (!trees[k]) { try { trees[k] = G.parse(d.s.slice(1)); } catch (_) { trees[k] = { n: NaN }; } }
       const v = ok(ev(trees[k], i, deep + 1)); memo.set(id, v); return v;
     };
     const ev = (a, i, deep) => {
       if (--left < 0 || i < 0) return null; const E = (x, j = i) => ev(x, j, deep);
       if ('n' in a) return a.n; if (a.r != null) return val(a.r, i, deep);
-      if (a.o) { const x = E(a.a), y = E(a.b); if (x == null || y == null) return null; return ok(a.o === '+' ? x + y : a.o === '-' ? x - y : a.o === '*' ? x * y : a.o === '/' ? (y === 0 ? null : x / y) : a.o === '^' ? Math.pow(x, y) : a.o === '<' ? +(x < y) : +(x > y)); }
+      if (a.o) return op(a.o, E(a.a), E(a.b));
       const [x, y, z] = a.L, n = y && a.f !== 'se' ? Math.min(100, Math.max(1, Math.round(E(y) || 1))) : 1;
       if (a.f === 'anterior') return E(x, back(i, n));
       if (a.f === 'cresc' || a.f === 'cagr') { const u = E(x), v = E(x, back(i, n * step)); return u == null || !(v > 0) || (a.f === 'cagr' && u <= 0) ? null : a.f === 'cresc' ? (u / v - 1) * 100 : (Math.pow(u / v, 1 / n) - 1) * 100; }
@@ -96,8 +106,49 @@
       if (a.f === 'se') { const c = E(x); return c == null ? null : c ? E(y) : E(z); }
       const L = a.L.map(v => E(v)); return L.includes(null) ? null : Math[a.f](...L);
     };
-    if (src == null) return rows.map((_, i) => val(name, i, 0));
-    const t = G.parse(src); return rows.map((_, i) => ok(ev(t, i, 0)));
+    return (t, i, r = 1) => { if (r !== rate) { rate = r; memo.clear(); } return ok(ev(t, i, 0)); };
+  }
+
+  // ---------- fórmulas em cada vela de um gráfico de preço ----------
+  // Aos dados do costume juntam-se os da vela, e [Preço: SÍMBOLO], o fecho de outro ativo
+  G.BARS = [['Abertura', 'd', 'open'], ['Máximo', 'd', 'high'], ['Mínimo', 'd', 'low'], ['Volume', 'n', 'volume']].map(([k, f, s]) => ({ g: 'Vela', k, f, s: '#' + s }));
+  G.barDefs = own => Object.assign(Object.create(null), Object.fromEntries(G.BARS.map(d => [d.k, d])), G.defs(own));
+  const OTHER = /^Preço: *([A-Za-z0-9.\-=^&]{1,25})$/i, symOf = (r, defs) => { const m = !defs[r] && OTHER.exec(r); return m ? m[1].toUpperCase() : null; };
+  // o que uma fórmula precisa: acc (as contas da empresa) e syms (outros ativos)
+  G.uses = function (src, defs) {
+    const o = { acc: false, syms: [] }, seen = new Set(), walk = a => { for (const r of refs(a)) { if (seen.has(r)) continue; seen.add(r); const d = defs[r], s = symOf(r, defs); if (s) { if (!o.syms.includes(s)) o.syms.push(s); } else if (d && d.s[0] === '=') { try { walk(G.parse(d.s.slice(1))); } catch (_) { /* fórmula estragada: não dá valor */ } } else if (d && d.s !== 'px' && d.s[0] !== '#') o.acc = true; } };
+    walk(G.parse(src)); return o;
+  };
+  // Valores da fórmula em cada vela, na moeda do ativo. C: as velas (Velas.bars); acc: { known (G.known), rate(dia): quanto vale na moeda
+  // do ativo uma unidade da moeda das contas, q: há contas por trimestre } ou null; other(símbolo): os fechos do outro em cada vela.
+  // media e anterior contam velas, a não ser que só haja contas lá dentro: aí contam trimestres. cresc e cagr contam sempre anos.
+  G.onBars = function (src, defs, { C, acc, other }) {
+    const N = C.length, K = acc ? acc.known : [], at = calc(K.map(x => x[1]), defs, acc ? acc.q !== false : true, 5e6), names = new Map(), done = new Map(), kinds = new Map(), busy = new Set(), nil = () => new Array(N).fill(null), trees = Object.create(null);
+    const row = new Array(N), rate = new Array(N); { let k = -1, d = '', x = 1; for (let i = 0; i < N; i++) { if (C[i].d1 !== d) { d = C[i].d1; while (k + 1 < K.length && K[k + 1][0] <= d) k++; x = k >= 0 ? acc.rate(d) : null; } row[i] = k; rate[i] = x > 0 ? x : null; } }
+    const tree = k => { if (!trees[k]) { try { trees[k] = G.parse(defs[k].s.slice(1)); } catch (_) { trees[k] = { n: null }; } } return trees[k]; };
+    // 'b' se depende das velas, 'a' se só tem contas, '' se só tem números
+    const kind = a => { if (kinds.has(a)) return kinds.get(a); let b = '', stop = false; for (const r of refs(a)) { const d = defs[r]; let k = 'b'; if (d && d.s[0] === '=') { if (busy.has(r)) { stop = true; continue; } busy.add(r); k = kind(tree(r)); busy.delete(r); } else if (d) k = d.s[0] === '#' || PRICED.has(d.s) ? 'b' : 'a'; if (k === 'b') { b = 'b'; break; } b = b || k; } if (!stop) kinds.set(a, b); return b; };
+    const each = f => { const V = new Array(N); for (let i = 0; i < N; i++) V[i] = ok(f(i)); return V; };
+    // as contas só mudam de um dia para o outro
+    const accounts = a => { let d = null, v = null; return each(i => { if (C[i].d1 !== d) { d = C[i].d1; v = row[i] < 0 || rate[i] == null ? null : at(a, row[i], rate[i]); } return v; }); };
+    const ref = r => {
+      if (names.has(r)) return names.get(r); const d = defs[r], s = symOf(r, defs); let V;
+      if (s) V = (other && other(s)) || nil(); else if (!d || busy.has(r)) return nil();
+      else if (d.s[0] === '=') { busy.add(r); V = arr(tree(r)); busy.delete(r); } else if (d.s === 'px') V = each(i => C[i].close); else if (d.s[0] === '#') V = each(i => C[i][d.s.slice(1)]);
+      else if (PRICED.has(d.s)) V = each(i => { if (row[i] < 0 || rate[i] == null) return null; const o = K[row[i]][1], v = worth(o, o, C[i].close / rate[i])[d.s]; return v == null ? null : 'md'.includes(d.f) ? v * rate[i] : v; });
+      else V = accounts({ r }); names.set(r, V); return V;
+    };
+    const arr = a => { if (!done.has(a)) done.set(a, eva(a)); return done.get(a); };
+    const eva = a => {
+      if ('n' in a) return new Array(N).fill(a.n); if (a.r != null) return ref(a.r); if (a.o) { const x = arr(a.a), y = arr(a.b); return each(i => op(a.o, x[i], y[i])); }
+      if (kind(a) === 'a') return accounts(a);
+      const [x, y, z] = a.L.map(arr), n = y && a.f !== 'se' ? Math.min(a.f === 'media' || a.f === 'anterior' ? 400 : 50, Math.max(1, Math.round(y[N - 1] || 1))) : 1;
+      if (a.f === 'anterior') return each(i => (i >= n ? x[i - n] : null)); if (a.f === 'abs') return each(i => (x[i] == null ? null : Math.abs(x[i]))); if (a.f === 'se') return each(i => (x[i] == null ? null : x[i] ? y[i] : z[i]));
+      if (a.f === 'media') { let s = 0, k = 0; return each(i => { if (x[i] != null) { s += x[i]; k++; } if (i >= n && x[i - n] != null) { s -= x[i - n]; k--; } return k === n ? s / n : null; }); }
+      if (a.f === 'cresc' || a.f === 'cagr') { let j = -1; return each(i => { const d = String(+C[i].d1.slice(0, 4) - n) + C[i].d1.slice(4); while (j + 1 < N && C[j + 1].d1 <= d) j++; const u = x[i], v = j < 0 ? null : x[j]; return u == null || !(v > 0) || (a.f === 'cagr' && u <= 0) ? null : a.f === 'cresc' ? (u / v - 1) * 100 : (Math.pow(u / v, 1 / n) - 1) * 100; }); }
+      const L = a.L.map(arr); return each(i => { const V = L.map(A => A[i]); return V.includes(null) ? null : Math[a.f](...V); });
+    };
+    return N ? arr(G.parse(src)).slice() : [];
   };
   // primeiro valor positivo = 100
   G.base100 = v => { const b = v.find(x => x != null); return v.map(x => (x == null || !(b > 0) ? null : x / b * 100)); };

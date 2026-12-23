@@ -10,6 +10,15 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.43.0 — 2026-12-23
+
+- **Comparar ativos no gráfico de preço.** O botão + ao lado do símbolo junta índices, os teus ativos ou qualquer outro do Yahoo, até oito.
+  Partem todos do mesmo ponto, na primeira vela à vista, e a legenda diz quanto cada um subiu ou desceu desde aí. O eixo passa a
+  percentagem, e há um botão % em baixo para o mudar quando quiseres. Cada ativo conta na moeda dele e sem dividendos.
+- **Fórmulas em cada vela.** Em Indicadores › Fórmulas escreves contas com o preço, o volume, os dados das contas da empresa e o preço de outros
+  ativos, como `[Preço] / [Preço: ^GSPC]`. São as mesmas funções da Super Tabela, e as fórmulas que lá guardaste também aparecem. Cada uma
+  fica num painel por baixo ou por cima do preço. As contas de cada dia são só as que já se conheciam nesse dia.
+
 ## 0.42.0 — 2026-12-23
 
 - **PDF oficiais nos resultados.** Em cada trimestre podes juntar a transcrição, os slides ou a carta que a empresa publica no próprio site,

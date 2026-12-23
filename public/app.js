@@ -1738,6 +1738,7 @@ function chartCompany(sym,it){
   const res=L.map((r,i)=>{ if(!r.out) return null; const p=L.find(x=>Math.abs((Date.parse(r.end)-Date.parse(x.end))/864e5-365)<=10), g=k=>p&&p[k]>0&&r[k]!=null?` (${chg(r[k]/p[k]-1)} num ano)`:'';
     return {date:r.out,text:[`Contas ${r.q?`do ${r.q}.º trimestre de ${r.y}`:`de ${r.y}`}, entregues a ${fdate(r.out)}`,r.eps!=null?`Lucro por ação: ${money(r.eps,f.C.ccy)}${g('eps')}`:'',r.rev!=null?`Receitas: ${bigN(r.rev)} ${f.C.ccy}${g('rev')}`:''].filter(Boolean).join('\n')}; }).filter(Boolean);
   const o={res,per:F?d=>{ if(!days.has(d)) days.set(d,F(d)); return days.get(d); }:null,msg:F?'':f.busy?'a obter o câmbio…':'sem câmbio para a moeda das contas'};
+  if(F){ const fx=f.fx; o.known=Graf.known(f.C,it.splits,today()); o.q=f.C.quarters.length>0; o.rate=d=>{ if(!fx) return 1; let a=0, b=fx.length; while(a<b){ const m=(a+b)>>1; if(fx[m][0]<=d) a=m+1; else b=m; } return a?fx[a-1][1]:null; }; }
   S.chCo={C:f.C,fx:f.fx,rate:f.rate,it,o}; return o;
 }
 async function mountChart(){
@@ -1751,6 +1752,8 @@ async function mountChart(){
     trade:m=>`${m.side==='buy'?'Compra':'Venda'} a ${fdate(m.date)}${m.n>1?` (${m.n} operações)`:''}\n${S.hideV?'•••':numFmt(m.qty,6)} × ${m.price!=null?money(m.price,ccy)+'\nDesde então: '+chg(last/m.price-1):'preço desconhecido'}`,
     events:chartEvents(V,ccy),company:()=>chartCompany(sym,it),
     intraday:iv=>api('market/intraday?symbol='+encodeURIComponent(sym)+'&interval='+iv),
+    other:(s,iv)=>api(iv==='D'?'market/candles?symbol='+encodeURIComponent(s):'market/intraday?symbol='+encodeURIComponent(s)+'&interval='+iv),find:async q=>(await api('market/search?q='+encodeURIComponent(q))).quotes||[],
+    peers:()=>superRows(derive()).L.map(r=>[r.sym,r.name]),own:()=>Graf.clean(S.settings.grafs).own,
     saved:S.settings.chart,save:o=>{ S.settings.chart=o; saveSettings(); },editTargets:()=>openWatch(w.sym,w.name),newTarget:t=>openWatch(w.sym,w.name,{side:t.side,px:String(t.px).replace('.',','),g:t.g?String(t.g).replace('.',','):''}),splitsAfter:d=>Invest.splitsAfter(it.splits,d),hidden:()=>!!S.hideV});
 }
 // ---------- Ferramentas › Super Gráfico: o gráfico de preço com a lista dos ativos ao lado ----------

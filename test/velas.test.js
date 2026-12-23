@@ -150,3 +150,16 @@ test('cada indicador com painel próprio só vive nele, e o nome acompanha os n�
   assert.deepStrictEqual([Velas.auto({ ...Velas.MK.bb(), dev: 2.5 }), Velas.auto(Velas.MK.ma(21, 's1', 'ema')), Velas.auto(Velas.MK.vwap())], ['Bollinger 20, 2,5', 'Exponencial 21', null]);
   for (const k of Object.keys(Velas.TPL)) { const t = Velas.TPL[k](); assert.deepStrictEqual(Velas.cleanTree(t), t, k); Velas.walk(t, n => { if (Velas.auto(n)) assert.strictEqual(n.n, Velas.auto(n)); }); }
 });
+test('comparar: os fechos do outro ativo em cada vela, e onde começa a comparação', () => {
+  const B = Velas.bars([['2026-01-05', 1, 1, 1, 10, 0], ['2026-01-06', 1, 1, 1, 11, 0], ['2026-01-07', 1, 1, 1, 12, 0], ['2026-01-30', 1, 1, 1, 13, 0]], 'D'), V = Velas.align(B, [['2026-01-06', 0, 0, 0, 50, 0]], 'D');
+  // sem negociar num dia fica o último fecho; ao fim de 10 dias deixa de valer
+  assert.deepStrictEqual(V, [null, 50, 50, null]); assert.deepStrictEqual(Velas.base(B, V, 0), { j: 1, k: 11 / 50 }); assert.strictEqual(Velas.base(B, V, 3), null);
+  assert.deepStrictEqual(Velas.align(Velas.bars([['2026-01-05', 1, 1, 1, 1, 0], ['2026-01-09', 1, 1, 1, 1, 0]], 'S'), [['2026-01-05', 0, 0, 0, 5, 0], ['2026-01-08', 0, 0, 0, 6, 0]], 'S'), [6]);
+  const t = Date.parse('2026-01-05T15:00:00Z') / 1000, I = Velas.intra([[t, '2026-01-05', 1, 1, 1, 1, 0, 0], [t + 300, '2026-01-05', 1, 1, 1, 1, 0, 0]], '5m', true), O = [[t - 60, '2026-01-05', 0, 0, 0, 7, 0, 1], [t + 240, '2026-01-05', 0, 0, 0, 8, 0, 0], [t + 300, '2026-01-05', 0, 0, 0, 9, 0, 0]];
+  assert.deepStrictEqual(Velas.align(I, O, '5m', true), [8, 9]); assert.deepStrictEqual(Velas.align(I, O.slice(0, 1), '5m', false), [null, null]);
+});
+test('comparações e fórmulas guardadas: onde podem viver e o que se rejeita', () => {
+  const M = Velas.MK, T = [Velas.pane('Preço', 'price', [M.candle(), M.cmp('^GSPC', 's2', 'S&P 500'), { ...M.cmp('X'), sym: 'a b' }, { ...M.fx('[Preço] * 2'), src: '' }, M.fx('media([Preço]; 50)', 'd')]), Velas.pane('Um', 'fx', [M.fx('[P/E]', 'x'), M.vol()]), Velas.pane('Dois', 'fx', [M.fx('[Margem líquida]', 'p')]), Velas.pane('Volume', 'vol', [M.vol(), M.fx('1'), M.cmp('X')])], o = Velas.cleanTree(T);
+  assert.deepStrictEqual(o.map(p => [p.fam, p.c.map(n => n.k)]), [['price', ['candle', 'cmp', 'fx']], ['fx', ['fx']], ['fx', ['fx']], ['vol', ['vol']]]); assert.deepStrictEqual([o[0].c[1].sym, o[0].c[1].n, o[0].c[1].sc, o[1].c[0].f], ['^GSPC', 'S&P 500', 'pct', 'x']);
+  assert.ok(Velas.fits('fx', 'fx') && Velas.fits('fx', 'price') && !Velas.fits('fx', 'val') && !Velas.fits('cmp', 'fx') && !Velas.fits('des', 'fx')); assert.deepStrictEqual(Velas.clean({ view: { pct: true, log: true } }).view.log, false);
+});
