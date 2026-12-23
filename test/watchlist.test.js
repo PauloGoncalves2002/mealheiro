@@ -17,6 +17,10 @@ const yahoo = http.createServer((req, res) => {
     return res.end(JSON.stringify({ quotes: q === 'nada' ? [] : [{ symbol: 'ACME', exchDisp: 'NASDAQ', shortname: 'Acme Corp', quoteType: 'EQUITY' }, { symbol: 'ACME.DE', exchDisp: 'XETRA', shortname: 'Acme Corp', quoteType: 'EQUITY' }] }));
   }
   const m = u.pathname.match(/^\/v8\/finance\/chart\/(.+)$/);
+  if (m && m[1] === 'DESD') {   // desdobrou 10 para 1 em junho de 2024: o Yahoo já dá os preços antigos divididos por 10
+    return res.end(JSON.stringify({ chart: { result: [{ meta: { currency: 'USD', gmtoffset: 0, longName: 'Desdobrada' }, events: { splits: { x: { date: ts('2024-06-10'), numerator: 10, denominator: 1 } } },
+      timestamp: [ts('2021-12-01'), ts('2024-06-07'), ts('2024-06-10'), ts('2026-12-18')], indicators: { quote: [{ close: [30, 120, 121, 135] }] } }] } }));
+  }
   if (m && decodeURIComponent(m[1]) === 'ACME') {
     return res.end(JSON.stringify({ chart: { result: [{ meta: { currency: 'USD', gmtoffset: 0, longName: 'Acme Corp' },
       timestamp: [ts('2025-12-01'), ts('2025-12-31'), ts('2026-11-20'), ts('2026-12-18')], indicators: { quote: [{ close: [80, 100, 110, 120] }] } }] } }));
@@ -53,6 +57,19 @@ test('variações da watchlist: dia, mês, ano, 52 semanas', () => {
   const c = Invest.watchStats([['2026-12-01', 10], ['2026-12-18', 11]], '2026-12-21');
   assert.strictEqual(c.y1, null); assert.strictEqual(c.ytd, null); assert.strictEqual(c.m1, null); assert.ok(c.day > 0);
   assert.strictEqual(Invest.watchStats([]), null);
+});
+
+test('watchlist: a variação a 5 anos conta com os desdobramentos', async () => {
+  const M = require('../server/market.js').create({ dataDir: path.join(dir, 'desd'), base: `http://127.0.0.1:${yahoo.address().port}`, gapMs: 0, quiet: true });
+  const it = (await M.watch({ items: [{ symbol: 'DESD', from: '2021-12-01' }] })).items.DESD;
+  assert.deepStrictEqual(it.prices.map(p => p[1]), [30, 120, 121, 135]); assert.deepStrictEqual(it.splits, [['2024-06-10', 10]]);
+  assert.strictEqual(Invest.watchStats(it.prices, '2026-12-21').y5, 3.5);   // +350%, e não -55%
+  // o preço guardado no dia em que se acrescentou é o desse dia: compara-se com os desdobramentos desde então
+  assert.strictEqual(Invest.splitsAfter(it.splits, '2024-06-07'), 10); assert.strictEqual(Invest.splitsAfter(it.splits, '2024-06-10'), 1);
+  // a carteira continua a receber os preços do dia; o gráfico do título ajusta-os
+  const h = await M.history('DESD', '2021-12-01'), raw = M.series(h);
+  assert.deepStrictEqual(raw.prices.map(p => p[1]), [300, 1200, 121, 135]);
+  assert.deepStrictEqual(Invest.adjusted(raw.prices, raw.splits), it.prices);
 });
 
 test('rotas da app e ferramentas MCP da watchlist', async () => {

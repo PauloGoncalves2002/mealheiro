@@ -27,6 +27,9 @@ test('TIR e TWR', () => {
   assert.strictEqual(r(Invest.xirr([['2025-01-01', -1000], ['2026-01-01', 1100]])), 0.1);
   assert.strictEqual(Invest.xirr([['2025-01-01', -1000]]), null);
   // pôr mais dinheiro a meio não muda a TWR: 100 -> 110 (+10%), +100 -> 210 -> 231 (+10%)
+  // carteira quase vazia onde entra muito dinheiro: comprar 1000 e fechar a 995 é uma perda de 0,5%, não de 50%
+  const q = Invest.twr([{ d: 'a', val: 10 }, { d: 'b', val: 1005 }, { d: 'c', val: 0 }, { d: 'd', val: 500 }], { b: 1000, c: -1005, d: 500 });
+  assert.ok(Math.abs(q.total - (1005 / 1010 - 1)) < 1e-9);
   const t = Invest.twr([{ d: 'a', val: 100 }, { d: 'b', val: 110 }, { d: 'c', val: 210 }, { d: 'd', val: 231 }], { c: 100 });
   assert.strictEqual(r(t.total), 0.21);
 });

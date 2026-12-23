@@ -457,7 +457,7 @@ function create(ctx) {
       return { simbolo: w.sym, nome: w.name || it.name || '', moeda: it.currency || w.ccy || '', preco: px ?? null, data: st ? st.date : null,
         variacao_pct: st ? { dia: pc(st.day), '1m': pc(st.m1), ytd: pc(st.ytd), '1a': pc(st.y1), '5a': pc(st.y5) } : null,
         minimo_52s: st ? st.lo : null, maximo_52s: st ? st.hi : null, alvo: w.target || null, distancia_alvo_pct: w.target && px ? pc(w.target / px - 1) : null,
-        acrescentado: w.added || null, desde_que_acrescentado_pct: w.addedPx && px ? pc(px / w.addedPx - 1) : null, nota: w.note || '', erro: it.error || (st ? undefined : 'sem preços') };
+        acrescentado: w.added || null, desde_que_acrescentado_pct: w.addedPx && px ? pc(px * Invest.splitsAfter(it.splits, w.added || '9999') / w.addedPx - 1) : null, nota: w.note || '', erro: it.error || (st ? undefined : 'sem preços') };
     }) };
   };
   H.gerir_watchlist = async (u, a) => {

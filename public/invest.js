@@ -60,6 +60,10 @@
     const a = toEur(it.currency), b = toEur(ccy);
     return a != null && b ? { date: d, price: p * a / b } : null;
   };
+  // Desdobramentos [[data, rácio], ...] depois do dia d: por quanto dividir um preço desse dia para o comparar com os de hoje.
+  I.splitsAfter = function (splits, d) { let k = 1; for (const [sd, r] of splits || []) if (sd > d && r > 0) k *= r; return k; };
+  // preços tal como eram no dia → ajustados aos desdobramentos (para variações e gráficos de preço)
+  I.adjusted = function (prices, splits) { return splits && splits.length ? (prices || []).map(([d, p]) => [d, p / I.splitsAfter(splits, d)]) : prices || []; };
   // Resumo de um ativo da watchlist a partir da série diária [[data, preço], ...] ordenada:
   // último preço, variação no dia (face ao fecho anterior), num mês, no ano (desde o fecho de 31/12), num ano
   // e em 5 anos (null quando a série não chega lá atrás).
@@ -171,14 +175,17 @@
     return (lo + hi) / 2;
   };
   // rentabilidade ponderada no tempo (TWR) a partir da linha do tempo [{d, val}] e dos fluxos de cada dia
-  // {data: dinheiro posto (+) ou tirado (-)}: cada dia rende (valor - fluxo) / valor do dia anterior.
+  // {data: dinheiro posto (+) ou tirado (-)}. O que entra conta desde o início do dia: valor / (valor anterior + entrada);
+  // o que sai, no fim: (valor + saída) / valor anterior. Assim, uma compra grande numa carteira quase vazia não faz
+  // de uns euros de diferença uma perda enorme.
   // Tira o efeito de quando e quanto se pôs; serve para comparar com um índice.
   I.twr = function (P, flows, from) {
     let g = 1, prev = null; const out = [];
     for (const x of P || []) {
       if (from && x.d < from) { prev = x.val; continue; }
       const cf = (flows && flows[x.d]) || 0;
-      if (prev != null && prev > 1e-9) { const h = (x.val - cf) / prev; if (isFinite(h) && h > 0) g *= h; }
+      const base = prev == null ? 0 : prev + Math.max(0, cf);
+      if (base > 1e-9) { const h = (x.val - Math.min(0, cf)) / base; if (isFinite(h) && h > 0) g *= h; }
       prev = x.val; out.push({ d: x.d, r: g - 1 });
     }
     return { total: g - 1, series: out };

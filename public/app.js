@@ -1613,7 +1613,7 @@ function vTitulo(D,ws,secs,key){
   const sells=x.dg?D.inv.realized.filter(r=>r.isin===x.key):(x.ev||[]).map(e=>({date:e.date,pl:e.pl}));
   return back+pageHead(esc(x.name),{sub:[esc(x.w.a.name),x.dg?esc(x.dg.isin):'',x.dg&&S.settings.quotes[x.dg.isin]?esc(S.settings.quotes[x.dg.isin].sym||''):x.asset&&x.asset.sym?esc(x.asset.sym):''].filter(Boolean).join(' · ')})+
   `<div class="grid">${k('Valor',x.open?(x.val!=null?eur(x.val):'sem preço'):'fechada',x.open?numFmt(x.qty,6)+' unidades':'')}${k('Preço',x.open&&x.price!=null?money(x.price,x.ccy):'–',x.open&&x.dg&&S.settings.quotes[x.dg.isin]?'a '+fdate(S.settings.quotes[x.dg.isin].date):'')}${k('Custo',x.open&&x.cost!=null?eur(x.cost):'–')}${k('L/P não realizado',x.unreal!=null?eur(x.unreal):'–',x.unreal!=null&&x.cost>0?pct(x.unreal/x.cost):'',x.unreal||0)}${k('L/P total',x.tot!=null?eur(x.tot):'–',x.pct!=null?pct(x.pct)+' do que compraste':'',x.tot||0)}</div>
-  ${it&&it.prices&&it.prices.length>1?`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Preço</h2><div class="row" style="gap:4px;margin:0">${WRANGES.map(([k,l])=>`<button class="b pp wrange ${(S.wRange||'1A')===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div></div>${watchChart({sym:it.symbol,name:x.name,ccy:it.currency},it)}</div>`:''}
+  ${it&&it.prices&&it.prices.length>1?`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Preço</h2><div class="row" style="gap:4px;margin:0">${WRANGES.map(([k,l])=>`<button class="b pp wrange ${(S.wRange||'1A')===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div></div>${watchChart({sym:it.symbol,name:x.name,ccy:it.currency},{...it,prices:Invest.adjusted(it.prices,it.splits)})}</div>`:''}
   <div class="card"><h2>Operações</h2>${opsTable(invOps(D,[x.w],x.key))}</div>
   ${sells.length?`<div class="card"><h2>Vendas</h2><div class="tw"><table><thead><tr><th>Data</th>${x.dg?'<th class="n">Vendido</th><th class="n">Custo</th>':''}<th class="n">Lucro</th></tr></thead><tbody>${sells.map(s=>`<tr><td>${fdate(s.date)}</td>${x.dg?`<td class="n">${eur(toBase(s.proceeds,'EUR'))}</td><td class="n">${eur(toBase(s.cost,'EUR'))}</td>`:''}<td class="n ${cls(s.pl)}">${eur(x.dg?toBase(s.pl,'EUR'):s.pl)}</td></tr>`).join('')}</tbody></table></div></div>`:''}`;
 }
@@ -1721,7 +1721,7 @@ function vWatch(){
   const rows=L.map(w=>{ const it=M[w.sym], st=it&&Invest.watchStats(it.prices,td), px=st&&st.last, ccy=(it&&it.currency)||w.ccy;
     const hit=w.target>0&&px!=null&&px<=w.target, open=S.wOpen===w.sym;
     const cells=[st&&st.day,st&&st.m1,st&&st.ytd,st&&st.y1].map(v=>`<td class="n ${sgn(v)}">${chg(v)}</td>`).join('');
-    const since=w.addedPx>0&&px!=null?px/w.addedPx-1:null;
+    const since=w.addedPx>0&&px!=null?px*Invest.splitsAfter(it.splits,w.added||today())/w.addedPx-1:null;
     return `<tr class="wrow${open?' on':''}" data-sym="${esc(w.sym)}" style="cursor:pointer" tabindex="0" aria-expanded="${open}">
      <td><b>${esc(w.name||w.sym)}</b><div class="mut" style="font-size:12px">${esc(w.sym)}${w.note?' · '+esc(w.note):''}</div></td>
      <td class="n"><b>${px!=null?money(px,ccy):(S.wBusy?'…':'–')}</b>${st?`<div class="mut" style="font-size:12px">${fdate(st.date)}</div>`:''}</td>${cells}
