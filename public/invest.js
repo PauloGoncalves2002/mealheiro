@@ -111,16 +111,6 @@
     }
     return { marks, open: open > 1e-9, since, buy: avg(open > 1e-9 ? lots : cycle), sell: avg(L.filter(o => o.qty < 0)) };
   };
-  // junta as velas do dia [[data, abertura, máximo, mínimo, fecho], ...] em semanas ou meses: size ('d', 'w' ou 'm') ou, sem
-  // ele, conforme o que houver (semanas a partir de 136 dias, meses a partir de 401)
-  I.candleGroups = function (rows, size) {
-    const g = size || (rows.length > 400 ? 'm' : rows.length > 135 ? 'w' : 'd'); if (g === 'd') return { g, rows: rows.map(r => [...r, r[0]]) };
-    const key = d => { if (g === 'm') return d.slice(0, 7); const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() - (x.getUTCDay() + 6) % 7); return x.toISOString().slice(0, 10); };
-    const out = []; let k = null;
-    for (const [d, o, h, l, c] of rows) { const n = key(d), z = out[out.length - 1]; if (n !== k) { out.push([d, o, h, l, c, d]); k = n; } else { z[2] = Math.max(z[2], h); z[3] = Math.min(z[3], l); z[4] = c; z[5] = d; } }
-    return { g, rows: out };   // cada vela: primeiro dia, abertura, máximo, mínimo, fecho, último dia
-  };
-
   // ---------- preços-alvo ----------
   // Cada ativo seguido tem targets: [{side:'buy'|'sell', px, date, g?}]: o preço px no dia date e, com g, a crescer
   // g% por ano a partir daí. As versões antigas guardavam só um preço de compra em `target`.

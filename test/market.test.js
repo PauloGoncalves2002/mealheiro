@@ -34,7 +34,7 @@ const yahoo = http.createServer((req, res) => {
     if (sym === 'XMPL.L') return res.end(JSON.stringify({ chart: { result: [{ meta: { currency: 'GBp', gmtoffset: 0 },
       timestamp: [ts('2026-01-02')], indicators: { quote: [{ close: [1234] }] } }] } }));
     if (sym === 'VELA.L') { const d = n => Math.floor(Date.now() / 1000) - n * 86400; return res.end(JSON.stringify({ chart: { result: [{ meta: { currency: 'GBp', gmtoffset: 0 },
-      timestamp: [d(3), d(2)], indicators: { quote: [{ open: [1000, null], high: [1200, 1300], low: [900, 1000], close: [1100, 1150] }] } }] } })); }
+      timestamp: [d(3), d(2)], indicators: { quote: [{ open: [1000, null], high: [1200, 1300], low: [900, 1000], close: [1100, 1150], volume: [5000, 7000] }] } }] } })); }
     // desdobramento 2:1 a 2026-01-05: o Yahoo dá o fecho anterior já dividido por 2
     return res.end(JSON.stringify({ chart: { result: [{ meta: { currency: sym === 'XMPL' ? 'USD' : 'EUR', gmtoffset: 3600, longName: 'Exemplo ETF' },
       timestamp: [ts('2026-01-02'), ts('2026-01-05'), ts('2026-01-06')], events: { splits: { [ts('2026-01-05')]: { date: ts('2026-01-05'), numerator: 2, denominator: 1 } } },
@@ -141,22 +141,17 @@ test('velas: abertura, máximo, mínimo e fecho ajustados, e cache antiga sem ve
   // libras em centésimos: tudo passa a libras; um dia sem abertura fica só com o fecho
   let r = await M.candles('VELA.L');
   assert.deepStrictEqual([r.currency, r.has, r.rows.length], ['GBP', true, 2]);
-  assert.deepStrictEqual(r.rows.map(x => x.slice(1)), [[10, 12, 9, 11], [11.5, 11.5, 11.5, 11.5]]);
+  assert.deepStrictEqual(r.rows.map(x => x.slice(1)), [[10, 12, 9, 11, 5000], [11.5, 11.5, 11.5, 11.5, 0]]);
   // uma cache de uma versão anterior não tem velas
   const f = path.join(dir, 'cache', 'yahoo'), file = fs.readdirSync(f).map(x => path.join(f, x)).find(x => JSON.parse(fs.readFileSync(x)).symbol === 'VELA.L');
   const old = JSON.parse(fs.readFileSync(file)); delete old.bars; fs.writeFileSync(file, JSON.stringify(old));
   r = await M.candles('VELA.L'); assert.strictEqual(r.has, true); assert.strictEqual(r.rows[0][2], 12);
-  const n = calls.length; await M.candles('VELA.L'); assert.strictEqual(calls.length, n);
+  // uma cache sem o volume só se pede outra vez para o gráfico, e não para a carteira ou a watchlist
+  const mid = JSON.parse(fs.readFileSync(file)); delete mid.vol; mid.bars = Object.fromEntries(Object.entries(mid.bars).map(([d, b]) => [d, b.slice(0, 3)])); fs.writeFileSync(file, JSON.stringify(mid));
+  let n = calls.length; await M.watch({ items: [{ symbol: 'VELA.L', from: r.rows[0][0] }] }); assert.strictEqual(calls.length, n);
+  r = await M.candles('VELA.L'); assert.strictEqual(calls.length, n + 1); assert.strictEqual(r.rows[0][5], 5000);
+  n = calls.length; await M.candles('VELA.L'); assert.strictEqual(calls.length, n);
   await assert.rejects(M.candles('a/b'), /inválido/);
-});
-
-test('velas por dia, semana e mês', () => {
-  const days = n => Array.from({ length: n }, (_, i) => [new Date(Date.parse('2024-01-01') + i * 864e5).toISOString().slice(0, 10), i + 1, i + 3, i, i + 2]);
-  assert.strictEqual(Invest.candleGroups(days(30)).g, 'd');
-  const w = Invest.candleGroups(days(140)); assert.strictEqual(w.g, 'w'); assert.strictEqual(w.rows.length, 20);
-  assert.deepStrictEqual(w.rows[0], ['2024-01-01', 1, 9, 0, 8, '2024-01-07']);
-  assert.strictEqual(Invest.candleGroups(days(140), 'd').rows.length, 140); assert.strictEqual(Invest.candleGroups(days(31), 'm').rows.length, 1);
-  const m = Invest.candleGroups(days(420)); assert.strictEqual(m.g, 'm'); assert.deepStrictEqual(m.rows[1].slice(0, 1).concat(m.rows[1].at(-1)), ['2024-02-01', '2024-02-29']);
 });
 
 test('compras e vendas no gráfico: marcas e preços médios', () => {
