@@ -10,6 +10,17 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.28.0 — 2026-12-23
+
+- **Investimentos passa de oito abas para três: Carteira, Ativos e Ferramentas.** Os endereços antigos continuam a funcionar.
+- **Carteira** tem Resumo, Desempenho, Dividendos e Operações. A Alocação passou para dentro do Resumo, no cartão «Como está
+  dividida» (por ativo, tipo, moeda ou conta).
+- **Ativos** junta numa só lista o que tens, o que segues (a Watchlist) e o que já vendeste, com filtros, procura e duas vistas:
+  Posição e Cotação. Um ativo que tens e segues aparece numa só linha.
+- Cada ativo que segues tem a sua página, com o gráfico, o preço alvo e a nota. É lá que se edita ou se deixa de seguir.
+- **Ferramentas** tem a calculadora FIRE.
+- Corrigido: os botões do período no gráfico de preço de um título não faziam nada.
+
 ## 0.27.1 — 2026-12-23
 
 - Watchlist: a variação a 5 anos e o gráfico do preço contam com os desdobramentos de ações (a NVIDIA aparecia com -54%). O mesmo

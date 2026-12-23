@@ -1366,8 +1366,9 @@ function vPat(D){
   if(id&&!a) S.sec.inv='geral';
   return a?vPatAcc(D,a):vPatGeral(D);
 }
-// Investimentos: a conta escolhida na aba (por agora o conteúdo de antes), ou a Watchlist
-// ---------- Investimentos: todas as contas de investimento juntas, com filtro de conta ----------
+// ---------- Investimentos: três abas ----------
+// Carteira (Resumo, Desempenho, Dividendos e Operações de todas as contas de investimento, com filtro de conta),
+// Ativos (o que se tem, o que se segue e o que já se vendeu, e a página de cada um) e Ferramentas (a calculadora FIRE)
 function aggTimeline(D,ws){ const Ps=ws.map(w=>invTimeline(D,w)).filter(P=>P.length); if(Ps.length<2) return Ps[0]||[];
   const ds=[...new Set(Ps.flatMap(P=>P.map(x=>x.d)))].sort(), ix=Ps.map(()=>-1);
   return ds.map(d=>{ const o={d,real:0,cost:0,val:0,missing:0,by:{}}; Ps.forEach((P,i)=>{ while(ix[i]+1<P.length&&P[ix[i]+1].d<=d) ix[i]++; const g=ix[i]>=0?P[ix[i]]:null; if(!g) return; o.real+=g.real; o.cost+=g.cost; o.val+=g.val; o.missing+=g.missing||0; Object.assign(o.by,g.by); }); o.unreal=o.val-o.cost; return o; }); }
@@ -1379,38 +1380,31 @@ function invOps(D,ws,key){ const out=[];
 function opsTable(L){ return L.length?`<div class="tw"><table><thead><tr><th>Data</th><th>Título</th><th>Conta</th><th>Operação</th><th class="n">Quantidade</th><th class="n">Preço</th><th class="n">Total</th></tr></thead><tbody>
   ${L.map(o=>`<tr><td>${fdate(o.date)}</td><td><button type="button" class="mopen tgo" data-k="${esc(o.key)}">${esc(o.name.slice(0,40))}</button></td><td>${esc(o.acc.name)}</td><td><span class="pill">${o.qty>0?'Compra':'Venda'}</span>${o.note?` <span class="mut">${esc(o.note)}</span>`:''}</td><td class="n">${numFmt(Math.abs(o.qty),6)}</td><td class="n">${o.price!=null?money(o.price,o.ccy):'–'}</td><td class="n ${o.total!=null?cls(o.total):''}">${o.total!=null?money(o.total,o.tccy):'–'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="mut">Sem operações.</div>'; }
 function vInvs(D){
-  const sec=S.sec.invs||'geral'; if(sec==='watch') return vWatch(); if(sec==='fire') return vFire(D);
+  const sec=S.sec.invs||'geral'; if(sec==='fire') return vFire(D); if(sec.startsWith('s:')) return vSeguido(sec.slice(2));
   const accs=invAccs(), ws=accs.map(a=>D.wallet.find(w=>w.a.id===a.id)).filter(Boolean);
+  if(sec==='ativos') return vAtivos(D,ws);
   if(!ws.length) return emptyBox('Ainda sem contas de investimento','Importa as transações da DEGIRO ou cria uma conta de investimento no Património para registares operações à mão.','#goimp Importar');
   const one=S.invAcc?ws.find(w=>w.a.id===S.invAcc):null; if(S.invAcc&&!one) S.invAcc='';
   const sel=one?[one]:ws, manual=one&&!isDegiroAcc(one.a);
-  const bar=`<div class="fbar">${ws.length>1?fpill('invacc','Conta',S.invAcc,ws.map(w=>[w.a.id,w.a.name])):`<span class="mut">${esc(ws[0].a.name)}</span>`}${manual?`<span data-acc="${esc(one.a.id)}" style="margin-left:auto"><button class="b pri acctrade">${ico('plus')} Operação</button></span>`:''}</div>`;
+  const bar=`<div class="fbar"><nav class="seg snav" aria-label="Secções da carteira">${CART.map(([k,l])=>`<button type="button" class="subsec${sec===k?' on':''}" data-t="invs" data-s="${k}" ${sec===k?'aria-current="page"':''}>${l}</button>`).join('')}</nav>${ws.length>1?fpill('invacc','Conta',S.invAcc,ws.map(w=>[w.a.id,w.a.name])):`<span class="mut">${esc(ws[0].a.name)}</span>`}${manual?`<span data-acc="${esc(one.a.id)}" style="margin-left:auto"><button class="b pri acctrade">${ico('plus')} Operação</button></span>`:''}</div>`;
   const secs=sel.flatMap(w=>invSecs(D,w).map(x=>({...x,w})));
   if(sec.startsWith('t:')) return vTitulo(D,ws,secs,sec.slice(2));
   if(sec==='perf') return bar+vPerf(D,sel);
-  if(sec==='aloc') return bar+vAloc(D,sel);
   if(sec==='div') return bar+vDivs(D,sel);
   if(sec==='ops') return bar+`<div class="card">${opsTable(invOps(D,sel))}</div>`;
   const open=secs.filter(x=>x.open), totV=sum(open,x=>x.val||0);
-  if(sec==='pos'){ const sh=S.allClosed, L=secs.filter(x=>x.open||sh).sort((a,b)=>(b.val||0)-(a.val||0)||a.name.localeCompare(b.name)), n=v=>v==null?'–':eur(v), pc=v=>v==null?'':` <span class="mut" style="font-size:11px">${pct(v)}</span>`;
-    return bar+`<div class="card"><div class="ch"><h2>Posições</h2><label class="row" style="margin:0;gap:6px;font-size:13px"><input type="checkbox" id="allclosed" ${sh?'checked':''}> Mostrar as fechadas (${secs.length-open.length})</label></div>
-     ${L.length?`<div class="tw"><table><thead><tr><th>Título</th>${one?'':'<th>Conta</th>'}<th class="n">Quantidade</th><th class="n">Preço</th><th class="n">Valor</th><th class="n">Peso</th><th class="n">L/P não realizado</th><th class="n">L/P total</th></tr></thead><tbody>
-     ${L.map(x=>`<tr class="${x.open?'':'mut'}"><td><button type="button" class="mopen tgo" data-k="${esc(x.key)}">${esc(x.name.slice(0,44))}</button>${x.open?'':' <span class="pill">fechada</span>'}</td>${one?'':`<td>${esc(x.w.a.name)}</td>`}<td class="n">${x.open?numFmt(x.qty,6):''}</td><td class="n">${x.open&&x.price!=null?money(x.price,x.ccy):x.open?'<span class="neg">sem preço</span>':''}</td><td class="n"><b>${x.open?n(x.val):''}</b></td><td class="n">${x.open&&totV>0&&x.val!=null?pct(x.val/totV):''}</td><td class="n ${x.unreal?cls(x.unreal):''}">${x.open?n(x.unreal)+(x.unreal!=null&&x.cost>0?pc(x.unreal/x.cost):''):''}</td><td class="n ${x.tot?cls(x.tot):''}"><b>${n(x.tot)}</b>${pc(x.pct)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="mut">Sem posições abertas.</div>'}
-     <div class="mut" style="margin-top:6px">Os preços e os símbolos do Yahoo de cada título da DEGIRO editam-se na página da conta (filtro Conta › ${esc((ws.find(w=>isDegiroAcc(w.a))||ws[0]).a.name)}).</div></div>`; }
-  // Visão geral: uma conta escolhida mostra a página completa da conta
-  if(one) return bar+invView(D,one);
+  // Resumo: uma conta escolhida mostra a página completa da conta
+  if(one) return bar+invView(D,one)+alocCard(D,sel);
   const S0=f=>{ let t=0; for(const x of secs){ const v=f(x); if(v==null) return null; t+=v; } return t; };
   const val=S0(x=>x.val), cost=S0(x=>x.open?x.cost:0), real=S0(x=>x.real), unreal=S0(x=>x.unreal), tot=real!=null&&unreal!=null?real+unreal:null, bought=sum(secs,x=>x.bought||0);
   const P=aggTimeline(D,sel), I=D.inv, mode=S.invMode==='pl'?'pl':'val';
   const ev=[...(I.n?I.realized.map(r=>({date:r.date,pl:toBase(r.pl,'EUR')})):[]),...secs.flatMap(x=>x.ev||[])];
   const k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${c&&v!=null?cls(v):''}">${v==null?'–':eur(v,0)}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
-  const byAcc=ws.map(w=>[w,sum(secs.filter(x=>x.w===w&&x.open),x=>x.val||0)]).sort((a,b)=>b[1]-a[1]), mxA=Math.max(1,...byAcc.map(x=>x[1]));
-  const top=open.slice().sort((a,b)=>(b.val||0)-(a.val||0)).slice(0,6), mxT=Math.max(1,...top.map(x=>x.val||0)), unp=open.filter(x=>x.val==null).length;
+  const unp=open.filter(x=>x.val==null).length;
   const rg=`<div class="row" style="gap:4px;margin:0">${RANGES.map(([k,l])=>`<button class="b pp rg ${S.range===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div>`;
   return bar+`<div class="grid">${k('Valor da carteira',val,open.length+(open.length===1?' posição':' posições')+(unp?` · <span class="neg">${unp} sem preço</span>`:''))}${k('Custo',cost)}${k('L/P não realizado',unreal,unreal!=null&&cost>0?pct(unreal/cost):'',1)}${k('L/P realizado',real,'',1)}${k('L/P total',tot,tot!=null&&bought>0?pct(tot/bought)+' do que compraste':'',1)}</div>
   <div class="card"><div class="row" style="justify-content:space-between">${seg('Gráfico',[['val','Valor'],['pl','Lucro/prejuízo']],mode,'imode2')}${rg}</div>${invChart(P,ev,bought,mode)}</div>
-  <div class="cols"><div class="card"><div class="ch"><h2>Maiores posições</h2><button type="button" class="lk" data-gos2="pos">Ver todas</button></div>${top.map(x=>`<div class="hb tgo" data-k="${esc(x.key)}" role="link" tabindex="0" style="cursor:pointer"><div class="hbt"><span>${esc(x.name.slice(0,36))}</span><b>${x.val!=null?eur(x.val,0):'–'}${totV>0&&x.val!=null?` <small class="mut">${pct(x.val/totV)}</small>`:''}</b></div><div class="hbb"><i style="width:${((x.val||0)/mxT*100).toFixed(1)}%;background:var(--cv)"></i></div></div>`).join('')||'<div class="mut">Sem posições abertas.</div>'}</div>
-   <div class="card"><div class="ch"><h2>Por conta</h2></div>${byAcc.map(([w,v])=>`<div class="hb fpick" data-f="invacc" data-v="${esc(w.a.id)}" role="button" tabindex="0" style="cursor:pointer"><div class="hbt"><span>${esc(w.a.name)}</span><b>${eur(v,0)}</b></div><div class="hbb"><i style="width:${(v/mxA*100).toFixed(1)}%;background:var(--cv)"></i></div></div>`).join('')}</div></div>`;
+  ${alocCard(D,sel)}`;
 }
 // movimentos no formato do cálculo partilhado (dividendos)
 const invMovs=D=>D.bank.map(t=>({date:t.date,amount:t.amount,category:t.category,sub:t.sub,desc:t.desc,isin:t.isin,product:t.product,acc:t.acc,parts:t.nparts?partsOf(t):null}));
@@ -1429,7 +1423,7 @@ function retChart(S2){
   return s+`<div class="cleg">${S2.map(x=>`<span><i style="background:${x.c}"></i>${esc(x.l)} <b>${x.P.length?sp(x.P.at(-1).r):'–'}</b></span>`).join('')}</div>`;
 }
 async function loadBench(sym){ if(!sym||S.benchBusy) return; S.benchBusy=true; try{ const r=await api('market/watch',{method:'POST',body:{items:[{symbol:sym}]}}); S.bench={sym,it:r.items&&r.items[sym]}; }catch(e){ S.bench={sym,err:e.message}; } S.benchBusy=false; if(S.tab==='invs'&&S.sec.invs==='perf') render(); }
-// Investimentos › Desempenho: de onde vem o lucro, a TIR, a TWR e a comparação com um índice
+// Carteira › Desempenho: de onde vem o lucro, a TIR, a TWR e a comparação com um índice
 function vPerf(D,ws){
   const ids=ws.map(w=>w.a.id), R0=Invest.performance(S.settings,D.dg,invMovs(D),{accs:ids});
   const k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${c!=null?cls(c):''}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
@@ -1452,17 +1446,18 @@ function vPerf(D,ws){
    <div class="row" style="margin-top:10px"><label class="mut" for="bench">Índice de referência (símbolo do Yahoo)</label><input id="bench" value="${esc(bsym)}" style="width:120px" maxlength="25"><span class="mut">${S.benchBusy?'A obter…':S.bench&&S.bench.sym===bsym&&!bP.length?'Sem cotações para este símbolo'+(S.bench.it&&S.bench.it.error?' ('+esc(S.bench.it.error)+')':S.bench.err?' ('+esc(S.bench.err)+')':'')+'.':'Ex.: IWDA.AS (MSCI World), VWCE.DE (FTSE All-World), ^GSPC (S&P 500).'}</span></div>
    <div class="mut" style="margin-top:6px;font-size:12px">TWR: a rentabilidade dia a dia das posições, sem contar com o dinheiro que entrou ou saiu (é a que se compara com um índice). Sem as cotações diárias do Yahoo, as posições da DEGIRO contam pelo custo nos dias passados. TIR: a taxa anual que iguala o que puseste ao que recebeste mais o valor de hoje, incluindo dividendos.</div></div>`;
 }
-// Investimentos › Alocação
-function vAloc(D,ws){
-  const ids=ws.map(w=>w.a.id), P=Invest.portfolio(S.settings,D.dg).positions.filter(x=>ids.includes(x.acc)), A=Invest.allocation(P);
-  if(!A.total) return emptyBox('Sem posições abertas','A alocação aparece quando houver posições abertas.','');
-  const CL={security:'Títulos',crypto:'Cripto',metal:'Metais preciosos'}, COLS=['#6d5bd0','#2f80ed','#e8833a','#27a27a','#d4a72c','#d6457a','#5aa9c9','#8a8f98'];
-  const card=(t,L,lab)=>`<div class="card"><div class="ch"><h2>${t}</h2></div><div class="cbar">${L.map((x,i)=>`<i style="width:${((x.w||0)*100).toFixed(2)}%;background:${COLS[i%COLS.length]}" data-tip="${esc((lab?lab(x.k):x.k)+': '+eur(x.val)+' ('+pct(x.w||0)+')')}"></i>`).join('')}</div>
-   <div style="margin-top:12px">${L.slice(0,12).map((x,i)=>`<div class="lr${x.key?' tgo':''}" ${x.key?`data-k="${esc(x.key)}" role="link" tabindex="0" style="cursor:pointer"`:''}><i style="width:10px;height:10px;border-radius:3px;background:${COLS[i%COLS.length]};flex:none"></i><span class="t">${esc((lab?lab(x.k):x.k).slice(0,44))}</span><span class="mut">${pct(x.w||0)}</span><b>${eur(x.val,0)}</b></div>`).join('')}${L.length>12?`<div class="mut" style="font-size:12px">e mais ${L.length-12}</div>`:''}</div></div>`;
-  return `<div class="cols">${card('Por título',A.byTitle)}${card('Por classe',A.byClass,k=>CL[k]||k)}</div><div class="cols">${card('Por conta',A.byAccount)}${card('Por moeda',A.byCcy)}</div>
-   <div class="mut" style="font-size:12px">Valores na moeda base; posições sem preço contam pelo custo. O país e o setor de cada título ainda não estão disponíveis (o Yahoo só os dá a pedidos com sessão, que costumam ser recusados).</div>`;
+// Carteira › Resumo: como está dividida, por ativo, tipo, moeda ou conta
+function alocCard(D,ws){
+  const ids=ws.map(w=>w.a.id), A=Invest.allocation(Invest.portfolio(S.settings,D.dg).positions.filter(x=>ids.includes(x.acc))); if(!A.total) return '';
+  const CL={security:'Ações e ETF',crypto:'Cripto',metal:'Metais preciosos'}, OPT=[['a','Ativo'],['t','Tipo'],['m','Moeda'],...(ws.length>1?[['c','Conta']]:[])], by=OPT.some(([k])=>k===S.aloBy)?S.aloBy:'a';
+  const all={a:A.byTitle,t:A.byClass,m:A.byCcy,c:A.byAccount}[by], L=S.aloAll?all:all.slice(0,8), mx=Math.max(1,...all.map(x=>x.val));
+  const act=x=>{ if(by==='a'&&x.key) return `class="hb tgo" data-k="${esc(x.key)}" role="link" tabindex="0" style="cursor:pointer"`; const w=by==='c'&&ws.find(w=>w.a.name===x.k); return w?`class="hb fpick" data-f="invacc" data-v="${esc(w.a.id)}" role="button" tabindex="0" style="cursor:pointer"`:'class="hb"'; };
+  return `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Como está dividida</h2>${seg('Dividir por',OPT,by,'aloby')}</div>
+   ${L.map(x=>`<div ${act(x)}><div class="hbt"><span>${esc((by==='t'?CL[x.k]||x.k:x.k).slice(0,44))}</span><b>${eur(x.val,0)} <small class="mut">${pct(x.w||0)}</small></b></div><div class="hbb"><i style="width:${(x.val/mx*100).toFixed(1)}%;background:var(--cv)"></i></div></div>`).join('')}
+   ${all.length>8?`<button type="button" class="lk" id="aloall">${S.aloAll?'Mostrar menos':`Mostrar os ${all.length}`}</button>`:''}
+   <div class="mut" style="font-size:12px">As posições sem preço contam pelo que custaram.</div></div>`;
 }
-// Investimentos › Dividendos
+// Carteira › Dividendos
 function vDivs(D,ws){
   const ids=ws.map(w=>w.a.id), V=Invest.dividends(invMovs(D),{accs:ids});
   if(!V.list.length) return emptyBox('Ainda sem dividendos','Os dividendos aparecem aqui quando importares o extrato de conta da DEGIRO ou classificares movimentos como Investimentos › Dividendos.','');
@@ -1475,7 +1470,7 @@ function vDivs(D,ws){
    <div class="card"><div class="ch"><h2>Por ano</h2></div>${Object.entries(V.byYear).sort((a,b)=>b[0].localeCompare(a[0])).map(([yy,o])=>`<div class="lr"><span class="t">${yy}<small>${eur(o.gross)} brutos · ${eur(o.tax)} impostos</small></span><b>${eur(o.net)}</b></div>`).join('')}</div></div>
   <div class="card"><div class="ch"><h2>Pagamentos</h2></div>${V.list.slice(0,60).map(x=>`<div class="lr"><span class="d">${fdate(x.date)}</span><span class="t">${esc(x.name.slice(0,50))}<small>${x.gross?'Dividendo':'Imposto retido'}</small></span><b class="${x.gross>0?'pos':''}">${eur(x.gross+x.tax)}</b></div>`).join('')}</div>`;
 }
-// ---------- Investimentos › FIRE ----------
+// ---------- Ferramentas › Calculadora FIRE ----------
 // Calculadora de independência financeira (contas em fire.js, as mesmas do MCP). Cada campo vem preenchido com os
 // dados da conta até alguém escrever outro valor; só o que foi escrito fica guardado, em S.settings.fire:
 //   { adv: versão avançada, born: ano de nascimento, liq: juntar a liquidez, type: tipo de FIRE, v: {campo: valor} }
@@ -1607,13 +1602,14 @@ function bindFire(D,on){
 // página de um título: a posição, o preço, as operações e as vendas
 function vTitulo(D,ws,secs,key){
   const x=secs.find(s=>s.key===key)||ws.flatMap(w=>invSecs(D,w).map(s=>({...s,w}))).find(s=>s.key===key);
-  const back=`<button type="button" class="b setback" data-gos2="pos" style="display:inline-flex">${ico('left')} Posições</button>`;
+  const back=`<button type="button" class="b setback" data-gos2="ativos" style="display:inline-flex">${ico('left')} Ativos</button>`;
   if(!x) return back+emptyBox('Título não encontrado','Este título já não aparece em nenhuma conta de investimento.','');
   const it=x.dg&&S.mkt&&S.mkt.items&&S.mkt.items[x.dg.isin], k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${c&&typeof c==='number'?cls(c):''}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
+  const w=seguido(symOf(x));   // também está na watchlist: o preço alvo aparece no gráfico e edita-se aqui
   const sells=x.dg?D.inv.realized.filter(r=>r.isin===x.key):(x.ev||[]).map(e=>({date:e.date,pl:e.pl}));
-  return back+pageHead(esc(x.name),{sub:[esc(x.w.a.name),x.dg?esc(x.dg.isin):'',x.dg&&S.settings.quotes[x.dg.isin]?esc(S.settings.quotes[x.dg.isin].sym||''):x.asset&&x.asset.sym?esc(x.asset.sym):''].filter(Boolean).join(' · ')})+
-  `<div class="grid">${k('Valor',x.open?(x.val!=null?eur(x.val):'sem preço'):'fechada',x.open?numFmt(x.qty,6)+' unidades':'')}${k('Preço',x.open&&x.price!=null?money(x.price,x.ccy):'–',x.open&&x.dg&&S.settings.quotes[x.dg.isin]?'a '+fdate(S.settings.quotes[x.dg.isin].date):'')}${k('Custo',x.open&&x.cost!=null?eur(x.cost):'–')}${k('L/P não realizado',x.unreal!=null?eur(x.unreal):'–',x.unreal!=null&&x.cost>0?pct(x.unreal/x.cost):'',x.unreal||0)}${k('L/P total',x.tot!=null?eur(x.tot):'–',x.pct!=null?pct(x.pct)+' do que compraste':'',x.tot||0)}</div>
-  ${it&&it.prices&&it.prices.length>1?`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Preço</h2><div class="row" style="gap:4px;margin:0">${WRANGES.map(([k,l])=>`<button class="b pp wrange ${(S.wRange||'1A')===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div></div>${watchChart({sym:it.symbol,name:x.name,ccy:it.currency},{...it,prices:Invest.adjusted(it.prices,it.splits)})}</div>`:''}
+  return back+pageHead(esc(x.name),{sub:[esc(x.w.a.name),x.dg?esc(x.dg.isin):'',x.dg&&S.settings.quotes[x.dg.isin]?esc(S.settings.quotes[x.dg.isin].sym||''):x.asset&&x.asset.sym?esc(x.asset.sym):''].filter(Boolean).join(' · '),act:w?segActs(w):''})+
+  `<div class="grid">${k('Valor',x.open?(x.val!=null?eur(x.val):'sem preço'):'fechada',x.open?numFmt(x.qty,6)+' unidades':'')}${k('Preço',x.open&&x.price!=null?money(x.price,x.ccy):'–',[x.open&&x.dg&&S.settings.quotes[x.dg.isin]?'a '+fdate(S.settings.quotes[x.dg.isin].date):'',w&&w.target>0?'alvo '+money(w.target,w.ccy):''].filter(Boolean).join(' · '))}${k('Custo',x.open&&x.cost!=null?eur(x.cost):'–')}${k('L/P não realizado',x.unreal!=null?eur(x.unreal):'–',x.unreal!=null&&x.cost>0?pct(x.unreal/x.cost):'',x.unreal||0)}${k('L/P total',x.tot!=null?eur(x.tot):'–',x.pct!=null?pct(x.pct)+' do que compraste':'',x.tot||0)}</div>
+  ${it&&it.prices&&it.prices.length>1?`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Preço</h2><div class="row" style="gap:4px;margin:0">${WRANGES.map(([k,l])=>`<button class="b pp wrange ${(S.wRange||'1A')===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div></div>${watchChart({sym:it.symbol,name:x.name,ccy:it.currency,target:w&&w.target,added:w&&w.added},{...it,prices:Invest.adjusted(it.prices,it.splits)})}</div>`:''}
   <div class="card"><h2>Operações</h2>${opsTable(invOps(D,[x.w],x.key))}</div>
   ${sells.length?`<div class="card"><h2>Vendas</h2><div class="tw"><table><thead><tr><th>Data</th>${x.dg?'<th class="n">Vendido</th><th class="n">Custo</th>':''}<th class="n">Lucro</th></tr></thead><tbody>${sells.map(s=>`<tr><td>${fdate(s.date)}</td>${x.dg?`<td class="n">${eur(toBase(s.proceeds,'EUR'))}</td><td class="n">${eur(toBase(s.cost,'EUR'))}</td>`:''}<td class="n ${cls(s.pl)}">${eur(x.dg?toBase(s.pl,'EUR'):s.pl)}</td></tr>`).join('')}</tbody></table></div></div>`:''}`;
 }
@@ -1649,9 +1645,13 @@ function accSeries(D,w){
   let ks=monthsBetween(first.slice(0,7),cur); if(ks.length>120) ks=ks.slice(-120);
   let prev=null; return ks.map(k=>{ const o=w.at(k===cur?today():monthEnd(k)), v=Object.values(o).reduce((s,x)=>s+x,0), f=prev==null?0:v-prev; prev=v; return {k,v,f}; });
 }
-// ---------- Património › Watchlist: ativos que se seguem sem os ter (cotações do Yahoo, na moeda de cada um) ----------
+// ---------- Investimentos › Ativos: a watchlist (ativos que se seguem, com as cotações do Yahoo na moeda de cada um)
+// junta-se às posições abertas e fechadas ----------
 const wList=()=>Array.isArray(S.settings.watchlist)?S.settings.watchlist:(S.settings.watchlist=[]);
-const wShown=()=>S.tab==='invs'&&S.sec.invs==='watch';
+const wShown=()=>S.tab==='invs'&&/^(ativos$|s:|t:)/.test(S.sec.invs||'');
+const seguido=sym=>sym?wList().find(w=>w.sym.toUpperCase()===sym.toUpperCase()):null;
+// símbolo de uma posição: o do Yahoo na DEGIRO, o que se escreveu nos outros ativos
+const symOf=x=>x.dg?(S.settings.quotes[x.dg.isin]||{}).sym||yOver(x.dg.isin):x.asset&&x.asset.sym||'';
 const WRANGES=[['1M','1 M'],['3M','3 M'],['6M','6 M'],['YTD','YTD'],['1A','1 A'],['5A','5 A']];
 const wStart=r=>{ if(r!=='5A') return rangeStart(r,'0000-01-01'); const d=new Date(); d.setFullYear(d.getFullYear()-5); return dstr(d); };
 const sgn=v=>v>0?'pos':v<0?'neg':'';
@@ -1683,9 +1683,9 @@ async function findWatch(q){
   if(wShown()) render(); const i=$('#wq'); if(i) i.focus();
 }
 async function addWatch(sym,name){
-  if(wList().some(w=>w.sym.toUpperCase()===sym.toUpperCase())) return toast(sym+' já está na watchlist');
+  if(wList().some(w=>w.sym.toUpperCase()===sym.toUpperCase())) return toast('Já segues '+sym);
   wList().push({sym,name:String(name||'').slice(0,80),ccy:'',added:today(),addedPx:null});
-  S.wRes=null; S.wQ=''; await saveSettings(); render(); toast(sym+' acrescentado à watchlist'); loadWatch(false);
+  S.wRes=null; S.wQ=''; S.wAdd=false; await saveSettings(); render(); toast('Passaste a seguir '+sym); loadWatch(false);
 }
 // gráfico pequeno do último ano (só a linha)
 function spark(prices){
@@ -1715,35 +1715,64 @@ function watchChart(w,it){
   s+=`<circle cx="${X(P.at(-1)[0]).toFixed(1)}" cy="${Y(P.at(-1)[1]).toFixed(1)}" r="3" fill="${col}" pointer-events="none"/><text x="${L}" y="${H-6}">${fdate(P[0][0])}</text><text x="${W-R}" y="${H-6}" text-anchor="end">${fdate(P.at(-1)[0])}</text></svg>`;
   return s;
 }
-function vWatch(){
-  const L=wList(), M=S.wMkt||{}, td=today();
-  if(L.length&&!S.wBusy&&S.wKey!==L.map(w=>w.sym).join(',')) setTimeout(()=>loadWatch(false),0);
-  const rows=L.map(w=>{ const it=M[w.sym], st=it&&Invest.watchStats(it.prices,td), px=st&&st.last, ccy=(it&&it.currency)||w.ccy;
-    const hit=w.target>0&&px!=null&&px<=w.target, open=S.wOpen===w.sym;
-    const cells=[st&&st.day,st&&st.m1,st&&st.ytd,st&&st.y1].map(v=>`<td class="n ${sgn(v)}">${chg(v)}</td>`).join('');
-    const since=w.addedPx>0&&px!=null?px*Invest.splitsAfter(it.splits,w.added||today())/w.addedPx-1:null;
-    return `<tr class="wrow${open?' on':''}" data-sym="${esc(w.sym)}" style="cursor:pointer" tabindex="0" aria-expanded="${open}">
-     <td><b>${esc(w.name||w.sym)}</b><div class="mut" style="font-size:12px">${esc(w.sym)}${w.note?' · '+esc(w.note):''}</div></td>
-     <td class="n"><b>${px!=null?money(px,ccy):(S.wBusy?'…':'–')}</b>${st?`<div class="mut" style="font-size:12px">${fdate(st.date)}</div>`:''}</td>${cells}
-     <td>${it?spark(it.prices):''}</td>
-     <td class="n">${w.target>0?`<span class="${hit?'pos':''}" title="${hit?'O preço está abaixo do alvo':'Falta descer até ao alvo'}">${money(w.target,ccy)}</span><div class="mut" style="font-size:12px">${hit?'atingido':px!=null?chg(w.target/px-1):''}</div>`:'<span class="mut">–</span>'}</td>
-     <td class="n ${sgn(since)}">${chg(since)}<div class="mut" style="font-size:12px">${w.added?fdate(w.added):''}</div></td>
-     <td style="white-space:nowrap;text-align:right"><button class="b pp wedit">Editar</button><button class="b pp wdel" title="Tirar da watchlist" aria-label="Tirar da watchlist">${ico('trash')}</button></td></tr>`;
-  }).join('');
-  const ow=L.find(w=>w.sym===S.wOpen), oi=ow&&M[ow.sym], ost=oi&&Invest.watchStats(oi.prices,td), occy=ow&&((oi&&oi.currency)||ow.ccy);
-  const detail=!ow?'':`<div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--chip)"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b>${esc(ow.name||ow.sym)} <span class="mut">${esc(ow.sym)}</span></b><span class="row" style="gap:6px;margin:0">${WRANGES.map(([k,l])=>`<button class="b pp wrange ${(S.wRange||'1A')===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</span></div>
-    ${oi&&oi.prices?watchChart(ow,oi):'<span class="mut">Sem cotações.</span>'}
-    <div class="mut" style="font-size:12px">${ost?`Máximo de 52 semanas ${money(ost.hi,occy)} · mínimo ${money(ost.lo,occy)} · 5 anos: ${chg(ost.y5)}`:''}${ow.added?' · a linha vertical marca o dia em que o acrescentaste':''}</div></div>`;
-  const R=S.wRes, inList=s=>L.some(w=>w.sym.toUpperCase()===s.toUpperCase()), rawOk=R&&/^[A-Z0-9.\-=^&]{1,25}$/.test(R.q)&&!inList(R.q);
+const segActs=w=>`<span data-sym="${esc(w.sym)}" class="row" style="margin:0;gap:8px"><button type="button" class="b wedit">Editar alvo e nota</button><button type="button" class="b wdel">Deixar de seguir</button></span>`;
+const wLoad=()=>{ const L=wList(); if(L.length&&!S.wBusy&&S.wKey!==L.map(w=>w.sym).join(',')) setTimeout(()=>loadWatch(false),0); };
+const AFILT=[['all','Todos'],['open','Em carteira'],['watch','Watchlist'],['closed','Vendidos']];
+// uma linha por ativo: a posição (x), a entrada na watchlist (w) ou as duas quando o símbolo é o mesmo
+function ativosRows(D,sel,one){
+  const M=S.wMkt||{}, td=today(), used=new Set();
+  const R=sel.flatMap(wl=>invSecs(D,wl).map(x=>({...x,acc:wl.a}))).map(x=>{ const sym=symOf(x), w=seguido(sym); if(w) used.add(w.sym);
+    const m=x.dg&&S.mkt&&S.mkt.items&&S.mkt.items[x.dg.isin], it=m&&m.prices&&m.prices.length?{...m,prices:Invest.adjusted(m.prices,m.splits)}:w&&M[w.sym]; return {x,w,it,name:x.name,sym}; });
+  R.sort((a,b)=>b.x.open-a.x.open||(b.x.val||0)-(a.x.val||0)||a.name.localeCompare(b.name));
+  // com uma conta escolhida só aparecem os ativos dela
+  const W=one?[]:wList().filter(w=>!used.has(w.sym)).map(w=>({w,it:M[w.sym],name:w.name||w.sym,sym:w.sym})), i=R.findIndex(r=>!r.x.open);
+  R.splice(i<0?R.length:i,0,...W);
+  for(const r of R){ r.st=r.it&&Invest.watchStats(r.it.prices,td); r.ccy=(r.it&&r.it.currency)||(r.w?r.w.ccy:r.x.ccy); r.hit=!!(r.w&&r.w.target>0&&r.st&&r.st.last<=r.w.target); }
+  return R;
+}
+function vAtivos(D,ws){
+  wLoad();
+  const one=S.invAcc?ws.find(w=>w.a.id===S.invAcc):null; if(S.invAcc&&!one) S.invAcc='';
+  const all=ativosRows(D,one?[one]:ws,one), is={all:()=>true,open:r=>r.x&&r.x.open,watch:r=>r.w,closed:r=>r.x&&!r.x.open}, f=is[S.aF]?S.aF:'all', L=all.filter(is[f]);
+  const add=S.wAdd||S.wRes||!all.length, view=(S.aV||{})[f]||(f==='watch'?'cot':'pos'), totV=sum(all,r=>r.x&&r.x.open?r.x.val||0:0);
+  const sub=t=>t?`<div class="mut" style="font-size:12px">${t}</div>`:'', n=v=>v==null?'–':eur(v), h=(l,c='')=>`<th class="n ${c}">${l}</th>`;
+  const row=r=>{ const {x,w,st}=r, open=x&&x.open, px=open&&x.price!=null?money(x.price,x.ccy):st?money(st.last,r.ccy):S.wBusy&&w?'…':'–';
+    const tag=r.hit?' <span class="pill">chegou ao alvo</span>':'', state=!x?'a seguir':open?'':'vendido', info=[r.sym&&esc(r.sym),x&&ws.length>1&&!one?esc(x.acc.name):'',state,w&&w.note?esc(w.note):''].filter(Boolean).join(' · ')+(view==='pos'&&!open?`<span class="xm"> · ${px}</span>`:'');
+    let c;
+    if(view==='pos') c=`<td class="n xh">${open?numFmt(x.qty,6):''}</td><td class="n"><b>${open?n(x.val):''}</b></td><td class="n xh">${open&&totV>0&&x.val!=null?pct(x.val/totV):''}</td>
+      <td class="n xh ${open&&x.unreal?cls(x.unreal):''}">${open?n(x.unreal)+(x.unreal!=null&&x.cost>0?sub(pct(x.unreal/x.cost)):''):''}</td><td class="n ${x&&x.tot?cls(x.tot):''}">${x?`<b>${n(x.tot)}</b>${x.pct!=null?sub(pct(x.pct)):''}`:''}</td>`;
+    else { const since=w&&w.addedPx>0&&st?st.last*Invest.splitsAfter(r.it.splits,w.added||today())/w.addedPx-1:null, v=(k,c='')=>`<td class="n ${c} ${sgn(st&&st[k])}">${chg(st&&st[k])}</td>`;
+      c=`${v('day')}${v('m1','xh')}${v('ytd')}${v('y1','xh')}<td class="xh">${r.it?spark(r.it.prices):''}</td><td class="n xh">${w&&w.target>0?money(w.target,r.ccy)+sub(r.hit?'atingido':st?chg(w.target/st.last-1):''):'<span class="mut">–</span>'}</td><td class="n xh ${sgn(since)}">${w?chg(since)+sub(w.added?fdate(w.added):''):'<span class="mut">–</span>'}</td>`; }
+    return `<tr class="arowx" data-go="${esc(x?'t:'+x.key:'s:'+w.sym)}" data-q="${esc([r.name,r.sym,x&&x.dg?x.dg.isin:'',w&&w.note||''].join(' ').toLowerCase())}"><td><button type="button" class="mopen ago">${esc(r.name.slice(0,44))}</button>${tag}${sub(info)}</td><td class="n${view==='pos'?' xh':''}">${px}</td>${c}</tr>`; };
+  const head=view==='pos'?h('Preço','xh')+h('Quantidade','xh')+h('Valor')+h('Peso','xh')+h('L/P não realizado','xh')+h('L/P total'):h('Preço')+h('Dia')+h('1 M','xh')+h('YTD')+h('1 A','xh')+'<th class="xh">1 ano</th>'+h('Alvo','xh')+h('Desde que segues','xh');
+  const none={all:'Ainda não tens nem segues nenhum ativo. Importa as operações da tua corretora ou procura um ativo para seguir.',open:'Sem posições abertas.',watch:one?'A watchlist não pertence a nenhuma conta. Tira o filtro da conta para a veres.':'Ainda não segues nenhum ativo. Usa «Seguir outro».',closed:'Ainda não vendeste nenhum ativo por completo.'}[f];
+  return `<div class="fbar movf"><label class="srch">${ico('search')}<input type="search" id="aq" placeholder="Nome, símbolo ou ISIN" value="${esc(S.aQ||'')}" aria-label="Procurar nos teus ativos"></label>${ws.length>1?fpill('invacc','Conta',S.invAcc||'',ws.map(w=>[w.a.id,w.a.name])):''}<button type="button" class="b" id="wref" ${S.wBusy||S.mktBusy||!all.length?'disabled':''}>${S.wBusy||S.mktBusy?'A atualizar…':'Atualizar cotações'}</button><button type="button" class="b pri" id="wnew" aria-expanded="${!!add}">${ico('plus')} Seguir outro</button></div>
+  ${add?`<div class="card"><h2>Seguir um ativo que não tens</h2><div class="mut" style="margin-bottom:8px">Ações, ETF, índices, cripto ou câmbios. Não conta para o teu património.</div>${watchSearch()}</div>`:''}
+  <div class="fbar" style="justify-content:space-between">${seg('Que ativos mostrar',AFILT.map(([k,l])=>[k,`${l} (${all.filter(is[k]).length})`]),f,'afilt')}${seg('O que ver de cada ativo',[['pos','Posição'],['cot','Cotação']],view,'aview')}</div>
+  <div class="card">${L.length?`<div class="tw"><table class="ativos"><thead><tr><th>Ativo</th>${head}</tr></thead><tbody>${L.map(row).join('')}</tbody></table></div><div class="mut" id="anone" hidden>Nenhum ativo com esse texto. Para o seguir, usa «Seguir outro».</div>`:`<div class="mut">${none}</div>`}
+   ${S.wMsg?`<div class="mut" style="margin-top:8px;font-size:12px">${esc(S.wMsg)}</div>`:''}${D.inv.n&&S.qmsg?`<div class="mut" style="margin-top:8px;font-size:12px">${esc(S.qmsg)}</div>`:''}</div>`;
+}
+// procurar no Yahoo um ativo para seguir
+function watchSearch(){
+  const R=S.wRes, rawOk=R&&/^[A-Z0-9.\-=^&]{1,25}$/.test(R.q)&&!seguido(R.q);
   const res=!R?'':R.busy?'<div class="mut">A procurar…</div>':`${R.err?`<div class="warn">${esc(R.err)}</div>`:''}
     ${R.quotes.length?`<div class="tw"><table><thead><tr><th>Símbolo</th><th>Nome</th><th>Bolsa</th><th>Tipo</th><th></th></tr></thead><tbody>${R.quotes.map(q=>`<tr><td><b>${esc(q.symbol)}</b></td><td>${esc(q.name)}</td><td>${esc(q.exchange)}</td><td>${esc(q.type)}</td>
-      <td class="n">${inList(q.symbol)?'<span class="mut">já está</span>':`<button class="b pp wadd" data-sym="${esc(q.symbol)}" data-name="${esc(q.name)}">Acrescentar</button>`}</td></tr>`).join('')}</tbody></table></div>`:(R.err?'':'<div class="mut">O Yahoo não encontrou nada com esse texto.</div>')}
-    ${rawOk&&!R.quotes.some(q=>q.symbol.toUpperCase()===R.q.toUpperCase())?`<div class="row" style="margin:8px 0 0"><span class="mut">Sabes o símbolo do Yahoo?</span><button class="b pp wadd" data-sym="${esc(R.q.trim())}" data-name="">Acrescentar «${esc(R.q.trim())}» tal como está</button></div>`:''}`;
-  return `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Watchlist</h2><button class="b" id="wref" ${S.wBusy||!L.length?'disabled':''}>${S.wBusy?'A atualizar…':'Atualizar cotações'}</button></div>
-   <div class="mut" style="margin-bottom:8px">Ativos que segues sem os ter: ações, ETF, índices, cripto ou câmbios. Os preços vêm do Yahoo Finance, na moeda de cada ativo, e não contam para o património. Toca numa linha para ver o gráfico. «Desde» é a variação desde o dia em que o acrescentaste; o alvo é o preço a que gostavas de comprar.</div>
-   ${S.wMsg?`<div class="mut" style="margin-bottom:8px">${esc(S.wMsg)}</div>`:''}
-   ${L.length?`<div class="tw"><table><thead><tr><th>Ativo</th><th class="n">Preço</th><th class="n">Dia</th><th class="n">1 M</th><th class="n">YTD</th><th class="n">1 A</th><th>1 ano</th><th class="n">Alvo</th><th class="n">Desde</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>${detail}`:'<div class="mut">Ainda não segues nenhum ativo. Procura um em baixo.</div>'}</div>
-  <div class="card"><h2>Acrescentar à watchlist</h2><form class="row" id="wform" style="margin-bottom:6px"><input id="wq" value="${esc(S.wQ||'')}" placeholder="Símbolo, ISIN ou nome (ex.: AAPL, VWCE.DE, BTC-EUR, IE00BK5BQT80)" style="flex:1;min-width:200px" autocomplete="off"><button class="b pri" type="submit">Procurar</button></form>${res}</div>`;
+      <td class="n">${seguido(q.symbol)?'<span class="mut">já segues</span>':`<button class="b pp wadd" data-sym="${esc(q.symbol)}" data-name="${esc(q.name)}">Seguir</button>`}</td></tr>`).join('')}</tbody></table></div>`:(R.err?'':'<div class="mut">O Yahoo não encontrou nada com esse texto.</div>')}
+    ${rawOk&&!R.quotes.some(q=>q.symbol.toUpperCase()===R.q.toUpperCase())?`<div class="row" style="margin:8px 0 0"><span class="mut">Sabes o símbolo do Yahoo?</span><button class="b pp wadd" data-sym="${esc(R.q.trim())}" data-name="">Seguir «${esc(R.q.trim())}» tal como está</button></div>`:''}`;
+  return `<form class="row" id="wform" style="margin-bottom:6px"><input id="wq" value="${esc(S.wQ||'')}" placeholder="Símbolo, ISIN ou nome (ex.: AAPL, VWCE.DE, BTC-EUR, IE00BK5BQT80)" aria-label="Ativo a procurar" style="flex:1;min-width:200px" autocomplete="off"><button class="b pri" type="submit">Procurar</button></form>${res}`;
+}
+// página de um ativo que só se segue (sem posição)
+function vSeguido(sym){
+  wLoad();
+  const w=seguido(sym), back=`<button type="button" class="b setback" data-gos2="ativos" style="display:inline-flex">${ico('left')} Ativos</button>`;
+  if(!w) return back+emptyBox('Já não segues este ativo','Podes voltar a procurá-lo em Ativos › Seguir outro.','');
+  const it=(S.wMkt||{})[w.sym], st=it&&Invest.watchStats(it.prices,today()), ccy=(it&&it.currency)||w.ccy, since=w.addedPx>0&&st?st.last*Invest.splitsAfter(it.splits,w.added||today())/w.addedPx-1:null;
+  const k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${sgn(c)}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
+  return back+pageHead(esc(w.name||w.sym),{sub:[esc(w.sym),'a seguir'+(w.added?' desde '+fdate(w.added):''),w.note?esc(w.note):''].filter(Boolean).join(' · '),act:segActs(w)})+
+  `<div class="grid">${k('Preço',st?money(st.last,ccy):S.wBusy?'…':'–',st?`${chg(st.day)} no dia · ${fdate(st.date)}`:'')}${k('Este ano',chg(st&&st.ytd),'',st&&st.ytd)}${k('5 anos',chg(st&&st.y5),'',st&&st.y5)}${k('Desde que segues',chg(since),'',since)}${k('Preço alvo',w.target>0?money(w.target,ccy):'–',w.target>0&&st?st.last<=w.target?'atingido':'falta '+chg(w.target/st.last-1):'')}</div>
+  <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Preço</h2><div class="row" style="gap:4px;margin:0">${WRANGES.map(([k,l])=>`<button class="b pp wrange ${(S.wRange||'1A')===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div></div>
+   ${it&&it.prices&&it.prices.length?watchChart(w,it):`<div class="mut">${S.wBusy?'A obter cotações…':'Sem cotações. '+esc(S.wMsg||'')}</div>`}
+   ${st?`<div class="mut" style="font-size:12px">Máximo de 52 semanas ${money(st.hi,ccy)} · mínimo ${money(st.lo,ccy)}${w.added?' · a linha vertical marca o dia em que o começaste a seguir':''}</div>`:''}</div>`;
 }
 function openWatch(sym){ const w=wList().find(x=>x.sym===sym); if(!w) return;
   const {q,v}=modal(`<h2>${esc(w.sym)}</h2>
@@ -1755,17 +1784,22 @@ function openWatch(sym){ const w=wList().find(x=>x.sym===sym); if(!w) return;
   q('#wsave','click',async()=>{ const t=num(v('#wt')||''); w.name=(v('#wn')||'').trim().slice(0,80)||w.name; w.note=(v('#wnote')||'').trim().slice(0,300); if(!w.note) delete w.note;
     if(t>0) w.target=t; else delete w.target; closeModal(); await saveSettings(); render(); });
 }
-function bindWatch(on){
+function bindWatch(D,on){
   if(!wShown()) return;
-  on('#wref','click',()=>loadWatch(true));
+  on('#wref','click',()=>{ loadWatch(true); loadMarket(D,true); });
+  on('#wnew','click',()=>{ const o=!(S.wAdd||S.wRes); S.wAdd=o; S.wRes=null; S.wQ=''; render(); const i=$('#wq'); if(i) i.focus(); });
   on('#wform','submit',e=>{ e.preventDefault(); findWatch($('#wq').value); });
   on('.wadd','click',e=>addWatch(e.currentTarget.dataset.sym,e.currentTarget.dataset.name));
   on('.wrange','click',e=>{ S.wRange=e.currentTarget.dataset.r; render(); });
-  const symOf=e=>e.currentTarget.closest('tr').dataset.sym, idx=s=>wList().findIndex(w=>w.sym===s);
-  const toggle=e=>{ if(e.target.closest('button')) return; const s=symOf(e); S.wOpen=S.wOpen===s?null:s; render(); };
-  on('.wrow','click',toggle); on('.wrow','keydown',e=>{ if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')){ e.preventDefault(); toggle(e); } });
-  on('.wedit','click',e=>openWatch(symOf(e)));
-  on('.wdel','click',async e=>{ const s=symOf(e); if(!confirm('Tirar '+s+' da watchlist?')) return; const L=wList(); L.splice(idx(s),1); if(S.wOpen===s) S.wOpen=null; await saveSettings(); render(); });
+  on('.afilt','click',e=>{ S.aF=e.currentTarget.dataset.v; history.replaceState(null,'',hashOf()); render(); });
+  on('.aview','click',e=>{ S.aV={...(S.aV||{}),[S.aF||'all']:e.currentTarget.dataset.v}; render(); });
+  on('.arowx','click',e=>go('invs',e.currentTarget.dataset.go));
+  // a procura esconde linhas sem voltar a desenhar a página (não se perde o cursor)
+  const filt=()=>{ const q=(S.aQ||'').trim().toLowerCase(); let n=0; document.querySelectorAll('.arowx').forEach(tr=>{ const ok=!q||tr.dataset.q.includes(q); tr.hidden=!ok; if(ok) n++; }); const el=$('#anone'); if(el) el.hidden=n>0; };
+  on('#aq','input',e=>{ S.aQ=e.target.value; filt(); }); if(S.aQ) filt();
+  const symAt=e=>e.currentTarget.closest('[data-sym]').dataset.sym;
+  on('.wedit','click',e=>openWatch(symAt(e)));
+  on('.wdel','click',async e=>{ const s=symAt(e); if(!confirm('Deixar de seguir '+s+'? O preço alvo e a nota apagam-se.')) return; const L=wList(), i=L.findIndex(w=>w.sym===s); if(i>=0) L.splice(i,1); await saveSettings(); if(S.sec.invs.startsWith('s:')) go('invs','ativos'); else render(); });
 }
 function vPatAcc(D,a){
   const w=D.wallet.find(x=>x.a.id===a.id); if(!w) return '<div class="card mut">Conta sem dados.</div>';
@@ -2768,8 +2802,12 @@ const NAV=[['resumo','Resumo'],['mov','Movimentos'],['inv','Património'],['invs
 const NAV_IC={resumo:'resumo',mov:'mov',inv:'pat',invs:'invs',imp:'imp',def:'def'};
 const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rendimentos'],['subs','Subscrições']],mov:[['lista','Todos'],['rever','Por rever'],['cat','Categorias'],['tags','Etiquetas'],['rules','Regras']],
   imp:[['imp','Ficheiros'],['bank','Bancos'],['hist','Histórico'],['fmt','Formatos']],
-  invs:[['geral','Visão geral'],['pos','Posições'],['perf','Desempenho'],['aloc','Alocação'],['div','Dividendos'],['ops','Operações'],['watch','Watchlist'],['fire','FIRE']],
+  invs:[['geral','Resumo'],['perf','Desempenho'],['div','Dividendos'],['ops','Operações'],['ativos','Ativos'],['fire','Calculadora FIRE']],
   def:null};
+// Investimentos: as quatro primeiras são secções da aba Carteira; a barra só mostra as três abas
+const CART=SUBS.invs.slice(0,4), INV_TABS=[['geral','Carteira'],['ativos','Ativos'],['fire','Ferramentas']];
+const invTab=s=>s==='fire'?'fire':/^(ativos$|t:|s:)/.test(s||'')?'ativos':'geral';
+const AF_PATH={open:'posicoes',watch:'watchlist',closed:'vendidos'};
 // Definições: um menu por grupos (o grupo Administração só aparece ao administrador)
 const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios'],['subs','Subscrições']]],
   ['Ligações',[['disp','Dispositivos'],['cot','Cotações'],['ebcfg','Bancos (Enable Banking)'],['mcp','Assistentes de IA (MCP)']]],
@@ -2794,29 +2832,32 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={perf:'desempenho',aloc:'alocacao',div:'dividendos',pos:'posicoes',ops:'operacoes',fire:'fire',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',watch:'watchlist'};
+const SUBPATH={perf:'desempenho',div:'dividendos',ops:'operacoes',fire:'fire',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
-// Investimentos: por agora uma aba por conta de investimento, mais a Watchlist
 const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
 const subsOf=tab=>tab==='inv'?null:SUBS[tab];
 const subPath=k=>k.startsWith('a:')?k.slice(2):SUBPATH[k];
 function subnav(tab){
-  const list=(subsOf(tab)||[]).filter(([k])=>k==='users'?S.me&&S.me.admin:!(tab==='resumo'&&k==='subs')||subsOn());
+  const cur=tab==='invs'?invTab(S.sec.invs):S.sec[tab], list=tab==='invs'?INV_TABS:(subsOf(tab)||[]).filter(([k])=>k==='users'?S.me&&S.me.admin:!(tab==='resumo'&&k==='subs')||subsOn());
   if(list.length<2) return '';
-  return `<nav class="tabs" aria-label="Abas">${list.map(([k,l])=>`<button type="button" class="tab subsec${S.sec[tab]===k?' on':''}" data-t="${tab}" data-s="${k}" ${S.sec[tab]===k?'aria-current="page"':''}>${l}</button>`).join('')}</nav>`;
+  return `<nav class="tabs" aria-label="Abas">${list.map(([k,l])=>`<button type="button" class="tab subsec${cur===k?' on':''}" data-t="${tab}" data-s="${k}" ${cur===k?'aria-current="page"':''}>${l}</button>`).join('')}</nav>`;
 }
-const hashOf=()=>{ const s=S.sec[S.tab]; if(S.tab==='invs') return '#/investimentos'+(s&&s.startsWith('t:')?'/titulo/'+encodeURIComponent(s.slice(2)):s&&s!=='geral'?'/'+SUBPATH[s]:S.invAcc?'/'+S.invAcc:''); if(S.tab==='def') return '#/definicoes'+(s?'/'+SUBPATH[s]:''); return '#/'+PATH[S.tab]+(s&&s!=='geral'&&(subsOf(S.tab)||S.tab==='inv')?'/'+subPath(s):''); };
+const hashOf=()=>{ const s=S.sec[S.tab]; if(S.tab==='invs') return '#/investimentos'+(s&&s.startsWith('t:')?'/titulo/'+encodeURIComponent(s.slice(2)):s&&s.startsWith('s:')?'/seguido/'+encodeURIComponent(s.slice(2)):s==='ativos'?'/'+(AF_PATH[S.aF]||'ativos'):s&&s!=='geral'?'/'+SUBPATH[s]:S.invAcc?'/'+S.invAcc:''); if(S.tab==='def') return '#/definicoes'+(s?'/'+SUBPATH[s]:''); return '#/'+PATH[S.tab]+(s&&s!=='geral'&&(subsOf(S.tab)||S.tab==='inv')?'/'+subPath(s):''); };
 // uma conta de investimento abre nos Investimentos; as outras na sua página do Património
 function accDest(id){ const a=accById(id); return a&&accKind(a)==='invest'?['invs','a:'+id]:['inv','a:'+id]; }
 function fromHash(){
   const [a,b]=location.hash.replace(/^#\/?/,'').split('/'), fix=()=>setTimeout(()=>history.replaceState(null,'',hashOf()),0);
   // endereços antigos: #/despesas e #/rendimentos passaram a abas do Resumo; a Watchlist passou para os Investimentos
   if(a==='despesas'||a==='gastos'||a==='rendimentos'){ S.tab='resumo'; S.sec.resumo=a==='rendimentos'?'rend':'gastos'; fix(); return true; }
-  if(a==='patrimonio'&&b==='watchlist'){ S.tab='invs'; S.sec.invs='watch'; fix(); return true; }
+  if(a==='patrimonio'&&b==='watchlist'){ S.tab='invs'; S.sec.invs='ativos'; S.aF='watch'; fix(); return true; }
   const tab=Object.keys(PATH).find(k=>PATH[k]===a); if(!tab) return false; S.tab=tab;
   // as contas podem ainda não ter carregado: fica o id e decide-se ao mostrar (render)
   if(tab==='inv'){ S.sec.inv=b?'a:'+b:'geral'; return true; }
-  if(tab==='invs'){ const c=location.hash.split('/')[3], s=SUBS.invs.find(([k])=>SUBPATH[k]===b); S.invAcc=s||b==='titulo'||!b?S.invAcc||'':b; S.sec.invs=b==='titulo'&&c?'t:'+decodeURIComponent(c):s?s[0]:'geral'; if(!s&&b&&b!=='titulo') S.invAcc=b; return true; }
+  if(tab==='invs'){ const c=location.hash.split('/')[3], af=Object.keys(AF_PATH).find(k=>AF_PATH[k]===b);
+    if(af||b==='ativos'){ S.sec.invs='ativos'; S.aF=af||'all'; return true; }
+    if(b==='seguido'&&c){ S.sec.invs='s:'+decodeURIComponent(c); return true; }
+    if(b==='alocacao'){ S.sec.invs='geral'; fix(); return true; }   // a Alocação passou para o Resumo da Carteira
+    const s=SUBS.invs.find(([k])=>SUBPATH[k]===b); S.invAcc=s||b==='titulo'||!b?S.invAcc||'':b; S.sec.invs=b==='titulo'&&c?'t:'+decodeURIComponent(c):s?s[0]:'geral'; if(!s&&b&&b!=='titulo') S.invAcc=b; return true; }
   // Definições: endereços antigos (conta, dados) e o menu sem página escolhida (no telemóvel mostra a lista)
   if(tab==='def'){ const old={conta:'perfil',dados:'data'}[b]; const sec=old||(SUBS.def.find(([k])=>SUBPATH[k]===b)||[])[0]; S.sec.def=sec||''; if(old) fix(); return true; }
   // Movimentos › Contas passou para a Visão geral do Património
@@ -2827,7 +2868,6 @@ function fromHash(){
 function go(tab,sec){
   if(tab==='rend'||tab==='gastos'||tab==='subs'){ sec=tab; tab='resumo'; }
   if(tab==='resumo'&&!sec) sec='geral';
-  if(tab==='inv'&&sec==='watch') tab='invs';
   if(tab==='inv'&&sec&&sec.startsWith('a:')) [tab,sec]=accDest(sec.slice(2));
   if(S.tab!==tab) S.dr={m:null,cat:null,sub:null,kind:null,from:null};
   if(sec||(tab==='def'&&sec==='')) S.sec[tab]=sec; else if(tab==='inv') S.sec.inv='geral'; S.tab=tab;
@@ -2881,7 +2921,7 @@ function render(){
   CACHE=null; rebuildRules(); const D=derive();
   // uma conta de investimento aberta por um endereço do Património passa para os Investimentos
   if(S.tab==='inv'&&(S.sec.inv||'').startsWith('a:')){ const x=accById(S.sec.inv.slice(2)); if(!x) S.sec.inv='geral'; else if(accKind(x)==='invest'){ S.tab='invs'; S.sec.invs=S.sec.inv; S.sec.inv='geral'; history.replaceState(null,'',hashOf()); } }
-  if(S.tab==='invs'){ const s=S.sec.invs||''; if(s.startsWith('a:')){ S.invAcc=s.slice(2); S.sec.invs='geral'; history.replaceState(null,'',hashOf()); } else if(!s.startsWith('t:')&&!SUBS.invs.some(([k])=>k===s)){ S.sec.invs='geral'; history.replaceState(null,'',hashOf()); } }
+  if(S.tab==='invs'){ const s=S.sec.invs||''; if(s.startsWith('a:')){ S.invAcc=s.slice(2); S.sec.invs='geral'; history.replaceState(null,'',hashOf()); } else if(!/^[ts]:/.test(s)&&!SUBS.invs.some(([k])=>k===s)){ S.sec.invs='geral'; history.replaceState(null,'',hashOf()); } }
   if(S.sec.resumo==='subs'&&!subsOn()){ S.sec.resumo='geral'; if(S.tab==='resumo') history.replaceState(null,'',hashOf()); }
   $('#side').innerHTML=sideHtml(D); $('#bnav').innerHTML=bnavHtml();
   const pg=$('#pg'); if(pg) pg.innerHTML=titleHtml();
@@ -2906,7 +2946,7 @@ function bind(D){
   on('.subsec','click',e=>go(e.currentTarget.dataset.t,e.currentTarget.dataset.s));
   const goKpi=e=>go(e.currentTarget.dataset.go);
   on('.kpi[data-go]','click',goKpi); on('.kpi[data-go]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goKpi(e); } });
-  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindWatch(on); bindFire(D,on);
+  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindWatch(D,on); bindFire(D,on);
   on('.kpi[data-gos]','click',e=>go('mov',e.currentTarget.dataset.gos)); on('.kpi[data-gos]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go('mov',e.currentTarget.dataset.gos); } });
   on('.gocontas','click',e=>{ e.preventDefault(); go('inv','geral'); });
   on('#accnew','click',()=>openAcc(null)); on('#accq','click',()=>refreshAccQuotes());
@@ -2965,10 +3005,10 @@ function bind(D){
   on('.per','click',e=>{ [S.from,S.to]=presetRange(e.currentTarget.dataset.p,D); render(); });
   on('#pf','change',e=>{S.from=e.target.value||S.from;render();}); on('#pt','change',e=>{S.to=e.target.value||S.to;render();});
   on('.fpick[data-f=invacc]','click',e=>{ S.invAcc=e.currentTarget.dataset.v; if(S.sec.invs.startsWith('t:')) S.sec.invs='geral'; history.replaceState(null,'',hashOf()); render(); });
-  on('.tgo','click',e=>go('invs','t:'+e.currentTarget.dataset.k));
+  on('.tgo','click',e=>go('invs','t:'+e.currentTarget.dataset.k)); on('div.tgo,div.fpick','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); e.currentTarget.click(); } });
   on('[data-gos2]','click',e=>go('invs',e.currentTarget.dataset.gos2));
   on('#bench','change',async e=>{ const v=e.target.value.trim().toUpperCase(); if(v&&!/^[A-Z0-9.\-=^&]{1,25}$/.test(v)) return toast('Símbolo inválido'); if(v) S.settings.bench=v; else delete S.settings.bench; S.bench=null; await saveSettings(); render(); });
-  on('#allclosed','change',e=>{ S.allClosed=e.target.checked; render(); });
+  on('.aloby','click',e=>{ S.aloBy=e.currentTarget.dataset.v; S.aloAll=false; render(); }); on('#aloall','click',()=>{ S.aloAll=!S.aloAll; render(); });
   on('.imode2','click',e=>{ S.invMode=e.currentTarget.dataset.v; render(); });
   on('.fpick:not([data-f=invacc])','click',e=>{ const b=e.currentTarget; S.f[b.dataset.f]=b.dataset.v; S.limit=150; S.sel.clear(); render(); });
   on('#fclr','click',()=>{ S.f={acc:'',kind:'',cat:'',q:'',m:'',tag:''}; S.limit=150; render(); });
