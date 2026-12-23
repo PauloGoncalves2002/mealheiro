@@ -15,6 +15,21 @@
     cx: ['PaymentsToAcquirePropertyPlantAndEquipment', 'PaymentsToAcquireProductiveAssets', 'PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities'],
     div: ['PaymentsOfDividendsCommonStock', 'PaymentsOfDividends', 'DividendsPaidClassifiedAsFinancingActivities'],
     buy: ['PaymentsForRepurchaseOfCommonStock', 'PaymentsToAcquireOrRedeemEntitysShares'],
+    sga: ['SellingGeneralAndAdministrativeExpense'],
+    sm: ['SellingAndMarketingExpense', 'DistributionCosts', 'SellingExpense'],
+    ga: ['GeneralAndAdministrativeExpense', 'AdministrativeExpense'],
+    int: ['InterestExpense', 'InterestExpenseNonoperating', 'InterestExpenseDebt', 'FinanceCosts'],
+    inti: ['InvestmentIncomeInterest', 'InvestmentIncomeInterestAndDividend', 'FinanceIncome'],
+    ebt: ['IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest', 'IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments', 'ProfitLossBeforeTax'],
+    tax: ['IncomeTaxExpenseBenefit', 'IncomeTaxExpenseContinuingOperations'],
+    icf: ['NetCashProvidedByUsedInInvestingActivities', 'NetCashProvidedByUsedInInvestingActivitiesContinuingOperations', 'CashFlowsFromUsedInInvestingActivities'],
+    fif: ['NetCashProvidedByUsedInFinancingActivities', 'NetCashProvidedByUsedInFinancingActivitiesContinuingOperations', 'CashFlowsFromUsedInFinancingActivities'],
+    acq: ['PaymentsToAcquireBusinessesNetOfCashAcquired', 'CashFlowsUsedInObtainingControlOfSubsidiariesOrOtherBusinessesClassifiedAsInvestingActivities'],
+    dbi: ['ProceedsFromIssuanceOfLongTermDebt', 'ProceedsFromIssuanceOfDebt', 'ProceedsFromBorrowingsClassifiedAsFinancingActivities'],
+    dbr: ['RepaymentsOfLongTermDebt', 'RepaymentsOfDebt', 'RepaymentsOfBorrowingsClassifiedAsFinancingActivities'],
+    iss: ['ProceedsFromIssuanceOfCommonStock', 'ProceedsFromIssuingShares'],
+    intp: ['InterestPaidNet', 'InterestPaid', 'InterestPaidClassifiedAsOperatingActivities'],
+    taxp: ['IncomeTaxesPaidNet', 'IncomeTaxesPaid', 'IncomeTaxesPaidRefundClassifiedAsOperatingActivities'],
   };
   const POINT = {
     cash: ['CashAndCashEquivalentsAtCarryingValue', 'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents', 'CashAndCashEquivalents'],
@@ -26,16 +41,27 @@
     debtc: ['DebtCurrent'],
     eq: ['StockholdersEquity', 'EquityAttributableToOwnersOfParent', 'StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest', 'Equity'],
     assets: ['Assets'], liab: ['Liabilities'],
+    rec: ['AccountsReceivableNetCurrent', 'ReceivablesNetCurrent', 'TradeAndOtherCurrentReceivables', 'CurrentTradeReceivables'], inv: ['InventoryNet', 'Inventories'],
+    ac: ['AssetsCurrent', 'CurrentAssets'], lc: ['LiabilitiesCurrent', 'CurrentLiabilities'], ppe: ['PropertyPlantAndEquipmentNet', 'PropertyPlantAndEquipment'],
+    gw: ['Goodwill'], intg: ['IntangibleAssetsNetExcludingGoodwill', 'FiniteLivedIntangibleAssetsNet', 'IntangibleAssetsOtherThanGoodwill'],
+    lti: ['MarketableSecuritiesNoncurrent', 'LongTermInvestments', 'AvailableForSaleSecuritiesDebtSecuritiesNoncurrent'],
+    ap: ['AccountsPayableCurrent', 'AccountsPayableTradeCurrent', 'TradeAndOtherCurrentPayables'], defr: ['ContractWithCustomerLiabilityCurrent', 'DeferredRevenueCurrent', 'CurrentContractLiabilities'], re: ['RetainedEarningsAccumulatedDeficit', 'RetainedEarnings'],
   };
+  // valores do balanço que passam tal como vêm
+  const AS_IS = ['eq', 'assets', 'liab', 'rec', 'inv', 'ac', 'lc', 'ppe', 'gw', 'intg', 'lti', 'ap', 'defr', 're'];
   const EPS = ['EarningsPerShareDiluted', 'EarningsPerShareBasicAndDiluted', 'DilutedEarningsLossPerShare'];
   const SH = ['WeightedAverageNumberOfDilutedSharesOutstanding', 'WeightedAverageNumberOfShareOutstandingBasicAndDiluted', 'AdjustedWeightedAverageShares', 'WeightedAverageShares'];
+  const EPSB = ['EarningsPerShareBasic', 'EarningsPerShareBasicAndDiluted', 'BasicEarningsLossPerShare'], SHB = ['WeightedAverageNumberOfSharesOutstandingBasic', 'WeightedAverageNumberOfShareOutstandingBasicAndDiluted', 'WeightedAverageShares'];
+  const DPS = ['CommonStockDividendsPerShareDeclared', 'CommonStockDividendsPerShareCashPaid', 'DividendsRecognisedAsDistributionsToOwnersPerShare'];
+  // por ação e número de ações: guardam a data de entrega (campo + F), para se acertarem desdobramentos
+  const PERSH = ['eps', 'epsb', 'dps'], SHARES = ['sh', 'shb'], DATED = [...PERSH, ...SHARES];
   const ANNUAL = /^(10-K|20-F|40-F)/, t = d => Date.parse(d), days = (a, b) => Math.round((t(b) - t(a)) / DAY);
   const near = (a, b, n) => Math.abs(days(a, b)) <= n;
   // o ano fiscal é o ano em que acaba; os que acabam nos primeiros dias de janeiro contam para o anterior
   const fyOf = end => new Date(t(end) - 10 * DAY).getUTCFullYear();
 
   // resposta de /api/xbrl/companyfacts → { name, ccy, form, annual: [...], quarters: [...] }, do mais antigo para o mais recente.
-  // Em cada linha, out é o dia em que as contas desse período foram entregues pela primeira vez, e epsF e shF dizem quando o lucro por ação e as ações foram entregues, para se acertarem desdobramentos.
+  // Em cada linha, out é o dia em que as contas desse período foram entregues pela primeira vez, e os campos acabados em F (epsF, shF, ...) dizem quando os valores por ação e as ações foram entregues, para se acertarem desdobramentos.
   F.normalize = function (j) {
     const facts = (j && j.facts) || {}, find = c => { for (const g of G) if (facts[g] && facts[g][c]) return facts[g][c]; return null; };
     // moeda: a que tem o facto mais recente nas receitas, nos lucros ou no ativo
@@ -49,22 +75,23 @@
       return [...out.values()]; };
     const flow = {}, point = {};
     for (const k in FLOW) flow[k] = gather(FLOW[k], ccy); for (const k in POINT) point[k] = gather(POINT[k], ccy).filter(x => !x.s);
-    flow.eps = gather(EPS, ccy + '/shares'); flow.sh = gather(SH, 'shares');
+    flow.eps = gather(EPS, ccy + '/shares'); flow.epsb = gather(EPSB, ccy + '/shares'); flow.dps = gather(DPS, ccy + '/shares'); flow.sh = gather(SH, 'shares'); flow.shb = gather(SHB, 'shares');
     const isYear = x => x.s && days(x.s, x.e) >= 345 && days(x.s, x.e) <= 380;
     // anos fiscais: os períodos de um ano das contas anuais
     const years = new Map(); for (const k of ['ni', 'rev', 'ocf']) for (const x of flow[k]) if (isYear(x) && x.annual) { const y = fyOf(x.e), o = years.get(y); if (!o) years.set(y, { y, s: x.s, end: x.e, n: 1 }); else if (near(o.end, x.e, 7)) o.n++; }
     const Y = [...years.values()].sort((a, b) => a.y - b.y), at = (k, end) => { const x = point[k].find(p => near(p.e, end, 5)); return x ? x.v : null; };
     const finish = r => { const L = k => at(k, r.end);
-      if (r.gp == null && r.rev != null && r.cost != null) r.gp = r.rev - r.cost; delete r.cost;
+      if (r.gp == null && r.rev != null && r.cost != null) r.gp = r.rev - r.cost; if (r.cost == null && r.rev != null && r.gp != null) r.cost = r.rev - r.gp;
+      if (r.sga == null && r.sm != null && r.ga != null) r.sga = r.sm + r.ga;
       const c = L('cash'), si = L('sti'), n = L('ltd'), cu = L('ltdc'), tot = L('ltdt'), st = L('std'), dc = L('debtc');
       r.cash = c == null ? null : c + (si || 0);
       // dívida: a longo prazo (o total, ou as duas partes) mais a de curto prazo
       const long = n != null ? n + (dc != null ? dc : (cu || 0) + (st || 0)) : tot != null ? tot + (st || 0) : dc != null ? dc : cu != null || st != null ? (cu || 0) + (st || 0) : null;
-      r.debt = long; r.eq = L('eq'); r.assets = L('assets'); r.liab = L('liab'); return r; };
+      r.debt = long; for (const k of AS_IS) r[k] = L(k); return r; };
     // uma data muito depois do fim do período é de uma comparação numa entrega posterior, e não a das contas
     const outOf = (r, L) => { const D = L.filter(x => x && x.first && days(r.end, x.first) > 0 && days(r.end, x.first) <= 150).map(x => x.first).sort(); if (D.length) r.out = D[0]; };
     const annual = Y.map(p => { const r = { y: p.y, end: p.end }; outOf(r, ['ni', 'rev'].map(k => flow[k].find(f => isYear(f) && near(f.e, p.end, 7))));
-      for (const k of [...Object.keys(FLOW), 'eps', 'sh']) { const x = flow[k].find(f => isYear(f) && near(f.e, p.end, 7)); r[k] = x ? x.v : null; if (x && (k === 'eps' || k === 'sh')) r[k + 'F'] = x.filed; }
+      for (const k of [...Object.keys(FLOW), ...DATED]) { const x = flow[k].find(f => isYear(f) && near(f.e, p.end, 7)); r[k] = x ? x.v : null; if (x && DATED.includes(k)) r[k + 'F'] = x.filed; }
       return finish(r); });
     // trimestres: o valor direto ou, como nos fluxos de caixa, a diferença entre os acumulados do mesmo ano
     const ends = [], add = e => { if (!ends.some(o => near(o, e, 7))) ends.push(e); };
@@ -72,7 +99,7 @@
     if (ends.length) for (const p of Y) add(p.end);
     ends.sort();
     const quarter = (k, e) => { const L = flow[k].filter(x => x.s && near(x.e, e, 7)), d = L.find(x => days(x.s, x.e) >= 80 && days(x.s, x.e) <= 100); if (d) return d;
-      if (k === 'sh') return L.find(isYear) || null;   // médias não se subtraem: no 4.º trimestre fica a do ano
+      if (SHARES.includes(k)) return L.find(isYear) || null;   // médias não se subtraem: no 4.º trimestre fica a do ano
       for (const x of L) { const n = days(x.s, x.e); if (n < 165 || n > 380) continue;
         const prev = flow[k].find(o => o.s && near(o.s, x.s, 4) && days(o.e, x.e) >= 80 && days(o.e, x.e) <= 100); if (prev) return { v: x.v - prev.v, filed: prev.filed < x.filed ? prev.filed : x.filed, first: x.first };
       }
@@ -83,7 +110,7 @@
       // número do trimestre dentro do ano fiscal (no ano ainda por fechar, conta-se a partir do fim do último)
       const lastY = Y.filter(p => p.end < end && !near(p.end, end, 7)).pop(), from = yr ? yr.s : lastY ? lastY.end : null, q = from ? Math.max(1, Math.min(4, Math.round(days(from, end) / 91.3))) : null;
       r.q = q; r.y = yr ? yr.y : lastY ? lastY.y + 1 : fyOf(end); outOf(r, ['ni', 'rev'].map(k => quarter(k, end)));
-      for (const k of [...Object.keys(FLOW), 'eps', 'sh']) { const x = quarter(k, end); r[k] = x ? x.v : null; if (x && (k === 'eps' || k === 'sh')) r[k + 'F'] = x.filed; }
+      for (const k of [...Object.keys(FLOW), ...DATED]) { const x = quarter(k, end); r[k] = x ? x.v : null; if (x && DATED.includes(k)) r[k + 'F'] = x.filed; }
       return finish(r); }).filter(r => r.rev != null || r.ni != null);
     let form = '', filed = ''; for (const c of [...FLOW.ni, 'Assets']) { const f = find(c); if (f) for (const L of Object.values(f.units || {})) for (const x of L) if (ANNUAL.test(x.form || '') && (x.filed || '') >= filed) { filed = x.filed; form = x.form.replace(/\/A$/, ''); } }
     return annual.length ? { name: j.entityName || '', ccy, form, annual, quarters } : null;
@@ -122,11 +149,11 @@
   const split = (S, d) => { let k = 1; for (const [sd, r] of S || []) if (d && sd > d && r > 0) k *= r; return k; };
   const div = (a, b) => (a == null || b == null || !b ? null : a / b), sub = (a, b) => (a == null || b == null ? null : a - b);
   F.derive = function (r, splits) {
-    const o = { ...r }; if (o.eps != null) o.eps /= split(splits, r.epsF); if (o.sh != null) o.sh *= split(splits, r.shF);
+    const o = { ...r }; for (const k of PERSH) if (o[k] != null) o[k] /= split(splits, r[k + 'F']); for (const k of SHARES) if (o[k] != null) o[k] *= split(splits, r[k + 'F']);
     // sem investimento declarado (há empresas que o juntam a outras linhas) o fluxo livre fica por saber
     o.fcf = sub(o.ocf, o.cx); o.fcfps = div(o.fcf, o.sh); o.net = sub(o.cash, o.debt);
     o.mg = div(o.gp, o.rev); o.mo = div(o.op, o.rev); o.mn = div(o.ni, o.rev); o.mf = div(o.fcf, o.rev);
-    o.rps = div(o.rev, o.sh);
+    o.rps = div(o.rev, o.sh); o.ebitda = o.op == null || o.da == null ? null : o.op + o.da;
     o.roe = o.eq > 0 ? div(o.ni, o.eq) : null; o.de = o.eq > 0 ? div(o.debt, o.eq) : null;
     return o;
   };
@@ -135,8 +162,8 @@
   function year4(L, splits) {
     const Q = L.map(q => F.derive(q, splits)), l = Q.at(-1);
     if (Q.length !== 4 || days(Q[0].end, l.end) < 260 || days(Q[0].end, l.end) > 290) return null;
-    const r = { end: l.end, ...(l.out ? { out: l.out } : {}), ttm: true, cash: l.cash, debt: l.debt, eq: l.eq, assets: l.assets, liab: l.liab, sh: l.sh };
-    for (const k of [...Object.keys(FLOW).filter(k => k !== 'cost'), 'eps']) r[k] = Q.every(q => q[k] != null) ? Q.reduce((s, q) => s + q[k], 0) : null;
+    const r = { end: l.end, ...(l.out ? { out: l.out } : {}), ttm: true, cash: l.cash, debt: l.debt, sh: l.sh, shb: l.shb }; for (const k of AS_IS) r[k] = l[k];
+    for (const k of [...Object.keys(FLOW), ...PERSH]) r[k] = Q.every(q => q[k] != null) ? Q.reduce((s, q) => s + q[k], 0) : null;
     return F.derive(r);
   }
   F.window = year4;   // os 12 meses que quatro trimestres seguidos fazem, ou null

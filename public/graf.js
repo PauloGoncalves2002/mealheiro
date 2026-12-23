@@ -5,18 +5,20 @@
   // [grupo, nome, formato, campo ou =fórmula]. Formatos: m dinheiro, p percentagem, x vezes, d dinheiro por ação, n número.
   // Nos trimestres, o que compara com o preço ou com o balanço usa os últimos 12 meses (campos t_).
   G.CAT = [
-    ['Resultados', 'Receitas', 'm', 'rev'], ['Resultados', 'Lucro bruto', 'm', 'gp'], ['Resultados', 'Resultado operacional', 'm', 'op'], ['Resultados', 'Lucro líquido', 'm', 'ni'], ['Resultados', 'Investigação', 'm', 'rd'], ['Resultados', 'Lucro por ação', 'd', 'eps'],
-    ['Caixa', 'Fluxo operacional', 'm', 'ocf'], ['Caixa', 'Investimento', 'm', 'cx'], ['Caixa', 'Fluxo de caixa livre', 'm', 'fcf'], ['Caixa', 'Fluxo livre por ação', 'd', 'fcfps'], ['Caixa', 'Dividendos', 'm', 'div'], ['Caixa', 'Compra de ações próprias', 'm', 'buy'], ['Caixa', 'Pago em ações aos empregados', 'm', 'sbc'],
-    ['Balanço', 'Dinheiro', 'm', 'cash'], ['Balanço', 'Dívida', 'm', 'debt'], ['Balanço', 'Capital próprio', 'm', 'eq'], ['Balanço', 'Ativo', 'm', 'assets'], ['Balanço', 'Ações', 'n', 'sh'], ['Balanço', 'Dívida / capital próprio', 'x', '=[Dívida] / [Capital próprio]'],
-    ['Margens', 'Margem bruta', 'p', '=[Lucro bruto] / [Receitas] * 100'], ['Margens', 'Margem operacional', 'p', '=[Resultado operacional] / [Receitas] * 100'], ['Margens', 'Margem líquida', 'p', '=[Lucro líquido] / [Receitas] * 100'], ['Margens', 'Margem de fluxo livre', 'p', '=[Fluxo de caixa livre] / [Receitas] * 100'],
-    ['Rentabilidade', 'ROE', 'p', 'roe'], ['Rentabilidade', 'ROIC', 'p', 'roic'],
-    ['Crescimento', 'Crescimento das receitas', 'p', '=cresc([Receitas])'], ['Crescimento', 'Crescimento do lucro por ação', 'p', '=cresc([Lucro por ação])'], ['Crescimento', 'Crescimento do fluxo livre', 'p', '=cresc([Fluxo de caixa livre])'], ['Crescimento', 'Receitas, por ano em 3 anos', 'p', '=cagr([Receitas]; 3)'], ['Crescimento', 'Variação das ações', 'p', '=cresc([Ações])'],
-    ['Avaliação', 'Preço', 'd', 'px'], ['Avaliação', 'Capitalização', 'm', '=[Preço] * [Ações]'], ['Avaliação', 'P/E', 'x', 'pe'], ['Avaliação', 'Preço / fluxo livre', 'x', 'pfcf'], ['Avaliação', 'Preço / vendas', 'x', 'ps'], ['Avaliação', 'Retorno do fluxo livre', 'p', 'fcfy'],
+    ['Resultados', 'Receitas', 'm', 'rev'], ['Resultados', 'Custo das vendas', 'm', 'cost'], ['Resultados', 'Lucro bruto', 'm', 'gp'], ['Resultados', 'Investigação', 'm', 'rd'], ['Resultados', 'Vendas e marketing', 'm', 'sm'], ['Resultados', 'Administração', 'm', 'ga'], ['Resultados', 'Vendas e administração', 'm', 'sga'], ['Resultados', 'Despesas operacionais', 'm', '=[Lucro bruto] - [Resultado operacional]'], ['Resultados', 'Resultado operacional', 'm', 'op'], ['Resultados', 'Depreciação e amortização', 'm', 'da'], ['Resultados', 'EBITDA', 'm', 'ebitda'], ['Resultados', 'Juros', 'm', 'int'], ['Resultados', 'Rendimento de juros', 'm', 'inti'], ['Resultados', 'Resultado antes de impostos', 'm', 'ebt'], ['Resultados', 'Impostos', 'm', 'tax'], ['Resultados', 'Lucro líquido', 'm', 'ni'], ['Resultados', 'Lucro por ação', 'd', 'eps'], ['Resultados', 'Lucro por ação, sem diluição', 'd', 'epsb'], ['Resultados', 'Dividendo por ação', 'd', 'dps'],
+    ['Caixa', 'Fluxo operacional', 'm', 'ocf'], ['Caixa', 'Investimento', 'm', 'cx'], ['Caixa', 'Fluxo de caixa livre', 'm', 'fcf'], ['Caixa', 'Fluxo livre por ação', 'd', 'fcfps'], ['Caixa', 'Pago em ações aos empregados', 'm', 'sbc'], ['Caixa', 'Fluxo livre menos ações pagas', 'm', '=[Fluxo de caixa livre] - [Pago em ações aos empregados]'], ['Caixa', 'Compra de empresas', 'm', 'acq'], ['Caixa', 'Fluxo de investimento', 'm', 'icf'], ['Caixa', 'Dívida emitida', 'm', 'dbi'], ['Caixa', 'Dívida paga', 'm', 'dbr'], ['Caixa', 'Ações emitidas', 'm', 'iss'], ['Caixa', 'Dividendos', 'm', 'div'], ['Caixa', 'Compra de ações próprias', 'm', 'buy'], ['Caixa', 'Fluxo de financiamento', 'm', 'fif'], ['Caixa', 'Impostos pagos', 'm', 'taxp'], ['Caixa', 'Juros pagos', 'm', 'intp'],
+    ['Balanço', 'Dinheiro', 'm', 'cash'], ['Balanço', 'Clientes', 'm', 'rec'], ['Balanço', 'Inventário', 'm', 'inv'], ['Balanço', 'Ativo corrente', 'm', 'ac'], ['Balanço', 'Aplicações a longo prazo', 'm', 'lti'], ['Balanço', 'Ativos fixos', 'm', 'ppe'], ['Balanço', 'Goodwill', 'm', 'gw'], ['Balanço', 'Outros intangíveis', 'm', 'intg'], ['Balanço', 'Ativo', 'm', 'assets'], ['Balanço', 'Fornecedores', 'm', 'ap'], ['Balanço', 'Receitas por entregar', 'm', 'defr'], ['Balanço', 'Passivo corrente', 'm', 'lc'], ['Balanço', 'Dívida', 'm', 'debt'], ['Balanço', 'Dívida menos dinheiro', 'm', '=[Dívida] - [Dinheiro]'], ['Balanço', 'Passivo', 'm', 'liab'], ['Balanço', 'Lucros acumulados', 'm', 're'], ['Balanço', 'Capital próprio', 'm', 'eq'], ['Balanço', 'Fundo de maneio', 'm', '=[Ativo corrente] - [Passivo corrente]'], ['Balanço', 'Capital próprio por ação', 'd', '=[Capital próprio] / [Ações]'], ['Balanço', 'Ações', 'n', 'sh'], ['Balanço', 'Ações, sem diluição', 'n', 'shb'],
+    ['Margens', 'Margem bruta', 'p', '=[Lucro bruto] / [Receitas] * 100'], ['Margens', 'Margem EBITDA', 'p', '=[EBITDA] / [Receitas] * 100'], ['Margens', 'Margem operacional', 'p', '=[Resultado operacional] / [Receitas] * 100'], ['Margens', 'Margem líquida', 'p', '=[Lucro líquido] / [Receitas] * 100'], ['Margens', 'Margem de fluxo operacional', 'p', '=[Fluxo operacional] / [Receitas] * 100'], ['Margens', 'Margem de fluxo livre', 'p', '=[Fluxo de caixa livre] / [Receitas] * 100'], ['Margens', 'Investigação / receitas', 'p', '=[Investigação] / [Receitas] * 100'], ['Margens', 'Vendas e administração / receitas', 'p', '=[Vendas e administração] / [Receitas] * 100'], ['Margens', 'Pago em ações / receitas', 'p', '=[Pago em ações aos empregados] / [Receitas] * 100'], ['Margens', 'Investimento / receitas', 'p', '=[Investimento] / [Receitas] * 100'], ['Margens', 'Taxa de imposto', 'p', '=se([Resultado antes de impostos] > 0; [Impostos] / [Resultado antes de impostos] * 100; 0 / 0)'],
+    ['Rentabilidade', 'ROE', 'p', 'roe'], ['Rentabilidade', 'ROIC', 'p', 'roic'], ['Rentabilidade', 'ROA', 'p', 'roa'], ['Rentabilidade', 'Rotação do ativo', 'x', 'at'], ['Rentabilidade', 'Fluxo livre / lucro', 'p', 'conv'],
+    ['Solidez', 'Dívida / capital próprio', 'x', '=[Dívida] / [Capital próprio]'], ['Solidez', 'Dívida menos dinheiro / EBITDA', 'x', 'nde'], ['Solidez', 'Cobertura dos juros', 'x', '=[Resultado operacional] / [Juros]'], ['Solidez', 'Liquidez geral', 'x', '=[Ativo corrente] / [Passivo corrente]'], ['Solidez', 'Liquidez reduzida', 'x', '=([Ativo corrente] - [Inventário]) / [Passivo corrente]'],
+    ['Crescimento', 'Crescimento das receitas', 'p', '=cresc([Receitas])'], ['Crescimento', 'Crescimento do lucro bruto', 'p', '=cresc([Lucro bruto])'], ['Crescimento', 'Crescimento do resultado operacional', 'p', '=cresc([Resultado operacional])'], ['Crescimento', 'Crescimento do lucro por ação', 'p', '=cresc([Lucro por ação])'], ['Crescimento', 'Crescimento do fluxo livre', 'p', '=cresc([Fluxo de caixa livre])'], ['Crescimento', 'Crescimento do dividendo', 'p', '=cresc([Dividendo por ação])'], ['Crescimento', 'Receitas, por ano em 3 anos', 'p', '=cagr([Receitas]; 3)'], ['Crescimento', 'Receitas, por ano em 5 anos', 'p', '=cagr([Receitas]; 5)'], ['Crescimento', 'Lucro por ação, por ano em 3 anos', 'p', '=cagr([Lucro por ação]; 3)'], ['Crescimento', 'Lucro por ação, por ano em 5 anos', 'p', '=cagr([Lucro por ação]; 5)'], ['Crescimento', 'Fluxo livre, por ano em 3 anos', 'p', '=cagr([Fluxo de caixa livre]; 3)'], ['Crescimento', 'Variação das ações', 'p', '=cresc([Ações])'],
+    ['Avaliação', 'Preço', 'd', 'px'], ['Avaliação', 'Capitalização', 'm', '=[Preço] * [Ações]'], ['Avaliação', 'Valor da empresa', 'm', 'ev'], ['Avaliação', 'P/E', 'x', 'pe'], ['Avaliação', 'Preço / fluxo livre', 'x', 'pfcf'], ['Avaliação', 'Preço / vendas', 'x', 'ps'], ['Avaliação', 'Preço / capital próprio', 'x', 'pb'], ['Avaliação', 'Valor da empresa / EBITDA', 'x', 'eve'], ['Avaliação', 'Valor da empresa / resultado operacional', 'x', 'evo'], ['Avaliação', 'Valor da empresa / vendas', 'x', 'evs'], ['Avaliação', 'Retorno do fluxo livre', 'p', 'fcfy'], ['Avaliação', 'Retorno dos dividendos', 'p', 'dy'], ['Avaliação', 'Dividendos e compra de ações / capitalização', 'p', 'shy'], ['Avaliação', 'Lucro pago em dividendos', 'p', 'pay'],
   ].map(([g, k, f, s]) => ({ g, k, f, s }));
   const BASE = Object.fromEntries(G.CAT.map(d => [d.k, d]));
   G.FORMATS = { p: 'Percentagem', x: 'Vezes (×)', m: 'Dinheiro', d: 'Dinheiro por ação', n: 'Número' };
   G.FN = { cresc: [1, 2, 'cresc(x) ou cresc(x; anos): variação em % face a um ano antes'], cagr: [2, 2, 'cagr(x; anos): crescimento médio por ano, em %'], media: [2, 2, 'media(x; n): média dos últimos n períodos'], anterior: [1, 2, 'anterior(x) ou anterior(x; n): o valor de n períodos antes'], min: [2, 9, 'min(a; b)'], max: [2, 9, 'max(a; b)'], abs: [1, 1, 'abs(x): sem o sinal'], se: [3, 3, 'se(condição; então; senão)'] };
-  G.MAX = 6;
+  G.PERS = { a: 'Anual', q: 'Trimestral', t: 'Últimos 12 meses' }; G.PANS = { 1: 'Um painel', u: 'Um por unidade', d: 'Um por dado', c: 'Um por empresa' }; G.VIEWS = { v: 'Valores', s: '% das receitas', b: 'Base 100' };
+  G.STATS = { avg: 'Média', med: 'Mediana', min: 'Mínimo', max: 'Máximo' }; G.CCY = ['USD', 'EUR', 'GBP']; G.MAXCO = 12; G.MAXK = 20; G.COLORS = 12;
 
   // texto → árvore; lança um Error com uma mensagem para mostrar
   G.parse = function (src) {
@@ -45,8 +47,8 @@
     if (p < T.length) throw Error('Sobra texto no fim da fórmula'); return out;
   };
   const refs = a => a.r != null ? [a.r] : [...(a.a ? refs(a.a) : []), ...(a.b ? refs(a.b) : []), ...(a.L || []).flatMap(refs)];
-  // dados e fórmulas próprias ({ nome: { f, s } }), num só dicionário
-  G.defs = own => { const o = Object.assign(Object.create(null), BASE); for (const [k, d] of Object.entries(own || {})) if (d && d.s && !o[k]) o[k] = { g: 'As minhas', k, f: G.FORMATS[d.f] ? d.f : 'n', s: '=' + d.s, own: true }; return o; };
+  // dados e fórmulas próprias ({ nome: { f, s } }), num só dicionário. Com o mesmo nome vale a própria: já existia antes do dado
+  G.defs = own => { const o = Object.assign(Object.create(null), BASE); for (const [k, d] of Object.entries(own || {})) if (d && d.s) o[k] = { g: 'As minhas', k, f: G.FORMATS[d.f] ? d.f : 'n', s: '=' + d.s, own: true }; return o; };
   // confirma uma fórmula: o que há de errado nela, ou ''. name: o nome que vai ter (para não se usar a si própria)
   G.check = function (src, defs, name) {
     try { const seen = new Set(), walk = s => { for (const r of refs(G.parse(s))) { if (r === name) throw Error('A fórmula usa-se a si própria'); const d = defs[r]; if (!d) throw Error('Não conheço [' + r + ']'); if (d.s[0] === '=' && !seen.has(r)) { seen.add(r); walk(d.s.slice(1)); } } }; walk(src); return ''; } catch (e) { return e.message; }
@@ -55,14 +57,19 @@
   // Linhas de uma empresa, do período mais antigo para o mais recente. f: as contas (Fund.normalize); px: preços do fecho
   // [[data, preço], ...] na moeda das contas; q: por trimestre. k é o período: o ano fiscal ou o trimestre do calendário a
   // que a maior parte dos dias pertence, para comparar empresas com anos fiscais diferentes.
-  G.rows = function (f, splits, px, q) {
-    const S = (q ? f.quarters : f.annual).map(r => Fund.derive(r, splits)), at = end => { let v = null; for (const p of px || []) { if (p[0] > end) break; v = p; } return v && Date.parse(end) - Date.parse(v[0]) < 10 * 864e5 ? v[1] : null; };
-    return S.map((r, i) => {
-      const y = q ? Fund.window(f.quarters.slice(Math.max(0, i - 3), i + 1), splits) : r, o = { ...r, px: at(r.end) }, pos = (a, b) => (a != null && b > 0 ? a / b : null), pc = v => (v == null ? null : v * 100);
+  // per 't': os últimos 12 meses em cada trimestre.
+  G.rows = function (f, splits, px, per) {
+    const t = per === 't', q = t || per === 'q' || per === true, year = i => Fund.window(f.quarters.slice(Math.max(0, i - 3), i + 1), splits);
+    const S = (q ? f.quarters : f.annual).map((r, i) => ({ r: t ? year(i) : Fund.derive(r, splits), i })).filter(x => x.r), at = end => { let v = null; for (const p of px || []) { if (p[0] > end) break; v = p; } return v && Date.parse(end) - Date.parse(v[0]) < 10 * 864e5 ? v[1] : null; };
+    return S.map(({ r, i }) => {
+      const y = t ? r : q ? year(i) : r, o = { ...r, px: at(r.end) }, div = (a, b) => (a != null && b ? a / b : null), pos = (a, b) => (b > 0 ? div(a, b) : null), pc = v => (v == null ? null : v * 100), Y = y || {};
       const mid = new Date(Date.parse(r.end) - 45 * 864e5); o.k = q ? mid.getUTCFullYear() + '-' + (Math.floor(mid.getUTCMonth() / 3) + 1) : String(r.y);
-      o.pe = y ? pos(o.px, y.eps) : null; o.pfcf = y ? pos(o.px, y.fcfps) : null; o.ps = y ? pos(o.px, y.rps) : null; o.fcfy = y && y.fcfps != null && o.px > 0 ? y.fcfps / o.px * 100 : null; o.roe = y ? pc(pos(y.ni, r.eq)) : null;
+      const cap = o.px > 0 && r.sh > 0 ? o.px * r.sh : null; o.ev = cap == null ? null : cap + (r.debt || 0) - (r.cash || 0);
+      o.pe = pos(o.px, Y.eps); o.pfcf = pos(o.px, Y.fcfps); o.ps = pos(o.px, Y.rps); o.pb = pos(cap, r.eq); o.eve = pos(o.ev, Y.ebitda); o.evo = pos(o.ev, Y.op); o.evs = pos(o.ev, Y.rev);
+      o.fcfy = pc(pos(Y.fcfps, o.px)); o.dy = pc(pos(Y.div, cap)); o.shy = Y.div == null && Y.buy == null ? null : pc(pos((Y.div || 0) + (Y.buy || 0), cap)); o.pay = pc(pos(Y.div, Y.ni));
+      o.roe = pc(pos(Y.ni, r.eq)); o.roa = pc(pos(Y.ni, r.assets)); o.at = pos(Y.rev, r.assets); o.conv = pc(pos(Y.fcf, Y.ni)); o.nde = pos(r.net == null ? null : -r.net, Y.ebitda);
       // ROIC: resultado operacional menos 21% de imposto, sobre o capital próprio mais a dívida menos o dinheiro
-      const cap = r.eq == null ? null : r.eq + (r.debt || 0) - (r.cash || 0); o.roic = y && y.op != null ? pc(pos(y.op * 0.79, cap)) : null; return o;
+      const ic = r.eq == null ? null : r.eq + (r.debt || 0) - (r.cash || 0); o.roic = Y.op == null ? null : pc(pos(Y.op * 0.79, ic)); return o;
     });
   };
   // valores de um dado ou fórmula em cada linha (null onde não se sabe). q: as linhas são trimestres (um ano são 4)
@@ -94,12 +101,73 @@
   };
   // primeiro valor positivo = 100
   G.base100 = v => { const b = v.find(x => x != null); return v.map(x => (x == null || !(b > 0) ? null : x / b * 100)); };
-  // limpa o que vem guardado: { list: [{ id, name, q, n, base, s: [{ co, k, t, c }] }], own: { nome: { f, s } } }
+  // ---------- uma tabela guardada ----------
+  // { id, name, per, pan, view, cur, un, n, w, cos: [{ s, off }], mets: [{ k, t, lab, off, st, ax }], ov, col }
+  // cos: empresas; mets: dados, por ordem; ov['EMPRESA|dado']: o que muda só nessa série; col: a cor de cada série, que fica com ela.
+  // n: últimos anos (99 é tudo) e w: período escolhido na barra, [de, até], com até null se for o mais recente.
+  const LOOK = { t: v => (['l', 'b', 's'].includes(v) ? v : undefined), lab: v => (v == null ? undefined : !!v), off: v => (v == null ? undefined : !!v), pc: v => (v == null ? undefined : !!v), st: v => (Array.isArray(v) ? v.filter(x => has(G.STATS, x)) : undefined), ax: v => (v == null ? undefined : !!v) };
+  const look = x => { const o = {}; for (const k in LOOK) { const v = LOOK[k](x[k]); if (v !== undefined) o[k] = v; } return o; };
+  const pick = (o, v, d) => (typeof v === 'string' && has(o, v) ? v : d), id2 = (co, k) => co + '|' + k, KEY = /^\d{4}(-[1-4])?$/;
+  // tipo de desenho habitual de um dado
+  G.met = (k, defs) => { const f = ((defs || BASE)[k] || {}).f; return { k, t: f === 'p' || f === 'x' || k === 'Preço' ? 'l' : 'b', lab: true }; };
+  // as de versões até à 0.37 tinham uma lista de séries (s): os dados passam a valer para todas as empresas e as séries que não havia ficam escondidas
+  const old = g => {
+    const S = (g.s || []).filter(s => s && s.co && s.k), cos = [...new Set([...S.map(s => String(s.co)), ...(g.cos || []).map(String)])], mets = [...new Set(S.map(s => String(s.k)))], ov = {}, col = {}, T = {};
+    for (const k of mets) T[k] = S.find(s => s.k === k).t === 'bar' ? 'b' : 'l';
+    for (const co of cos) for (const k of mets) { const s = S.find(x => x.co === co && x.k === k), i = id2(co, k); if (!s) { ov[i] = { off: true }; continue; } const t = s.t === 'bar' ? 'b' : 'l', o = { ...(t !== T[k] ? { t } : {}), ...(s.off ? { off: true } : {}) }; if (Object.keys(o).length) ov[i] = o; col[i] = s.c; }
+    return { ...g, per: g.q ? 'q' : 'a', pan: 'u', view: g.base ? 'b' : 'v', cos: cos.map(s => ({ s })), mets: mets.map(k => ({ k, t: T[k], lab: false })), ov, col };
+  };
+  G.sheet = function (g) {
+    if (!Array.isArray(g.mets)) g = old(g);
+    const cos = [], mets = []; for (const c of Array.isArray(g.cos) ? g.cos : []) if (c && c.s && cos.length < G.MAXCO && !cos.some(x => x.s === String(c.s))) cos.push({ s: String(c.s).slice(0, 12), ...(c.off ? { off: true } : {}) });
+    for (const m of g.mets) if (m && m.k && mets.length < G.MAXK && !mets.some(x => x.k === String(m.k))) mets.push({ k: String(m.k), t: 'l', ...look(m) });
+    const ids = mets.flatMap(m => cos.map(c => id2(c.s, m.k))), ov = {}, col = {}; for (const i of ids) { const o = g.ov && has(g.ov, i) && g.ov[i] ? look(g.ov[i]) : {}, c = g.col && has(g.col, i) ? g.col[i] : null; if (Object.keys(o).length) ov[i] = o; if (Number.isInteger(c) && c >= 0 && c < 240) col[i] = c; }
+    // cor nova: a primeira que nenhuma série usa. Uma empresa escondida só recebe cores quando aparece
+    for (const m of mets) for (const c of cos) { const i = id2(c.s, m.k); if (c.off || col[i] != null) continue; const used = new Set(Object.values(col)); let n = 0; while (used.has(n)) n++; col[i] = n; }
+    const w = Array.isArray(g.w) && KEY.test(g.w[0]) && (g.w[1] == null || KEY.test(g.w[1])) ? [g.w[0], g.w[1] || null] : null;
+    return { id: String(g.id), name: String(g.name || 'Gráfico').slice(0, 60), per: pick(G.PERS, g.per, 'a'), pan: pick(G.PANS, String(g.pan), '1'), view: pick(G.VIEWS, g.view, 'v'), cur: G.CCY.includes(g.cur) ? g.cur : '', un: ['M', 'B'].includes(g.un) ? g.un : '', n: [3, 5, 10, 99].includes(g.n) ? g.n : 5, ...(w ? { w } : {}), cos, mets, ov, col };
+  };
+  // limpa o que vem guardado: { list: [tabela], own: { nome: { f, s } }, tpl: [{ name, mets }] }
   G.clean = function (x) {
     x = x && typeof x === 'object' ? x : {}; const own = {}; for (const [k, d] of Object.entries(x.own || {}).slice(0, 60)) if (d && typeof d.s === 'string') own[k] = { f: d.f, s: d.s };
-    const list = (Array.isArray(x.list) ? x.list : []).filter(g => g && g.id).map(g => ({ id: String(g.id), name: String(g.name || 'Gráfico').slice(0, 60), q: !!g.q, n: [3, 5, 10, 99].includes(g.n) ? g.n : 5, base: !!g.base, cos: (g.cos || []).map(String).slice(0, 12),
-      s: (g.s || []).filter(s => s && s.co && s.k).slice(0, G.MAX).map(s => ({ co: String(s.co), k: String(s.k), t: s.t === 'bar' ? 'bar' : 'line', c: s.c >= 0 && s.c < G.MAX ? s.c | 0 : 0, ...(s.off ? { off: true } : {}) })) })); return { list, own };
+    const tpl = (Array.isArray(x.tpl) ? x.tpl : []).filter(t => t && t.name && Array.isArray(t.mets)).slice(0, 40).map(t => ({ name: String(t.name).slice(0, 60), mets: G.sheet({ id: 't', mets: t.mets }).mets }));
+    return { list: (Array.isArray(x.list) ? x.list : []).filter(g => g && g.id).map(G.sheet), own, tpl };
   };
+  // o que se desenha. data[empresa]: { rows, ccy, name, fx } ou { msg }. fx: [[dia, câmbio], ...] da moeda da empresa para g.cur, se for outra.
+  // Devolve K (os períodos à vista), all (todos), a e b (o primeiro e o último à vista) e L (as séries).
+  G.view = function (g, data, defs) {
+    const step = g.per === 'a' ? 1 : 4, seen = g.cos.filter(c => !c.off), from = (seen.length ? seen : g.cos).map(c => data[c.s]).filter(d => d && d.rows), all = [...new Set(from.flatMap(d => d.rows.map(r => r.k)))].sort();
+    let a = g.n === 99 ? 0 : Math.max(0, all.length - g.n * step), b = all.length - 1; if (g.w) { const i = all.findIndex(k => k >= g.w[0]), j = g.w[1] ? all.filter(k => k <= g.w[1]).length - 1 : b; if (i >= 0 && j > i) { a = i; b = j; } }
+    const K = all.slice(a, b + 1), L = [];
+    for (const m of g.mets) for (const c of g.cos) {
+      const id = id2(c.s, m.k), d = defs[m.k], D = data[c.s] || {}, o = { ...m, ...g.ov[id] }, s = { ...o, id, co: c.s, coOff: !!c.off, hid: !!(c.off || o.off), c: g.col[id] == null ? 0 : g.col[id], f: d ? d.f : 'n', u: d ? d.f : 'n', ccy: D.ccy || '', raw: K.map(() => null), v: K.map(() => null), msg: !d ? 'esta fórmula já não existe' : D.msg || '' };
+      L.push(s); if (!d || !D.rows) continue;
+      const V = G.series(D.rows, m.k, defs, step > 1, g.cur && g.cur !== D.ccy ? D.fx || [] : null, step > 1 && g.per === 'q' ? 91 : 365), at = X => { const M = new Map(D.rows.map((r, i) => [r.k, X[i]])); return K.map(k => (M.has(k) ? M.get(k) : null)); };
+      s.raw = at(V); if (g.cur && D.ccy !== g.cur) s.ccy = g.cur;
+      if (o.pc && d.f !== 'p') { s.v = at(G.yoy(D.rows, V, step)); s.u = 'p'; }
+      else if (g.view === 's' && d.f === 'm' && d.g !== 'Avaliação') { const den = G.series(D.rows, d.g === 'Balanço' ? 'Ativo' : 'Receitas', BASE, step > 1, g.cur && g.cur !== D.ccy ? D.fx || [] : null, step > 1 && g.per === 'q' ? 91 : 365); s.v = at(V.map((x, i) => (x == null || !(den[i] > 0) ? null : x / den[i] * 100))); s.u = 'p'; }
+      else if (g.view === 'b' && d.f !== 'p') { s.v = G.base100(s.raw); s.u = 'b'; } else s.v = s.raw;
+    }
+    for (const s of L) { s.unit = s.u + ('md'.includes(s.u) ? ':' + s.ccy : ''); s.axis = s.ax ? s.id : s.unit; }
+    return { all, a, b, K, L, step };
+  };
+  // valores de um dado, já na moeda pedida. fx null: sem conversão. O que se mede num dia usa o câmbio desse dia; o resto, a média do período
+  G.series = function (rows, k, defs, q, fx, days) {
+    const V = G.values(rows, k, defs, q), d = defs[k]; if (!fx || !d || !'md'.includes(d.f)) return V; const day = d.g === 'Balanço' || d.g === 'Avaliação';
+    return V.map((v, i) => { if (v == null) return null; const r = G.rate(fx, rows[i].end, day ? 0 : days); return r == null ? null : v * r; });
+  };
+  G.rate = function (fx, end, days) {
+    if (!fx.length) return null; if (!days) { let r = null; for (const x of fx) { if (x[0] > end) break; r = x; } return r && Date.parse(end) - Date.parse(r[0]) < 15 * 864e5 ? r[1] : null; }
+    const from = new Date(Date.parse(end) - days * 864e5).toISOString().slice(0, 10); if (fx[0][0] > from && Date.parse(fx[0][0]) - Date.parse(from) > 15 * 864e5) return null; let s = 0, n = 0; for (const x of fx) if (x[0] > from && x[0] <= end) { s += x[1]; n++; } return n ? s / n : null;
+  };
+  // variação em % face a um ano antes, onde o valor de há um ano era positivo
+  G.yoy = (rows, V, step) => V.map((v, i) => { const j = i - step; if (v == null || j < 0 || !(V[j] > 0)) return null; const y = (Date.parse(rows[i].end) - Date.parse(rows[j].end)) / 864e5 / 365.25; return Math.abs(y - 1) < 0.1 ? (v / V[j] - 1) * 100 : null; });
+  // variação total e por ano entre o primeiro e o último valor. Nas percentagens é a diferença em pontos (pp)
+  G.change = function (V, f, step) {
+    const a = V.findIndex(v => v != null), b = V.length - 1 - [...V].reverse().findIndex(v => v != null); if (a < 0 || b <= a) return {}; const x = V[a], y = V[b], n = (b - a) / step;
+    return f === 'p' ? { pp: y - x } : { tot: x > 0 ? y / x - 1 : null, cagr: x > 0 && y > 0 && n >= 1 ? Math.pow(y / x, 1 / n) - 1 : null };
+  };
+  G.stat = function (V, k) { const L = V.filter(v => v != null).sort((a, b) => a - b), n = L.length; return !n ? null : k === 'min' ? L[0] : k === 'max' ? L[n - 1] : k === 'avg' ? L.reduce((s, v) => s + v, 0) / n : (L[(n - 1) >> 1] + L[n >> 1]) / 2; };
   root.Graf = G;
   if (typeof module !== 'undefined') module.exports = G;
 })(typeof window !== 'undefined' ? window : globalThis);
