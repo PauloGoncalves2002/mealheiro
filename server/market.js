@@ -189,14 +189,18 @@ function create(opts) {
     const res = j && j.chart && j.chart.result && j.chart.result[0];
     if (!res) { const err = j && j.chart && j.chart.error; throw new Error(err ? String(err.description || err.code).slice(0, 160) : 'sem dados'); }
     const meta = res.meta || {}, off = (+meta.gmtoffset || 0) * 1000;
-    const ts = res.timestamp || [], close = (((res.indicators || {}).quote || [])[0] || {}).close || [];
-    const prices = {};
-    for (let i = 0; i < ts.length; i++) { const v = close[i]; if (v != null && isFinite(v) && v > 0) prices[new Date(ts[i] * 1000 + off).toISOString().slice(0, 10)] = +v; }
+    const ts = res.timestamp || [], Q = ((res.indicators || {}).quote || [])[0] || {}, close = Q.close || [], ok = v => v != null && isFinite(v) && v > 0;
+    const prices = {}, bars = {};   // bars: abertura, máximo e mínimo do dia, para as velas
+    for (let i = 0; i < ts.length; i++) {
+      const v = close[i]; if (!ok(v)) continue;
+      const d = new Date(ts[i] * 1000 + off).toISOString().slice(0, 10), b = ['open', 'high', 'low'].map(k => (Q[k] || [])[i]);
+      prices[d] = +v; if (b.every(ok)) bars[d] = b.map(Number);
+    }
     const splits = Object.values((res.events || {}).splits || {}).map(s => ({ d: new Date(s.date * 1000 + off).toISOString().slice(0, 10), r: (+s.numerator || 1) / (+s.denominator || 1) }))
       .filter(s => s.r > 0 && isFinite(s.r) && s.r !== 1);
     // preço de agora (o fecho de hoje ainda não está na série durante a sessão)
     if (meta.regularMarketPrice > 0 && meta.regularMarketTime) prices[new Date(meta.regularMarketTime * 1000 + off).toISOString().slice(0, 10)] = +meta.regularMarketPrice;
-    return { currency: String(meta.currency || ''), name: String(meta.longName || meta.shortName || '').slice(0, 80), prices, splits };
+    return { currency: String(meta.currency || ''), name: String(meta.longName || meta.shortName || '').slice(0, 80), prices, bars, splits };
   }
   // devolve o histórico (com cache) a partir de `from` (AAAA-MM-DD)
   // refresh: o utilizador pediu para atualizar (mesmo assim, no máximo uma vez a cada 10 minutos)
@@ -205,22 +209,22 @@ function create(opts) {
       const f = symFile(sym), c = await readJson(f), now = Date.now();
       const fromMs = Math.max(Date.parse(from) || now - 365 * DAY, Date.parse('1990-01-01'));
       const covers = c && c.from <= from;
-      if (covers && now - c.fetched < (refresh ? Math.min(ttl, 10 * 60e3) : ttl)) return { ...c, cached: true };
+      if (covers && c.bars && now - c.fetched < (refresh ? Math.min(ttl, 10 * 60e3) : ttl)) return { ...c, cached: true };
       try {
-        if (covers && c.last) {
+        if (covers && c.last && c.bars) {   // sem bars (cache antiga) vai buscar tudo outra vez
           // só os dias que faltam (com uma margem para correções do Yahoo)
           const n = await fetchChart(sym, Date.parse(c.last) - 10 * DAY, refresh);
           const known = new Set((c.splits || []).map(s => s.d + ':' + s.r));
           // um desdobramento novo muda o histórico todo (o Yahoo ajusta os preços para trás): vai buscar tudo
           if (!n.splits.some(s => !known.has(s.d + ':' + s.r))) {
-            const out = { ...c, currency: n.currency || c.currency, name: n.name || c.name, prices: { ...c.prices, ...n.prices }, fetched: now };
+            const out = { ...c, currency: n.currency || c.currency, name: n.name || c.name, prices: { ...c.prices, ...n.prices }, bars: { ...c.bars, ...n.bars }, fetched: now };
             out.last = Object.keys(out.prices).sort().at(-1) || c.last;
             await writeJson(f, out); return out;
           }
         }
         const start = Math.min(fromMs, c && c.from ? Date.parse(c.from) : Infinity) - 7 * DAY;
         const n = await fetchChart(sym, start, refresh);
-        const out = { symbol: sym, currency: n.currency, name: n.name, from: new Date(start).toISOString().slice(0, 10), fetched: now, splits: n.splits, prices: n.prices, last: Object.keys(n.prices).sort().at(-1) || null };
+        const out = { symbol: sym, currency: n.currency, name: n.name, from: new Date(start).toISOString().slice(0, 10), fetched: now, splits: n.splits, prices: n.prices, bars: n.bars, last: Object.keys(n.prices).sort().at(-1) || null };
         await writeJson(f, out); return out;
       } catch (e) {
         if (c) return { ...c, stale: true, error: e.message };
@@ -307,7 +311,17 @@ function create(opts) {
     await Promise.all([0, 1].map(async () => { while (queue.length) await one(queue.shift()); }));
     return out;
   }
-  return { load, watch, find, search, history, series, pick, diagnose, status };
+  // velas de um símbolo: [[data, abertura, máximo, mínimo, fecho], ...] nos últimos 5 anos, ajustadas aos desdobramentos
+  async function candles(sym) {
+    sym = String(sym || '').trim(); if (!SYM_RE.test(sym)) throw new Error('Símbolo inválido');
+    const from = new Date(Date.now() - 5 * 366 * DAY).toISOString().slice(0, 10), h = await history(sym, from), s = series(h, true), div = (MINOR[h.currency] || [0, 1])[1];
+    const rows = s.prices.filter(([d]) => d >= from).map(([d, c]) => {
+      const b = (h.bars || {})[d]; if (!b) return [d, c, c, c, c];
+      const [o, hi, lo] = b.map(v => +(v / div).toPrecision(10)); return [d, o, Math.max(hi, o, c), Math.min(lo, o, c), c];
+    });
+    return { symbol: sym, currency: s.currency, rows, has: rows.some(([d]) => (h.bars || {})[d]), stale: !!h.stale };
+  }
+  return { load, watch, candles, find, search, history, series, pick, diagnose, status };
 }
 
 module.exports = { create, ISIN_RE, SYM_RE };

@@ -33,6 +33,8 @@ const yahoo = http.createServer((req, res) => {
       timestamp: [ts('2026-01-02'), ts('2026-01-05')], indicators: { quote: [{ close: [0.9, 0.8] }] } }] } }));
     if (sym === 'XMPL.L') return res.end(JSON.stringify({ chart: { result: [{ meta: { currency: 'GBp', gmtoffset: 0 },
       timestamp: [ts('2026-01-02')], indicators: { quote: [{ close: [1234] }] } }] } }));
+    if (sym === 'VELA.L') { const d = n => Math.floor(Date.now() / 1000) - n * 86400; return res.end(JSON.stringify({ chart: { result: [{ meta: { currency: 'GBp', gmtoffset: 0 },
+      timestamp: [d(3), d(2)], indicators: { quote: [{ open: [1000, null], high: [1200, 1300], low: [900, 1000], close: [1100, 1150] }] } }] } })); }
     // desdobramento 2:1 a 2026-01-05: o Yahoo dá o fecho anterior já dividido por 2
     return res.end(JSON.stringify({ chart: { result: [{ meta: { currency: sym === 'XMPL' ? 'USD' : 'EUR', gmtoffset: 3600, longName: 'Exemplo ETF' },
       timestamp: [ts('2026-01-02'), ts('2026-01-05'), ts('2026-01-06')], events: { splits: { [ts('2026-01-05')]: { date: ts('2026-01-05'), numerator: 2, denominator: 1 } } },
@@ -133,4 +135,46 @@ test('registo e teste de ligação', async () => {
   const d = await M.diagnose();
   assert.strictEqual(d.results.length, 5); assert.ok(d.results.every(x => x.ok && x.status === 200));
   assert.deepStrictEqual(d.session, { cookie: true, crumb: true });
+});
+
+test('velas: abertura, máximo, mínimo e fecho ajustados, e cache antiga sem velas volta a ser pedida', async () => {
+  // libras em centésimos: tudo passa a libras; um dia sem abertura fica só com o fecho
+  let r = await M.candles('VELA.L');
+  assert.deepStrictEqual([r.currency, r.has, r.rows.length], ['GBP', true, 2]);
+  assert.deepStrictEqual(r.rows.map(x => x.slice(1)), [[10, 12, 9, 11], [11.5, 11.5, 11.5, 11.5]]);
+  // uma cache de uma versão anterior não tem velas
+  const f = path.join(dir, 'cache', 'yahoo'), file = fs.readdirSync(f).map(x => path.join(f, x)).find(x => JSON.parse(fs.readFileSync(x)).symbol === 'VELA.L');
+  const old = JSON.parse(fs.readFileSync(file)); delete old.bars; fs.writeFileSync(file, JSON.stringify(old));
+  r = await M.candles('VELA.L'); assert.strictEqual(r.has, true); assert.strictEqual(r.rows[0][2], 12);
+  const n = calls.length; await M.candles('VELA.L'); assert.strictEqual(calls.length, n);
+  await assert.rejects(M.candles('a/b'), /inválido/);
+});
+
+test('velas por dia, semana e mês', () => {
+  const days = n => Array.from({ length: n }, (_, i) => [new Date(Date.parse('2024-01-01') + i * 864e5).toISOString().slice(0, 10), i + 1, i + 3, i, i + 2]);
+  assert.strictEqual(Invest.candleGroups(days(30)).g, 'd');
+  const w = Invest.candleGroups(days(140)); assert.strictEqual(w.g, 'w'); assert.strictEqual(w.rows.length, 20);
+  assert.deepStrictEqual(w.rows[0], ['2024-01-01', 1, 9, 0, 8, '2024-01-07']);
+  assert.strictEqual(Invest.candleGroups(days(140), 'd').rows.length, 140); assert.strictEqual(Invest.candleGroups(days(31), 'm').rows.length, 1);
+  const m = Invest.candleGroups(days(420)); assert.strictEqual(m.g, 'm'); assert.deepStrictEqual(m.rows[1].slice(0, 1).concat(m.rows[1].at(-1)), ['2024-02-01', '2024-02-29']);
+});
+
+test('compras e vendas no gráfico: marcas e preços médios', () => {
+  const ops = [{ date: '2026-03-01', qty: -10, price: 30 }, { date: '2026-01-01', qty: 10, price: 10 }, { date: '2026-02-01', qty: 10, price: 20 }];
+  let t = Invest.tradeMarks(ops, [], true);
+  assert.deepStrictEqual(t.marks.map(m => m.side), ['buy', 'buy', 'sell']);
+  assert.deepStrictEqual([t.open, t.buy, t.sell], [true, 20, 30]);            // FIFO: ficam as compradas a 20
+  assert.strictEqual(Invest.tradeMarks(ops, [], false).buy, 15);               // custo médio
+  // vendeu tudo: fica a média das compras dessa vez; voltar a comprar recomeça a conta
+  const all = [...ops, { date: '2026-04-01', qty: -10, price: 50 }];
+  t = Invest.tradeMarks(all, [], true); assert.deepStrictEqual([t.open, t.buy, t.sell], [false, 15, 40]);
+  t = Invest.tradeMarks([...all, { date: '2026-05-01', qty: 1, price: 100 }], [], true); assert.deepStrictEqual([t.open, t.buy, t.since], [true, 100, '2026-05-01']);
+  // desdobramento 2:1: preço a metade e o dobro das unidades, também quando a corretora o regista como venda e compra
+  const sp = [['2026-02-15', 2]], one = [{ date: '2026-01-01', qty: 10, price: 100 }];
+  t = Invest.tradeMarks(one, sp, true); assert.deepStrictEqual([t.buy, t.marks[0].qty], [50, 20]);
+  t = Invest.tradeMarks([...one, { date: '2026-02-16', qty: -10, price: 100 }, { date: '2026-02-16', qty: 20, price: 50 }], sp, true);
+  assert.deepStrictEqual([t.marks.length, t.buy, t.sell], [1, 50, null]);
+  // duas compras no mesmo dia são uma marca; sem um dos preços não há média
+  t = Invest.tradeMarks([{ date: '2026-01-01', qty: 1, price: 10 }, { date: '2026-01-01', qty: 3, price: 20 }], []); assert.deepStrictEqual([t.marks.length, t.marks[0].price, t.marks[0].n], [1, 17.5, 2]);
+  assert.strictEqual(Invest.tradeMarks([{ date: '2026-01-01', qty: 1, price: 10 }, { date: '2026-01-02', qty: 1, price: null }], []).buy, null);
 });

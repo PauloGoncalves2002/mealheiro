@@ -529,6 +529,11 @@ async function handleApi(req, res, url) {
     if (!CFG.yahoo) throw httpErr(503, 'As cotações do Yahoo estão desligadas neste servidor (YAHOO=off)');
     return send(res, 200, await market().watch(await readBody(req, 64 * 1024)));
   }
+  if (p === 'market/candles' && m === 'GET') {
+    if (!CFG.yahoo) throw httpErr(503, 'As cotações do Yahoo estão desligadas neste servidor (YAHOO=off)');
+    try { return send(res, 200, await market().candles(url.searchParams.get('symbol'))); }
+    catch (e) { throw httpErr(/inválido/.test(e.message) ? 400 : 502, e.message); }
+  }
   if (p === 'market/search' && m === 'GET') {
     if (!CFG.yahoo) throw httpErr(503, 'As cotações do Yahoo estão desligadas neste servidor (YAHOO=off)');
     try { return send(res, 200, { quotes: await market().find(url.searchParams.get('q')) }); }

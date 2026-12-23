@@ -609,7 +609,7 @@ async function apiCall(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','candles'];
 async function initDb(){
   try{
     const st=await api('state');
@@ -1606,15 +1606,15 @@ function vTitulo(D,ws,secs,key){
   const back=`<button type="button" class="b setback" data-gos2="ativos" style="display:inline-flex">${ico('left')} Ativos</button>`;
   if(!x) return back+emptyBox('Título não encontrado','Este título já não aparece em nenhuma conta de investimento.','');
   wLoad();
-  const w=seguido(symOf(x)), wi=w&&(S.wMkt||{})[w.sym];   // também se segue: os alvos aparecem no gráfico e editam-se aqui
+  const w=seguido(symOf(x)), wi=(S.wMkt||{})[w?w.sym:symOf(x)]; if(!x.dg&&!w&&symOf(x)) loadOne(symOf(x));   // também se segue: os alvos aparecem no gráfico e editam-se aqui
   const mi=x.dg&&S.mkt&&S.mkt.items&&S.mkt.items[x.dg.isin], it=mi&&mi.prices&&mi.prices.length?{...mi,prices:Invest.adjusted(mi.prices,mi.splits)}:wi, k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${c&&typeof c==='number'?cls(c):''}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
   const tabs=assetTabs(symOf(x)); if(tabs&&S.aTab==='contas') return back+pageHead(esc(x.name),{sub:esc(symOf(x))})+tabs+vContas(symOf(x),it);
-  const sells=x.dg?D.inv.realized.filter(r=>r.isin===x.key):(x.ev||[]).map(e=>({date:e.date,pl:e.pl}));
+  const ops=invOps(D,[x.w],x.key), sells=x.dg?D.inv.realized.filter(r=>r.isin===x.key):(x.ev||[]).map(e=>({date:e.date,pl:e.pl}));
   return back+pageHead(esc(x.name),{sub:[esc(x.w.a.name),x.dg?esc(x.dg.isin):'',x.dg&&S.settings.quotes[x.dg.isin]?esc(S.settings.quotes[x.dg.isin].sym||''):x.asset&&x.asset.sym?esc(x.asset.sym):''].filter(Boolean).join(' · '),act:w?segActs(w):symOf(x)?`<span data-sym="${esc(symOf(x))}" data-name="${esc(x.name)}"><button type="button" class="b wedit">Definir preços-alvo</button></span>`:''})+
   (tabs||'')+`<div class="grid">${k('Valor',x.open?(x.val!=null?eur(x.val):'sem preço'):'fechada',x.open?numFmt(x.qty,6)+' unidades':'')}${k('Preço',x.open&&x.price!=null?money(x.price,x.ccy):'–',x.open&&x.dg&&S.settings.quotes[x.dg.isin]?'a '+fdate(S.settings.quotes[x.dg.isin].date):'')}${k('Custo',x.open&&x.cost!=null?eur(x.cost):'–')}${k('L/P não realizado',x.unreal!=null?eur(x.unreal):'–',x.unreal!=null&&x.cost>0?pct(x.unreal/x.cost):'',x.unreal||0)}${k('L/P total',x.tot!=null?eur(x.tot):'–',x.pct!=null?pct(x.pct)+' do que compraste':'',x.tot||0)}</div>
-  ${it&&it.prices&&it.prices.length>1?`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Preço</h2><div class="row" style="gap:4px;margin:0">${WRANGES.map(([k,l])=>`<button class="b pp wrange ${(S.wRange||'1A')===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div></div>${watchChart({...(w||{}),sym:it.symbol||symOf(x),name:x.name,ccy:it.currency},it)}</div>`:''}
+  ${it&&it.prices&&it.prices.length>1?priceCard({...(w||{}),sym:it.symbol||symOf(x),name:x.name,ccy:it.currency},it,ops,ops.length?`<div class="mut" style="font-size:12px">${x.open?'O preço médio de compra é o das unidades que ainda tens':'O preço médio de compra é o da última vez que tiveste este título'}, sem comissões. O de venda conta todas as vendas.</div>`:''):''}
   ${w?targetCard(w,it):''}
-  <div class="card"><h2>Operações</h2>${opsTable(invOps(D,[x.w],x.key))}</div>
+  <div class="card"><h2>Operações</h2>${opsTable(ops)}</div>
   ${sells.length?`<div class="card"><h2>Vendas</h2><div class="tw"><table><thead><tr><th>Data</th>${x.dg?'<th class="n">Vendido</th><th class="n">Custo</th>':''}<th class="n">Lucro</th></tr></thead><tbody>${sells.map(s=>`<tr><td>${fdate(s.date)}</td>${x.dg?`<td class="n">${eur(toBase(s.proceeds,'EUR'))}</td><td class="n">${eur(toBase(s.cost,'EUR'))}</td>`:''}<td class="n ${cls(s.pl)}">${eur(x.dg?toBase(s.pl,'EUR'):s.pl)}</td></tr>`).join('')}</tbody></table></div></div>`:''}`;
 }
 function vPatGeral(D){
@@ -1679,6 +1679,11 @@ async function loadWatch(force){
   }catch(e){ S.wMsg='Não consegui obter cotações do Yahoo: '+e.message; }
   S.wBusy=false; if(wShown()) render();
 }
+// preços de um ativo da carteira registado à mão que não se segue (só para o gráfico da página dele)
+async function loadOne(sym){
+  const X=S.oneBusy=S.oneBusy||{}; if(!S.dbOk||X[sym]||(S.wMkt||{})[sym]) return; X[sym]=true;
+  try{ const r=await api('market/watch',{method:'POST',body:{items:[{symbol:sym}]}}); S.wMkt={...(S.wMkt||{}),...(r.items||{})}; if(wShown()) render(); }catch(_){}
+}
 async function findWatch(q){
   q=String(q||'').trim(); S.wQ=q; if(!q) return;
   S.wRes={q,busy:true,quotes:[]}; render();
@@ -1698,29 +1703,76 @@ function spark(prices){
   const pts=P.filter((p,i)=>i%k===0||i===P.length-1).map((p,i,a)=>(W*i/(a.length-1)).toFixed(1)+','+(H-2-(H-4)*(p[1]-mn)/r).toFixed(1)).join(' ');
   return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true" style="display:block"><polyline fill="none" stroke="${P.at(-1)[1]>=P[0][1]?'var(--good)':'var(--bad)'}" stroke-width="1.5" stroke-linejoin="round" points="${pts}"/></svg>`;
 }
-// gráfico do preço de um ativo, com o preço alvo (tracejado) e o dia em que se acrescentou
-function watchChart(w,it){
-  const st=wStart(S.wRange||'1A'); let P=(it.prices||[]).filter(p=>p[0]>=st);
+// compras e vendas de um ativo na moeda do gráfico (sem câmbio, a operação fica sem preço)
+function chartTrades(ops,it){
+  if(!ops||!ops.length) return null;
+  const fx=(S.mkt&&S.mkt.fx)||{}, eurAt=(c,d)=>{ if(c==='EUR') return 1; let v=null; for(const p of (fx[c]&&fx[c].prices)||[]){ if(p[0]>d) break; v=p[1]; } return v; };
+  const conv=o=>{ if(o.price==null) return null; let c=o.ccy||it.currency, p=o.price; if(c==='GBX'||c==='GBp'){ c='GBP'; p/=100; } if(c===it.currency) return p; const a=eurAt(c,o.date), b=eurAt(it.currency,o.date); return a&&b?p*a/b:null; };
+  return Invest.tradeMarks(ops.map(o=>({date:o.date,qty:o.qty,price:conv(o)})),it.splits,ops.some(o=>o.acc&&isDegiroAcc(o.acc)));
+}
+// velas do Yahoo, pedidas só quando se escolhe esse gráfico
+async function loadCandles(sym){
+  const V=S.velas=S.velas||{}; if(V[sym]) return; V[sym]={busy:true};
+  try{ V[sym]=await api('market/candles?symbol='+encodeURIComponent(sym)); }catch(e){ V[sym]={err:e.message}; }
+  if(wShown()) render();
+}
+const VELA={d:'dia',w:'semana',m:'mês'};
+// cartão do preço: linha ou velas, com os alvos (tracejado), as compras e vendas (ops) e os preços médios
+function priceCard(w,it,ops,foot=''){
+  const kind=S.settings.candles?'velas':'linha', has=it&&it.prices&&it.prices.length, sym=has&&(it.symbol||w.sym);
+  let body=`<div class="mut">${S.wBusy?'A obter cotações…':'Sem cotações. '+esc(S.wMsg||'')}</div>`;
+  if(has){ const C=kind==='velas'?(S.velas||{})[sym]:null; if(kind==='velas'&&!C) setTimeout(()=>loadCandles(sym),0);
+    const note=kind!=='velas'?'':!C||C.busy?'A obter as velas…':C.err?'Não consegui obter as velas: '+esc(C.err):!C.has?'O Yahoo não tem velas para este ativo.':'';
+    body=(note?`<div class="mut" style="font-size:12px">${note}</div>`:'')+watchChart(w,it,chartTrades(ops,it),C&&C.has?C.rows:null); }
+  return `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Preço</h2><div class="row" style="gap:8px;margin:0">${seg('Tipo de gráfico',[['linha','Linha'],['velas','Velas']],kind,'wkind')}${kind==='velas'?seg('Quanto tempo vale cada vela',[['auto','Auto'],['d','Dia'],['w','Semana'],['m','Mês']],VELA[S.settings.candles]?S.settings.candles:'auto','wsize'):''}<div class="row" style="gap:4px;margin:0">${WRANGES.map(([k,l])=>`<button class="b pp wrange ${(S.wRange||'1A')===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div></div></div>${body}${foot}</div>`;
+}
+function watchChart(w,it,TR,velas){
+  const st=wStart(S.wRange||'1A'); let P=(it.prices||[]).filter(p=>p[0]>=st), K=null;
+  // o tamanho escolhido; se as velas não couberem (menos de 1,3 px cada), passa ao tamanho seguinte
+  const want=VELA[S.settings.candles]?S.settings.candles:'', wide=innerWidth<600?350:680;
+  if(velas){ const V=velas.filter(r=>r[0]>=st); K=Invest.candleGroups(V,want); while(want&&K.g!=='m'&&wide/K.rows.length<1.3) K=Invest.candleGroups(V,K.g==='d'?'w':'m'); P=K.rows.map(r=>[r[5],r[4]]); }
   if(P.length<2) return '<div class="mut">Sem dados suficientes para este período.</div>';
   if(P.length>420){ const k=Math.ceil(P.length/420); P=P.filter((p,i)=>i%k===0||i===P.length-1); }
-  const ccy=it.currency||w.ccy, W=680,H=230,L=8,R=8,T=20,B=22, ih=H-T-B, d0=P[0][0], d1=P.at(-1)[0];
+  const ccy=it.currency||w.ccy, W=wide,H=230,L=8,R=8,T=20,B=22, ih=H-T-B-(TR&&TR.marks.length?16:0), d0=K?K.rows[0][0]:P[0][0], d1=P.at(-1)[0], n=P.length;
   // alvos: uma linha de um lado ao outro do gráfico, inclinada quando o alvo cresce
   const TG=Invest.targetsOf(w).map(t=>({t,a:Invest.targetAt(t,d0,it.splits),b:Invest.targetAt(t,d1,it.splits)}));
-  const vs=P.map(p=>p[1]).concat(TG.flatMap(x=>[x.a,x.b])), mx=Math.max(...vs), mn=Math.min(...vs), rng=(mx-mn)||1;
-  const t0=Date.parse(P[0][0]), t1=Math.max(Date.parse(P.at(-1)[0]),t0+864e5), X=d=>L+(W-L-R)*(Date.parse(d)-t0)/(t1-t0), Y=v=>T+ih*(mx-v)/rng;
-  const up=P.at(-1)[1]>=P[0][1], col=up?'var(--good)':'var(--bad)', line=P.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join('');
+  const near=d=>{ let v=P[0][1]; for(const p of P){ if(p[0]>d) break; v=p[1]; } return v; };   // sem preço conhecido, a marca fica em cima da linha
+  const M=TR?TR.marks.filter(m=>m.date>=d0&&m.date<=d1).map(m=>({...m,y:m.price??near(m.date)})):[];
+  const vs=(K?K.rows.flatMap(r=>[r[2],r[3]]):P.map(p=>p[1])).concat(TG.flatMap(x=>[x.a,x.b]),M.map(m=>m.y)); let mx=Math.max(...vs), mn=Math.min(...vs);
+  // os preços médios entram na escala, a não ser que esmaguem o gráfico
+  const span=(mx-mn)||mx*.02||1, AV=TR?[['buy',TR.buy],['sell',TR.sell]].filter(x=>x[1]!=null).map(([side,v])=>({side,v,out:v>mx+span||v<mn-span})):[];
+  for(const a of AV) if(!a.out){ mx=Math.max(mx,a.v); mn=Math.min(mn,a.v); }
+  const rng=(mx-mn)||1, t0=Date.parse(d0), t1=Math.max(Date.parse(d1),t0+864e5), Y=v=>T+ih*(mx-v)/rng, cw=(W-L-R)/n;
+  // na linha o eixo é o tempo; nas velas cada uma tem a mesma largura e a data cai na vela que a contém
+  const X=d=>{ if(!K) return L+(W-L-R)*(Date.parse(d)-t0)/(t1-t0); let i=0; while(i<n-1&&K.rows[i+1][0]<=d) i++; return L+cw*(i+.5); };
+  const up=P.at(-1)[1]>=P[0][1], col=up?'var(--good)':'var(--bad)', SC={buy:'var(--cv)',sell:'var(--s2)'};
   let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Preço de ${esc(w.name||w.sym)}">
    <line class="gl" x1="${L}" x2="${W-R}" y1="${Y(mx)}" y2="${Y(mx)}"/><line class="gl" x1="${L}" x2="${W-R}" y1="${Y(mn)}" y2="${Y(mn)}"/>
-   <text x="${W-R}" y="${Math.max(11,Y(mx)-5)}" text-anchor="end">${money(mx,ccy)}</text><text x="${W-R}" y="${Math.min(Y(mn)+13,H-B-3).toFixed(1)}" text-anchor="end">${money(mn,ccy)}</text>
-   <g pointer-events="none"><path d="${line}L${X(P.at(-1)[0]).toFixed(1)},${H-B}L${X(P[0][0]).toFixed(1)},${H-B}Z" fill="${col}" opacity=".08"/><path d="${line}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round"/>`;
-  let ly=-99; TG.sort((x,y)=>Y(x.a)-Y(y.a)).forEach(({t,a,b})=>{ const c=t.side==='sell'?'var(--s2)':'var(--cv)'; ly=Math.max(Math.min(Y(a),Y(a)+(Y(b)-Y(a))*110/(W-L-R))-4,ly+13,11);
-    s+=`<line x1="${L}" x2="${W-R}" y1="${Y(a).toFixed(1)}" y2="${Y(b).toFixed(1)}" stroke="${c}" stroke-width="1.4" stroke-dasharray="${t.side==='sell'?'9 4':'5 4'}"/><text x="${L+2}" y="${ly.toFixed(1)}">${t.side==='sell'?'Venda':'Compra'} ${money(b,ccy)}</text>`; });
-  if(w.added&&w.added>=P[0][0]) s+=`<line x1="${X(w.added).toFixed(1)}" x2="${X(w.added).toFixed(1)}" y1="${T}" y2="${H-B}" stroke="var(--t2)" stroke-dasharray="2 3"/>`;
+   <text x="${W-R}" y="${Math.max(11,Y(mx)-5)}" text-anchor="end">${money(mx,ccy)}</text><text x="${W-R}" y="${Math.min(Y(mn)+13,H-B-3).toFixed(1)}" text-anchor="end">${money(mn,ccy)}</text><g pointer-events="none">`;
+  if(K) K.rows.forEach(([,o,h,l,c],i)=>{ const x=L+cw*(i+.5), bw=Math.max(1.5,Math.min(12,cw*.66)), c0=c>=o?'var(--good)':'var(--bad)', y=Math.min(Y(o),Y(c));
+    s+=`<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${Y(h).toFixed(1)}" y2="${Y(l).toFixed(1)}" stroke="${c0}" stroke-width="1"/><rect x="${(x-bw/2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,Math.abs(Y(o)-Y(c))).toFixed(1)}" fill="${c0}"/>`; });
+  else { const line=P.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join('');
+    s+=`<path d="${line}L${X(d1).toFixed(1)},${H-B}L${X(d0).toFixed(1)},${H-B}Z" fill="${col}" opacity=".08"/><path d="${line}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round"/>`; }
+  let ly=-99; TG.sort((x,y)=>Y(x.a)-Y(y.a)).forEach(({t,a,b})=>{ ly=Math.max(Math.min(Y(a),Y(a)+(Y(b)-Y(a))*110/(W-L-R))-4,ly+13,11);
+    s+=`<line x1="${L}" x2="${W-R}" y1="${Y(a).toFixed(1)}" y2="${Y(b).toFixed(1)}" stroke="${SC[t.side]}" stroke-width="1.4" stroke-dasharray="${t.side==='sell'?'9 4':'5 4'}"/><text x="${L+2}" y="${ly.toFixed(1)}" style="paint-order:stroke;stroke:var(--surface);stroke-width:3px">${TR?'Alvo de '+(t.side==='sell'?'venda':'compra'):t.side==='sell'?'Venda':'Compra'} ${money(b,ccy)}</text>`; });
+  for(const a of AV) if(!a.out) s+=`<line x1="${L}" x2="${W-R}" y1="${Y(a.v).toFixed(1)}" y2="${Y(a.v).toFixed(1)}" stroke="${SC[a.side]}" stroke-width="1.4"/>`;
+  if(w.added&&w.added>=d0) s+=`<line x1="${X(w.added).toFixed(1)}" x2="${X(w.added).toFixed(1)}" y1="${T}" y2="${H-B}" stroke="var(--t2)" stroke-dasharray="2 3"/>`;
   s+='</g>';
-  P.forEach((p,i)=>{ const x0=i?(X(P[i-1][0])+X(p[0]))/2:L, x1=i<P.length-1?(X(p[0])+X(P[i+1][0]))/2:W-R;
-    s+=`<rect x="${x0.toFixed(1)}" y="${T}" width="${Math.max(0.5,x1-x0).toFixed(1)}" height="${ih}" fill="transparent" data-tip="${esc(fdate(p[0])+'\n'+money(p[1],ccy)+'\nDesde o início do período: '+chg(p[1]/P[0][1]-1)+TG.map(({t})=>{ const v=Invest.targetAt(t,p[0],it.splits); return `\n${t.side==='sell'?'Venda':'Compra'}: ${money(v,ccy)} (${chg(v/p[1]-1)})`; }).join(''))}"/>`; });
-  s+=`<circle cx="${X(P.at(-1)[0]).toFixed(1)}" cy="${Y(P.at(-1)[1]).toFixed(1)}" r="3" fill="${col}" pointer-events="none"/><text x="${L}" y="${H-6}">${fdate(P[0][0])}</text><text x="${W-R}" y="${H-6}" text-anchor="end">${fdate(P.at(-1)[0])}</text></svg>`;
-  return s;
+  P.forEach((p,i)=>{ const x0=K?L+cw*i:i?(X(P[i-1][0])+X(p[0]))/2:L, x1=K?x0+cw:i<n-1?(X(p[0])+X(P[i+1][0]))/2:W-R, r=K&&K.rows[i];
+    const head=r?(K.g==='d'?fdate(r[0]):fdate(r[0])+' a '+fdate(r[5]))+`\nAbertura: ${money(r[1],ccy)}\nMáximo: ${money(r[2],ccy)}\nMínimo: ${money(r[3],ccy)}\nFecho: ${money(r[4],ccy)}`:fdate(p[0])+'\n'+money(p[1],ccy);
+    s+=`<rect x="${x0.toFixed(1)}" y="${T}" width="${Math.max(0.5,x1-x0).toFixed(1)}" height="${ih}" fill="transparent" data-tip="${esc(head+'\nDesde o início do período: '+chg(p[1]/P[0][1]-1)+TG.map(({t})=>{ const v=Invest.targetAt(t,p[0],it.splits); return `\n${TR?'Alvo de '+(t.side==='sell'?'venda':'compra'):t.side==='sell'?'Venda':'Compra'}: ${money(v,ccy)} (${chg(v/p[1]-1)})`; }).join(''))}"/>`; });
+  if(!K) s+=`<circle cx="${X(d1).toFixed(1)}" cy="${Y(P.at(-1)[1]).toFixed(1)}" r="3" fill="${col}" pointer-events="none"/>`;
+  // compra: triângulo para cima, por baixo do preço; venda: para baixo, por cima
+  const tri=(x,y,side)=>{ const k=side==='buy'?1:-1; return `M${x.toFixed(1)},${(y+k*2).toFixed(1)}l5.5,${k*9}h-11Z`; };
+  for(const m of M){ const x=X(m.date), y=Y(m.y), last=P.at(-1)[1];
+    s+=`<path d="${tri(x,y,m.side)}" fill="${SC[m.side]}" stroke="var(--surface)" stroke-width="1.5" paint-order="stroke" pointer-events="none"/><circle class="tmark" cx="${x.toFixed(1)}" cy="${(y+(m.side==='buy'?7:-7)).toFixed(1)}" r="9" fill="transparent" data-tip="${esc(`${m.side==='buy'?'Compra':'Venda'} a ${fdate(m.date)}${m.n>1?` (${m.n} operações)`:''}\n${numFmt(m.qty,6)} × ${m.price!=null?money(m.price,ccy)+'\nDesde então: '+chg(last/m.price-1):'preço desconhecido'}`)}"/>`; }
+  s+=`<text x="${L}" y="${H-6}">${fdate(d0)}</text><text x="${W-R}" y="${H-6}" text-anchor="end">${fdate(d1)}</text></svg>`;
+  const key=(g,l)=>`<span class="mut" style="display:inline-flex;align-items:center;gap:6px;font-size:12px"><svg width="18" height="12" aria-hidden="true">${g}</svg>${l}</span>`, L2=[];
+  if(K) L2.push(`<span class="mut" style="font-size:12px">Cada vela é um${K.g==='w'?'a':''} ${VELA[K.g]}${want&&want!==K.g?` (neste período não cabem velas de um${want==='w'?'a':''} ${VELA[want]})`:''}</span>`);
+  for(const side of ['buy','sell']){ const c=SC[side], a=AV.find(a=>a.side===side), b=side==='buy';
+    if(M.some(m=>m.side===side)) L2.push(key(`<path d="${tri(9,b?0:12,side)}" fill="${c}"/>`,b?'Compra':'Venda'));
+    if(a) L2.push(key(`<line x1="0" x2="18" y1="6" y2="6" stroke="${c}" stroke-width="1.6"/>`,`Preço médio de ${b?'compra':'venda'} <b>${money(a.v,ccy)}</b>${a.out?' (fora do gráfico)':''}`)); }
+  return s+(L2.length?`<div class="row" style="gap:6px 14px;margin:6px 0 0">${L2.join('')}</div>`:'');
 }
 const segActs=w=>`<span data-sym="${esc(w.sym)}" class="row" style="margin:0;gap:8px"><button type="button" class="b wedit">Editar alvos e nota</button><button type="button" class="b wdel">Deixar de seguir</button></span>`;
 const wLoad=()=>{ const L=wList(); if(L.length&&!S.wBusy&&S.wKey!==L.map(w=>w.sym).join(',')) setTimeout(()=>loadWatch(false),0); };
@@ -1875,9 +1927,7 @@ function vSeguido(sym){
   const tabs=assetTabs(w.sym); if(tabs&&S.aTab==='contas') return back+pageHead(esc(w.name||w.sym),{sub:esc(w.sym)})+tabs+vContas(w.sym,it);
   return back+pageHead(esc(w.name||w.sym),{sub:[esc(w.sym),'a seguir'+(w.added?' desde '+fdate(w.added):''),w.note?esc(w.note):''].filter(Boolean).join(' · '),act:segActs(w)})+
   (tabs||'')+`<div class="grid">${k('Preço',st?money(st.last,ccy):S.wBusy?'…':'–',st?`${chg(st.day)} no dia · ${fdate(st.date)}`:'')}${k('Este ano',chg(st&&st.ytd),'',st&&st.ytd)}${k('5 anos',chg(st&&st.y5),'',st&&st.y5)}${k('Desde que segues',chg(since),'',since)}</div>
-  <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Preço</h2><div class="row" style="gap:4px;margin:0">${WRANGES.map(([k,l])=>`<button class="b pp wrange ${(S.wRange||'1A')===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div></div>
-   ${it&&it.prices&&it.prices.length?watchChart(w,it):`<div class="mut">${S.wBusy?'A obter cotações…':'Sem cotações. '+esc(S.wMsg||'')}</div>`}
-   ${st?`<div class="mut" style="font-size:12px">Máximo de 52 semanas ${money(st.hi,ccy)} · mínimo ${money(st.lo,ccy)}${w.added?' · a linha vertical marca o dia em que o começaste a seguir':''}</div>`:''}</div>`+targetCard(w,it);
+${priceCard(w,it,null,st?`<div class="mut" style="font-size:12px">Máximo de 52 semanas ${money(st.hi,ccy)} · mínimo ${money(st.lo,ccy)}${w.added?' · a linha vertical marca o dia em que o começaste a seguir':''}</div>`:'')}`+targetCard(w,it);
 }
 // nome, nota e preços-alvo de um ativo; se ainda não se segue (um que se tem na carteira), passa a seguir-se ao guardar
 function openWatch(sym,name){
@@ -1914,6 +1964,8 @@ function bindWatch(D,on){
   on('#wform','submit',e=>{ e.preventDefault(); findWatch($('#wq').value); });
   on('.wadd','click',e=>addWatch(e.currentTarget.dataset.sym,e.currentTarget.dataset.name));
   on('.wrange','click',e=>{ S.wRange=e.currentTarget.dataset.r; render(); });
+  on('.wkind','click',async e=>{ const v=e.currentTarget.dataset.v==='velas'; if(v===!!S.settings.candles) return; if(v) S.settings.candles=true; else delete S.settings.candles; render(); await saveSettings(); });
+  on('.wsize','click',async e=>{ const v=e.currentTarget.dataset.v; S.settings.candles=VELA[v]?v:true; render(); await saveSettings(); });
   on('.afilt','click',e=>{ S.aF=e.currentTarget.dataset.v; history.replaceState(null,'',hashOf()); render(); });
   on('.aview','click',e=>{ S.aV={...(S.aV||{}),[S.aF||'all']:e.currentTarget.dataset.v}; render(); });
   on('.arowx','click',e=>go('invs',e.currentTarget.dataset.go));

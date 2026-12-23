@@ -81,6 +81,46 @@
       lo: win.length ? Math.min(...win) : null, hi: win.length ? Math.max(...win) : null };
   };
 
+  // ---------- compras e vendas no gráfico de preço ----------
+  // ops: [{date, qty, price}] de um ativo, com o preço na moeda do gráfico (null se não se souber) → preços e
+  // quantidades de hoje (ajustados aos desdobramentos), com:
+  //   marks: uma marca por dia e por lado; sell: preço médio de todas as vendas
+  //   buy: preço médio do que ainda se tem (ou, se já se vendeu tudo, das compras dessa última vez), desde `since`.
+  //   Na DEGIRO saem primeiro as unidades mais antigas (fifo), nas operações à mão conta o custo médio.
+  // Sem comissões. Um preço em falta deixa a média desse lado por saber (null).
+  I.tradeMarks = function (ops, splits, fifo) {
+    let L = (ops || []).filter(o => o.qty).map(o => { const k = I.splitsAfter(splits, o.date); return { date: o.date, q0: o.qty, qty: o.qty * k, price: o.price > 0 ? o.price / k : null }; })
+      .sort((a, b) => a.date.localeCompare(b.date) || b.qty - a.qty);
+    // a corretora pode registar um desdobramento como uma venda e uma compra: não são operações a sério
+    for (const [sd, r] of splits || []) {
+      const near = o => { const n = (Date.parse(o.date) - Date.parse(sd)) / 864e5; return n >= 0 && n <= 5; };
+      const s = L.find(o => o.q0 < 0 && near(o) && L.some(b => b.q0 > 0 && b.date === o.date && Math.abs(b.q0 / -o.q0 / r - 1) < 0.01));
+      if (s) { const b = L.find(b => b.q0 > 0 && b.date === s.date && Math.abs(b.q0 / -s.q0 / r - 1) < 0.01); L = L.filter(o => o !== s && o !== b).map(o => o.date >= sd && o.date < s.date ? { ...o, qty: o.qty * r, price: o.price && o.price / r } : o); }
+    }
+    const avg = l => { const q = l.reduce((x, o) => x + o.qty, 0); return !l.length || !q || l.some(o => o.price == null) ? null : l.reduce((x, o) => x + o.qty * o.price, 0) / q; };
+    const by = {}; for (const o of L) { const k = o.date + (o.qty > 0 ? '+' : '-'); (by[k] || (by[k] = [])).push(o); }
+    const marks = Object.values(by).map(l => ({ date: l[0].date, side: l[0].qty > 0 ? 'buy' : 'sell', qty: Math.abs(l.reduce((x, o) => x + o.qty, 0)), price: avg(l), n: l.length }));
+    let lots = [], cycle = [], open = 0, since = null;
+    for (const o of L) {
+      if (o.qty > 0) { if (open <= 1e-9) { lots = []; cycle = []; open = 0; since = o.date; } lots.push({ ...o }); cycle.push(o); open += o.qty; }
+      else {
+        let rem = Math.min(-o.qty, open), f = open > 0 ? 1 - rem / open : 0; open -= rem;
+        if (!fifo) lots.forEach(l => { l.qty *= f; });
+        else while (rem > 1e-9 && lots.length) { const t = Math.min(rem, lots[0].qty); lots[0].qty -= t; rem -= t; if (lots[0].qty < 1e-9) lots.shift(); }
+      }
+    }
+    return { marks, open: open > 1e-9, since, buy: avg(open > 1e-9 ? lots : cycle), sell: avg(L.filter(o => o.qty < 0)) };
+  };
+  // junta as velas do dia [[data, abertura, máximo, mínimo, fecho], ...] em semanas ou meses: size ('d', 'w' ou 'm') ou, sem
+  // ele, conforme o que houver (semanas a partir de 136 dias, meses a partir de 401)
+  I.candleGroups = function (rows, size) {
+    const g = size || (rows.length > 400 ? 'm' : rows.length > 135 ? 'w' : 'd'); if (g === 'd') return { g, rows: rows.map(r => [...r, r[0]]) };
+    const key = d => { if (g === 'm') return d.slice(0, 7); const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() - (x.getUTCDay() + 6) % 7); return x.toISOString().slice(0, 10); };
+    const out = []; let k = null;
+    for (const [d, o, h, l, c] of rows) { const n = key(d), z = out[out.length - 1]; if (n !== k) { out.push([d, o, h, l, c, d]); k = n; } else { z[2] = Math.max(z[2], h); z[3] = Math.min(z[3], l); z[4] = c; z[5] = d; } }
+    return { g, rows: out };   // cada vela: primeiro dia, abertura, máximo, mínimo, fecho, último dia
+  };
+
   // ---------- preços-alvo ----------
   // Cada ativo seguido tem targets: [{side:'buy'|'sell', px, date, g?}]: o preço px no dia date e, com g, a crescer
   // g% por ano a partir daí. As versões antigas guardavam só um preço de compra em `target`.
