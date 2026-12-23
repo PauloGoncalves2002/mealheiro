@@ -42,7 +42,8 @@ function summary({ settings, batches, quotes = {}, avisos = [], today }) {
   for (const t of doMes) if (t.kind === 'expense') for (const p of t.parts || [t]) cat[p.category] = (cat[p.category] || 0) - p.amount;
   const day = s => { const w = s && quotes[s] && Invest.watchStats(quotes[s].prices); return w && w.day != null ? w : null; };
   // variação do dia: só das posições com cotação, em relação ao valor que tinham na véspera
-  // os ETF de mercado monetário contam como dinheiro, como no quadro «Investimentos» da página
+  // investimentos: o total das contas com o dinheiro, como no quadro da página; os ETF de mercado monetário são dinheiro
+  // e por isso não aparecem na lista de posições
   const ids = new Set(contas.map(a => a.id)), abertas = P.positions.filter(x => x.open && x.cls !== 'cash' && (x.acc == null || ids.has(x.acc)));
   let ganho = 0, antes = 0; for (const x of abertas) { const w = day(x.symbol); if (w && x.val != null) { const y = x.val / (1 + w.day); ganho += x.val - y; antes += y; } }
   const W = Array.isArray(st.watchlist) ? st.watchlist : [];
@@ -51,7 +52,7 @@ function summary({ settings, batches, quotes = {}, avisos = [], today }) {
     patrimonio: soma(contas, a => a.valor), contas: contas.map(({ escondida, ...a }) => a),
     mes: { mes, despesas: soma(doMes.filter(t => t.kind === 'expense'), t => -t.amount), rendimentos: soma(doMes.filter(t => t.kind === 'income'), t => t.amount),
       categorias: Object.entries(cat).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([nome, v]) => ({ nome, valor: r2(v) })) },
-    investimentos: abertas.length ? { valor: soma(abertas, x => (x.val == null && x.src === 'degiro' ? x.cost : x.val)), dia: antes > 0 ? r2(ganho) : null, dia_pct: antes > 0 ? pc(ganho / antes) : null,
+    investimentos: abertas.length ? { valor: r2((soma(contas.filter(a => a.tipo === 'invest'), a => a.valor) || 0) + (soma(P.positions.filter(x => x.open && x.acc == null), x => x.val ?? x.cost) || 0)), dia: antes > 0 ? r2(ganho) : null, dia_pct: antes > 0 ? pc(ganho / antes) : null,
       posicoes: abertas.slice().sort((a, b) => (b.val || 0) - (a.val || 0)).slice(0, 6).map(x => ({ nome: x.name, simbolo: x.symbol || '', valor: r2(x.val), dia_pct: day(x.symbol) ? pc(day(x.symbol).day) : null })) } : null,
     watchlist: W.slice(0, 8).map(w => { const d = quotes[w.sym] && Invest.watchStats(quotes[w.sym].prices); return { simbolo: w.sym, nome: w.name || w.sym, moeda: (quotes[w.sym] || {}).currency || w.ccy || '', preco: d ? d.last : null, dia_pct: d ? pc(d.day) : null }; }),
     sem_categoria: movs.filter(t => t.category === R.OUT && t.sub === R.NOCAT && t.how !== 'manual').length,

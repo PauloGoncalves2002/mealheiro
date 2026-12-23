@@ -1129,9 +1129,10 @@ function vResumo(D){
   const last=D.bank.slice().sort((a,b)=>b.date.localeCompare(a.date)||(b.order||0)-(a.order||0)).slice(0,8);
   // com as subscrições ligadas, os próximos pagamentos vêm delas
   const subs=SB.status(S.settings).ok, rec=subs?subList(D).filter(x=>!x.ended).sort((a,b)=>a.next.localeCompare(b.next)).slice(0,6).map(x=>({name:x.name,amt:-x.amount,txt:PER_L[x.period]+', próximo a '+dayMon(x.next)})):recurring(D), iw=invAccs().map(a=>D.wallet.find(w=>w.a.id===a.id)).filter(Boolean), isecs=iw.flatMap(w=>invSecs(D,w)), iopen=isecs.filter(x=>x.open&&x.cls!=='cash');
-  // dinheiro nas contas de investimento: o saldo parado e os ETF de mercado monetário; o total é o da barra lateral
-  const imm=moneyVal(isecs), icash=imm+sum(iw.flatMap(w=>w.H.filter(h=>h.k==='cash')),h=>h.val||0), iall=sum(iw,w=>w.val||0);
-  const ival=sum(iopen,x=>x.val||0), itot=isecs.every(x=>x.tot!=null)?sum(isecs,x=>x.tot):null, ibought=sum(isecs,x=>x.bought||0), unpriced=iopen.filter(x=>x.val==null).length, WL=Array.isArray(S.settings.watchlist)?S.settings.watchlist:[];
+  // o valor grande é o total das contas, como na barra lateral; por baixo, quanto está em posições e em dinheiro (o saldo
+  // parado e os ETF de mercado monetário)
+  const imm=moneyVal(isecs), icash=imm+sum(iw.flatMap(w=>w.H.filter(h=>h.k==='cash')),h=>h.val||0), iall=sum(iw,w=>w.val||0), ival=iall-icash;
+  const itot=isecs.every(x=>x.tot!=null)?sum(isecs,x=>x.tot):null, ibought=sum(isecs,x=>x.bought||0), unpriced=iopen.filter(x=>x.val==null).length, WL=Array.isArray(S.settings.watchlist)?S.settings.watchlist:[];
   const kp=(go,l,v,s,c)=>`<div class="kpi${go?' clk':''}" ${go?`data-go="${go}" role="link" tabindex="0"`:''}><div class="l">${l}</div><div class="v ${c||''}">${v}</div><div class="s">${s}</div></div>`;
   return `${alerts.map(([t,b,id])=>`<div class="warn alrt"><span>${ico('alert')}${esc(t)}</span><button type="button" class="b pp ${id}">${b} ${ico('right')}</button></div>`).join('')}
   <div class="fbar">${periodBar(D,true)}${hideBtn()}</div>
@@ -1152,8 +1153,9 @@ function vResumo(D){
   </div>
   <div class="cols">
    <div class="card"><div class="ch"><h2>Investimentos</h2><button type="button" class="lk" data-go2="invs">Abrir</button></div>
-    ${iopen.length||isecs.length?`<div class="big"><b>${eur(ival,0)}</b>${itot!=null?`<span class="${cls(itot)}">${itot>=0?'+':''}${eur(itot,0)}${ibought>0?' · '+(itot>=0?'+':'')+pct(itot/ibought):''}</span>`:''}</div>
-    <div class="mut">${iopen.length} ${iopen.length===1?'posição':'posições'} em ${iw.length} ${iw.length===1?'conta':'contas'}${unpriced?` · <span class="neg">${unpriced} sem preço atual</span>`:''}${WL.length?` · ${WL.length} na watchlist`:''}</div>${Math.abs(icash)>=.5?`<div class="mut">${icash>0?'+ ':''}${eur(icash,0)} em dinheiro · total ${eur(iall,0)}${imm>=.5?`<div style="font-size:12px">O dinheiro inclui ${eur(imm,0)} em ETF monetários</div>`:''}</div>`:''}`:'<div class="mut">Ainda sem investimentos.</div>'}</div>
+    ${isecs.length||Math.abs(iall)>=.5?`<div class="big"><b>${eur(iall,0)}</b>${itot!=null&&isecs.length?`<span class="${cls(itot)}">${itot>=0?'+':''}${eur(itot,0)}${ibought>0?' · '+(itot>=0?'+':'')+pct(itot/ibought):''}</span>`:''}</div>
+    <div class="mut">${[iopen.length?`${eur(ival,0)} em ${iopen.length} ${iopen.length===1?'posição':'posições'}`:'',Math.abs(icash)>=.5?eur(icash,0)+' em dinheiro':''].filter(Boolean).join(' · ')}${imm>=.5?`<div style="font-size:12px">O dinheiro inclui ${eur(imm,0)} em ETF monetários</div>`:''}</div>
+    <div class="mut">${iw.length} ${iw.length===1?'conta':'contas'}${unpriced?` · <span class="neg">${unpriced} sem preço atual</span>`:''}${WL.length?` · ${WL.length} na watchlist`:''}</div>`:'<div class="mut">Ainda sem investimentos.</div>'}</div>
    <div class="card"><div class="ch"><h2>Próximos e recorrentes</h2>${subs?'<button type="button" class="lk" data-go2="subs">Ver subscrições</button>':''}</div>
     ${rec.map(o=>`<div class="lr"><span class="t">${esc(o.name.slice(0,34))}<small>${o.txt||'todos os meses, por volta do dia '+o.day}</small></span><b>${eur(-o.amt)}</b></div>`).join('')||'<div class="mut">'+(subs?'Ainda não há subscrições ativas.':'Ainda não encontrei pagamentos que se repitam todos os meses.')+'</div>'}</div>
   </div>`;

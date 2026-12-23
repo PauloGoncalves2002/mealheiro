@@ -10,6 +10,11 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.45.1 — 2026-12-23
+
+- **O valor grande dos «Investimentos» inclui o dinheiro.** No quadro da página inicial e no widget do telemóvel passa a ser o total das contas de
+  investimento, igual ao da barra lateral. Por baixo, o quadro diz quanto está em posições e quanto está em dinheiro.
+
 ## 0.45.0 — 2026-12-23
 
 - **Dinheiro no quadro «Investimentos».** Na página inicial, uma linha nova mostra o dinheiro das contas de investimento e o total, que é o mesmo da
