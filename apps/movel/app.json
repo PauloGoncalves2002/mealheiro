@@ -3,14 +3,14 @@
     "name": "Mealheiro",
     "slug": "mealheiro",
     "scheme": "mealheiro",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "platforms": ["android"],
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "net.mealheiro.movel",
-      "versionCode": 200,
+      "versionCode": 300,
       "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#1F1B15",

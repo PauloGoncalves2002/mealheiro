@@ -11,6 +11,7 @@ const Market = require('./market.js');
 const MCP = require('./mcp.js');
 const Banks = require('./banks.js');
 const Widget = require('./widget.js');
+const Alerts = require('./alerts.js');
 
 const ROOT = path.resolve(__dirname, '..');
 // versão da app (fonte única: package.json; antes da 1.0 é 0.MENOR.CORREÇÃO)
@@ -191,7 +192,7 @@ async function deviceWidget(req, res) {
   // as cotações vêm da cache do servidor; se o Yahoo demorar, o widget segue sem as variações do dia
   if (syms.length) { let t; quotes = await Promise.race([market().watch({ items: syms.map(symbol => ({ symbol })) }).then(r => r.items).catch(() => ({})), new Promise(r => { t = setTimeout(r, 8000, {}); })]); clearTimeout(t); }
   const avisos = CFG.banks ? await banks().warnings(x.u) : [];
-  return send(res, 200, { ...Widget.summary({ settings, batches, quotes, avisos }), utilizador: x.u.username, versao: VERSION });
+  return send(res, 200, { ...Widget.summary({ settings, batches, quotes, avisos }), alvos: CFG.yahoo ? await alerts().forPhone(x.u) : [], utilizador: x.u.username, versao: VERSION });
 }
 
 // limite simples de tentativas de login por IP
@@ -256,9 +257,10 @@ async function loadState(u) {
 }
 async function wipeUser(uid) {
   // as ligações aos bancos não são dados financeiros: ficam, como a ligação a um serviço
-  const bk = await readJson(banksFile(uid), null);
+  const bk = await readJson(banksFile(uid), null), keepAlerts = await alerts().keep(uid);
   await fsp.rm(userDir(uid), { recursive: true, force: true }); await fsp.mkdir(path.join(userDir(uid), 'batches'), { recursive: true });
   if (bk) { for (const l of (bk.links || [])) for (const a of (l.accounts || [])) { delete a.syncedTo; delete a.lastNew; } await writeJson(banksFile(uid), bk); }
+  await keepAlerts();
 }
 function checkBatch(b, id) {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw httpErr(400, 'Importação inválida');
@@ -411,6 +413,20 @@ async function bankReturn(req, res, url) {
 let MARKET = null;
 const market = () => MARKET || (MARKET = Market.create({ dataDir: CFG.dataDir, base: CFG.yahooBase, ttlHours: CFG.yahooTtl }));
 
+// avisos dos preços-alvo (precisam das cotações do Yahoo)
+let ALERTS = null;
+const alerts = () => ALERTS || (ALERTS = Alerts.create({ readJson, writeJson, userDir, loadState, watch: b => market().watch(b) }));
+async function handleAlerts(req, res, u, p, m) {
+  if (p === 'alerts' && m === 'GET') return send(res, 200, { enabled: CFG.yahoo, ...(await alerts().status(u)) });
+  if (!CFG.yahoo) throw httpErr(503, 'Os avisos precisam das cotações do Yahoo, que estão desligadas neste servidor (YAHOO=off)');
+  const A = alerts();
+  if (p === 'alerts' && m === 'PUT') return send(res, 200, { enabled: true, ...(await A.setConfig(u, await readBody(req, 8192))) });
+  if (p === 'alerts/check' && m === 'POST') return send(res, 200, { enabled: true, ...(await A.check(u)) });
+  if (p === 'alerts/seen' && m === 'POST') return send(res, 200, { enabled: true, ...(await A.seen(u)) });
+  if (p === 'alerts/test' && m === 'POST') return send(res, 200, await A.test(u, await readBody(req, 1024)));
+  throw httpErr(404, 'Rota desconhecida');
+}
+
 // ---------- rotas ----------
 async function handleApi(req, res, url) {
   const p = url.pathname.replace(/^\/api\//, ''), m = req.method;
@@ -505,6 +521,7 @@ async function handleApi(req, res, url) {
   // diagnóstico das cotações (só administradores: o registo mostra os símbolos de todos os utilizadores)
   if (p === 'market/log' && m === 'GET') { if (!u.admin) throw httpErr(403, 'Só um administrador vê o registo'); return send(res, 200, { enabled: CFG.yahoo, ...market().status() }); }
   if (p === 'market/test' && m === 'POST') { if (!u.admin) throw httpErr(403, 'Só um administrador pode testar'); return send(res, 200, await market().diagnose()); }
+  if (p === 'alerts' || p.startsWith('alerts/')) return handleAlerts(req, res, u, p, m);
   if (p === 'banks' || p.startsWith('banks/')) return handleBanks(req, res, u, p, m);
   // chaves de acesso do servidor MCP (cada utilizador gere as suas)
   if (p === 'mcp/tokens' && m === 'GET') return send(res, 200, { enabled: CFG.mcp, tokens: (u.mcpTokens || []).map(pubToken) });
@@ -608,6 +625,7 @@ if (require.main === module) {
       if (!USERS.length) console.log('Ainda não há utilizadores: abre a página para criar a conta de administrador.');
     });
     if (CFG.banks) banks().start(() => USERS);
+    if (CFG.yahoo) alerts().start(() => USERS);
     const stop = () => { srv.close(); writeJson(sessionsFile(), SESSIONS).finally(() => process.exit(0)); };
     process.on('SIGTERM', stop); process.on('SIGINT', stop);
   }).catch(e => {

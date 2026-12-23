@@ -62,7 +62,7 @@ export default function Definicoes({ servidores, ativo, prefs, onPrefs, onEscolh
           <Opcao titulo="Mostrar os valores nos widgets" nota="Qualquer pessoa que veja o ecrã principal os vê. No próprio widget, o olho faz o mesmo." valor={prefs.valores} onChange={valores} />
         </Cartao>
         <Cartao titulo="Avisos">
-          <Opcao titulo="Avisar neste telemóvel" nota="Movimentos por categorizar e ligações ao banco a expirar. O telemóvel vê isto de tempos a tempos, sem passar pela Google." valor={prefs.avisos} onChange={avisos} />
+          <Opcao titulo="Avisar neste telemóvel" nota="Movimentos por categorizar, ligações ao banco a expirar e preços-alvo. O telemóvel vê isto de tempos a tempos, sem passar pela Google." valor={prefs.avisos} onChange={avisos} />
         </Cartao>
         <Cartao titulo="Versão">
           <Text style={{ color: t.fraco }}>App {VERSAO}{versao === 'atual' ? ' · tens a mais recente' : versao?.versao ? ` · há a ${versao.versao}` : ''}</Text>

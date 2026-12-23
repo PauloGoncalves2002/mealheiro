@@ -528,3 +528,5 @@ html[data-hide] .fin input,html[data-hide] .fval,html[data-hide] .fmsg b,html[da
  .ativos th,.ativos td{padding-left:4px;padding-right:4px}
  .ativos td:first-child{white-space:normal;max-width:130px}
 }
+.alch{display:flex;flex-wrap:wrap;gap:8px;padding:0 0 12px}
+.alch input{flex:1 1 150px;min-width:0}

@@ -31,6 +31,14 @@ test('versão nova: só as releases da app, com APK, mais recentes do que esta',
   assert.equal(L.versaoNova([r('v9.0.0'), r('movel-v0.2.0'), r('movel-v0.10.0'), r('movel-v1.0.0', { draft: true }), r('movel-v2.0.0', { assets: [] })], '0.1.0').versao, '0.10.0');
   assert.equal(L.versaoNova([r('movel-v0.1.0')], '0.1.0'), null); assert.equal(L.versaoNova({ message: 'limite' }, '0.1.0'), null);
 });
+test('avisos dos preços-alvo: nada à primeira, depois só os novos', () => {
+  const r = (...ids) => ({ sem_categoria: 0, avisos: [], alvos: ids.map(id => ({ id, titulo: 'T' + id, texto: 'x' })) });
+  let x = escolherAvisos(r('1'), {}, 'a'); assert.equal(x.mostrar.length, 0);
+  x = escolherAvisos(r('2', '1'), x.nota, 'a'); assert.deepEqual(x.mostrar.map(m => [m.id, m.titulo]), [['alvo-2', 'T2']]);
+  x = escolherAvisos(r('2', '1'), x.nota, 'a'); assert.equal(x.mostrar.length, 0);
+  // um servidor antigo não manda alvos; o primeiro que aparecer depois já conta como novo
+  x = escolherAvisos({ sem_categoria: 0, avisos: [] }, {}, 'a'); x = escolherAvisos(r('9'), x.nota, 'a'); assert.equal(x.mostrar.length, 1);
+});
 test('avisos: nada à primeira, só o que é novo, sem repetir', () => {
   let x = escolherAvisos({ sem_categoria: 5, avisos: [] }, {}, 'a'); assert.equal(x.mostrar.length, 0);
   x = escolherAvisos({ sem_categoria: 7, avisos: [{ aspsp: 'Banco', daysLeft: 5, status: 'ok' }] }, x.nota, 'a'); assert.deepEqual(x.mostrar.map(m => m.titulo), ['2 movimentos novos por categorizar', 'A ligação ao Banco expira daqui a 5 dias']);

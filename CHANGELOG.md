@@ -10,6 +10,14 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.30.0 — 2026-12-23
+
+- **Avisos dos preços-alvo.** O servidor vê os preços de tempos a tempos, mesmo com a página fechada, e avisa quando um preço entra
+  ou sai de um alvo de compra ou de venda. Vêm desligados: liga-os em Definições › Avisos.
+- Escolhes de quanto em quanto tempo se veem os preços, que alvos contam, se avisa à entrada, à saída ou nas duas, a folga para sair
+  e onde avisar: na página, na app de telemóvel (0.3.0), no ntfy e no Discord. Em cada ativo podes desligar os avisos.
+- As definições dos avisos ficam só no servidor: não vão na cópia de segurança, porque têm as chaves do ntfy e do Discord.
+
 ## 0.29.0 — 2026-12-23
 
 - **Preços-alvo de compra e de venda.** Cada ativo que segues pode ter vários, com preço fixo ou a crescer uma percentagem por ano
