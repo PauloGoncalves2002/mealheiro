@@ -59,6 +59,38 @@
   // começa na média simples das primeiras n velas
   X.ema = (A, n) => { let e = null, s = 0; return A.map((v, i) => { if (i < n - 1) { s += v; return null; } e = e == null ? (s + v) / n : e + (v - e) * 2 / (n + 1); return e; }); };
 
+  // ---------- desenhos ----------
+  // [nome, pontos]. Cada ponto é { d: dia na bolsa, t: instante (só nas velas de minutos e horas), v: preço }, para o desenho
+  // ficar no mesmo sítio em qualquer tamanho de vela
+  X.DRAW = { tr: ['Linha de tendência', 2], ray: ['Raio', 2], hl: ['Linha horizontal', 1], vl: ['Linha vertical', 1], ch: ['Canal paralelo', 3], fib: ['Fibonacci', 2], rect: ['Retângulo', 2], tx: ['Texto', 1], me: ['Medir preço', 2] };
+  X.FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+  const dn = d => Math.floor(Date.parse(d + 'T00:00:00Z') / 864e5), ds = n => new Date(n * 864e5).toISOString().slice(0, 10);
+  // dias úteis até ao dia n (1970-01-01 foi uma quinta); o fim de semana conta como a sexta-feira
+  const work = n => { const k = n + 3, w = Math.floor(k / 7); return w * 5 + Math.min(k - w * 7, 4); }, unwork = k => { const w = Math.floor(k / 5); return w * 7 + (k - w * 5) - 3; };
+  const step = tf => ({ m: 6e4, h: 36e5 }[tf.slice(-1)] * parseInt(tf, 10)), month = d => +d.slice(0, 4) * 12 + +d.slice(5, 7) - 1;
+  // velas entre dois dias, para o que fica antes da primeira vela ou depois da última. O que se negoceia ao fim de semana conta-o
+  const gap = (B, tf) => { if (tf === 'M') return month; if (tf === 'S') return d => Math.floor((dn(d) + 3) / 7); const all = B.slice(-400).some(b => (dn(b.d0) + 3) % 7 > 4); return all ? dn : d => work(dn(d)); };
+  const perDay = (B, tf) => (X.INTRA[tf] ? B.length / new Set(B.map(b => b.d0)).size : 1);
+  X.pos = function (B, tf, p) {
+    const z = B.length - 1; if (z < 0) return 0; const g = gap(B, tf), a = B[0], b = B[z];
+    if (X.INTRA[tf] && p.t) { if (p.t > b.timestamp) return z + (p.t - b.timestamp) / step(tf); if (p.t >= a.timestamp) { let l = 0, h = z; while (l < h) { const m = (l + h + 1) >> 1; if (B[m].timestamp <= p.t) l = m; else h = m - 1; } return l; } }
+    if (p.d < a.d0) return (g(p.d) - g(a.d0)) * perDay(B, tf); if (p.d > b.d1) return z + (g(p.d) - g(b.d1)) * perDay(B, tf);
+    const i = X.at(B, p.d); return X.INTRA[tf] ? X.dayOf(B, i) : i;
+  };
+  // o contrário: o ponto da posição i, que pode ficar fora das velas
+  X.point = function (B, tf, i, v) {
+    i = Math.round(i); const z = B.length - 1, t = X.INTRA[tf], from = i < 0 ? B[0] : B[z];
+    if (i >= 0 && i <= z) return { d: B[i].d0, ...(t ? { t: B[i].timestamp } : {}), v };
+    if (t && i > z) { const at = B[z].timestamp + (i - z) * step(tf); return { d: ds(Math.floor(at / 864e5)), t: at, v }; }
+    const g = gap(B, tf), n = g(i < 0 ? from.d0 : from.d1) + (i < 0 ? i / perDay(B, tf) : i - z);
+    return { d: tf === 'M' ? `${Math.floor(n / 12)}-${String(n - Math.floor(n / 12) * 12 + 1).padStart(2, '0')}-01` : tf === 'S' ? ds(n * 7 - 3) : ds(g === dn ? Math.floor(n) : unwork(Math.floor(n))), v };
+  };
+  // a linha como preço-alvo: o valor na última vela e quanto muda num ano, em %. null se não der um alvo
+  X.lineTarget = function (B, tf, n) {
+    const [p, q] = n.pts, z = B.length - 1; if (n.t === 'hl') return p.v > 0 ? { px: p.v, g: 0 } : null; const a = X.pos(B, tf, p), b = X.pos(B, tf, q); if (a === b) return null;
+    const k = (q.v - p.v) / (b - a), px = p.v + k * (z - a), y = { D: 252, S: 52, M: 12 }[tf] || 252 * perDay(B, tf); return px > 0 ? { px, g: k * y / px * 100 } : null;
+  };
+
   // ---------- camadas ----------
   X.MULT = { pe: 'P/E', pfcf: 'Preço / fluxo livre', ps: 'Preço / vendas' };
   const line = (color, w, dash) => ({ color, w: w || 1.5, dash: dash || 'solid' });
@@ -87,9 +119,11 @@
     // preço a um múltiplo baixo e a um alto; auto: os do histórico do ativo; gr: crescimento por ano na projeção
     corr: m => N('corr', 'Corredor de ' + X.MULT[m], { m, auto: true, lo: 20, hi: 30, gr: 10, fill: true, up: 's2', down: 'cv', w: 1.5, dash: 'solid' }),
     sess: () => N('sess', 'Pré-abertura e pós-fecho', { color: 't2', op: 0.1 }),
+    // desenho feito à mão; t: chave de X.DRAW; ext: para onde a linha continua; at: dia em que foi feito, por causa dos desdobramentos
+    des: (t, pts, at) => N('des', X.DRAW[t][0], { t, pts, at: at || '', ...line({ rect: 'teal', me: 't2', tx: 't1', fib: 'amber' }[t] || 's1', { fib: 1, me: 1, rect: 1 }[t] || 2), ...(['tr', 'ray', 'ch', 'fib'].includes(t) ? { ext: { ray: 'r', fib: 'r' }[t] || 'no' } : {}), ...(['ch', 'rect', 'fib'].includes(t) ? { fill: t !== 'fib' } : {}), ...(t === 'tx' ? { txt: 'Texto', size: 14 } : {}) }),
     bg: (color, color2) => N('bg', 'Fundo', { color: color || 'surface', grad: !!color2, color2: color2 || color || 'surface' }),
   };
-  X.OPS = 'As minhas operações'; X.EV = 'Acontecimentos'; X.TGT = 'Preços-alvo'; X.BG = 'Fundo e grelha';
+  X.OPS = 'As minhas operações'; X.EV = 'Acontecimentos'; X.DES = 'Desenhos'; X.TGT = 'Preços-alvo'; X.BG = 'Fundo e grelha';
   const M = X.MK, back = (c, c2, grid) => { const G = d => ({ ...M.grid(d), ...(grid ? { color: grid } : {}) }); return X.group(X.BG, [G('v'), G('h'), M.cross(), M.ax('y'), M.ax('x'), M.sess(), M.bg(c, c2)]); };
   const ops = () => X.group(X.OPS, [M.ops('buy'), M.ops('sell'), M.avg('buy'), M.avg('sell'), M.added()]), tgt = () => X.group(X.TGT, [M.tgt('sell'), M.tgt('buy')]), evs = () => X.group(X.EV, [M.ev('res'), M.ev('div'), M.ev('spl')]), val = L => X.pane('Avaliação', 'val', L), vol = () => X.pane('Volume', 'vol', [M.volma(), M.vol()]);
   X.TPL = {
@@ -99,7 +133,7 @@
     Empresa: () => [X.pane('Preço', 'price', [ops(), evs(), tgt(), M.last(), M.candle(), M.corr('pe'), back()]), val([M.mult('pe')]), vol()],
     Noite: () => [X.pane('Preço', 'price', [ops(), evs(), tgt(), M.last(), M.hilo(), M.candle(), back('#0b0f3a', '#2a0a2e', '#2a2350')]), vol()],
   };
-  X.VIEW = { log: false, all: false, ext: true, exch: false, ohlc: true, chg: true, tags: true };
+  X.VIEW = { mag: false, more: false, log: false, all: false, ext: true, exch: false, ohlc: true, chg: true, tags: true };
   X.FAV = ['Média simples', 'Média exponencial', 'Volume', 'P/E', 'Corredor de múltiplos', 'Compras', 'Preço médio de compra'];
 
   // percorre a árvore; f devolve false para parar
@@ -107,8 +141,12 @@
   X.first = function (T, q) { let r = null; X.walk(T, (n, par, L) => { if (q(n)) { r = { n, par, L, i: L.indexOf(n) }; return false; } }); return r; };
   X.find = (T, id) => X.first(T, n => n.id === id);
   // painel onde uma camada pode viver: no do preço cabem todas, no do volume também os múltiplos, no da avaliação só eles
-  X.fam = k => (k === 'vol' || k === 'volma' ? 'vol' : k === 'mult' ? 'val' : 'price'); X.fits = (k, fam) => fam === 'price' || X.fam(k) === fam || (fam === 'vol' && X.fam(k) === 'val');
+  X.fam = k => (k === 'vol' || k === 'volma' ? 'vol' : k === 'mult' ? 'val' : 'price'); X.fits = (k, fam) => (k === 'des' || fam === 'des' ? k === fam : fam === 'price' || X.fam(k) === fam || (fam === 'vol' && X.fam(k) === 'val'));
+  // uma camada, ou um grupo com tudo o que tem dentro, cabe num painel (ou no grupo dos desenhos, 'des')?
+  X.can = (n, fam) => (n.des ? fam === 'price' : n.c ? n.c.every(c => X.can(c, fam)) : X.fits(n.k, fam));
   X.paneOf = (T, id) => T.find(p => p.id === id || !!X.find(p.c, id));
+  // onde vive o que está dentro da camada id: o painel, ou 'des' dentro do grupo dos desenhos
+  X.inside = function (T, id) { for (let f = X.find(T, id); f; f = f.par && X.find(T, f.par.id)) { if (f.n.des) return 'des'; if (f.n.k === 'p') return f.n.fam; } return ''; };
   X.locked = function (T, id) { for (let f = X.find(T, id); f; f = f.par && X.find(T, f.par.id)) if (f.n.lock) return true; return false; };
   X.fresh = n => { const c = JSON.parse(JSON.stringify(n)); X.walk([c], q => { q.id = X.id(); }); return c; };
   // põe uma camada no grupo certo do painel do preço, e cria o grupo se fizer falta
@@ -119,29 +157,40 @@
     if (!q) { q = X.group(G, []); if (G === X.BG) L.push(q); else { const o = order.indexOf(G), i = L.findIndex(c => { const z = order.indexOf(c.n); return z < 0 || z > o; }); L.splice(i < 0 ? 0 : i, 0, q); } }
     q.c.unshift(n);
   };
+  // O grupo dos desenhos existe sempre, mesmo vazio: a árvore é a mesma em todos os ativos, e o que tem dentro é de cada um
+  X.des = T => X.first(T, n => n.des).n;
+  X.withDes = function (T, g) { const f = X.first(T, n => n.des); if (f) f.L.splice(f.i, 1, ...(g ? [g] : [f.n])); else T.find(p => p.fam === 'price').c.unshift(g || X.group(X.DES, [], { des: true })); return T; };
+  // cópia da árvore sem os desenhos
+  X.bare = function (T, keep) { const c = JSON.parse(JSON.stringify(T)), f = X.first(c, n => n.des); if (f) { if (keep) f.n.c = []; else f.L.splice(f.i, 1); } return c; };
   // tira os grupos e os painéis que ficaram vazios (os grupos feitos à mão ficam)
-  X.prune = function (T) { const rec = L => { for (let i = L.length - 1; i >= 0; i--) { const n = L[i]; if (!n.c) continue; rec(n.c); if (!n.c.length && !n.user && n.fam !== 'price') L.splice(i, 1); } }; rec(T); return T; };
+  X.prune = function (T) { const rec = L => { for (let i = L.length - 1; i >= 0; i--) { const n = L[i]; if (!n.c) continue; rec(n.c); if (!n.c.length && !n.user && !n.des && n.fam !== 'price') L.splice(i, 1); } }; rec(T); return T; };
 
   // ---------- o que está guardado ----------
   // só passa o que se conhece, com valores dentro dos limites (as definições também se mudam pelo MCP e por cópias)
   const COLORS = ['good', 'bad', 's1', 's2', 's3', 'cv', 't1', 't2', 'line', 'surface', 'amber', 'pink', 'teal'], num = (a, b) => v => (typeof v === 'number' && v >= a && v <= b ? v : undefined), one = L => v => (L.includes(v) ? v : undefined), bool = v => (typeof v === 'boolean' ? v : undefined);
   const color = v => (typeof v === 'string' && (COLORS.includes(v) || /^#[0-9a-f]{6}$/i.test(v)) ? v : undefined), side = one(['buy', 'sell']);
-  const RULE = { op: num(0, 1), color, color2: color, up: color, down: color, w: num(0.5, 6), dash: one(['solid', 'dashed', 'dotted']), per: num(2, 400), size: num(3, 40), side, fill: bool, grad: bool, dir: one(['h', 'v']), ax: one(['x', 'y']), e: one(['res', 'div', 'spl']), m: one(['pe', 'pfcf', 'ps']), lo: num(0.1, 1000), hi: num(0.1, 1000), gr: num(-50, 100), med: bool, auto: bool };
+  const RULE = { op: num(0, 1), color, color2: color, up: color, down: color, w: num(0.5, 6), dash: one(['solid', 'dashed', 'dotted']), per: num(2, 400), size: num(3, 40), side, fill: bool, grad: bool, dir: one(['h', 'v']), ax: one(['x', 'y']), e: one(['res', 'div', 'spl']), m: one(['pe', 'pfcf', 'ps']), lo: num(0.1, 1000), hi: num(0.1, 1000), gr: num(-50, 100), med: bool, auto: bool, ext: one(['no', 'r', 'l', 'both']), txt: v => (typeof v === 'string' ? v.slice(0, 300) : undefined), at: v => (/^\d{4}-\d\d-\d\d$/.test(v) ? v : undefined) };
+  const point = p => (p && isDay(p.d) && Number.isFinite(p.v) && Math.abs(p.v) < 1e12 ? { d: p.d, ...(Number.isFinite(p.t) && p.t > 0 && p.t < 1e13 ? { t: p.t } : {}), v: p.v } : null), isDay = d => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d) && !isNaN(Date.parse(d));
   const TYPE = { candle: ['candle', 'hollow', 'ohlc'], ma: ['sma', 'ema'] }, NEED = { ops: 'side', avg: 'side', tgt: 'side', grid: 'dir', ax: 'ax', ev: 'e', mult: 'm', corr: 'm' };
   const name = (v, d) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 60) : d);
-  X.cleanTree = function (T) {
-    if (!Array.isArray(T)) return null; let left = 200; const ids = new Set();
-    const node = (n, deep, fam) => {
+  // limpa uma camada de cada vez, com um limite de camadas e sem repetir ids
+  const cleaner = () => {
+    let left = 200, des = false; const ids = new Set(), node = (n, deep, fam) => {
       if (!n || typeof n !== 'object' || left-- <= 0 || deep > 8) return null;
       const base = { id: typeof n.id === 'string' && /^\w{1,40}$/.test(n.id) && !ids.has(n.id) ? n.id : X.id(), k: n.k, on: n.on !== false, ...(n.lock === true ? { lock: true } : {}), ...(Array.isArray(n.tf) ? { tf: n.tf.filter(t => X.TF[t]) } : {}) }; ids.add(base.id);
-      if (n.k === 'g') return Array.isArray(n.c) ? { ...base, n: name(n.n, 'Grupo'), op: RULE.op(n.op) ?? 1, open: !!n.open, ...(n.user ? { user: true } : {}), c: n.c.map(c => node(c, deep + 1, fam)).filter(Boolean) } : null;
+      const d = n.k === 'g' && n.des === true; if (d) { if (des || fam !== 'price') return null; des = true; }
+      if (n.k === 'g') return Array.isArray(n.c) ? { ...base, ...(d ? { des: true } : {}), n: name(n.n, 'Grupo'), op: RULE.op(n.op) ?? 1, open: !!n.open, ...(n.user ? { user: true } : {}), c: n.c.map(c => node(c, deep + 1, d ? 'des' : fam)).filter(Boolean) } : null;
       if (!Object.prototype.hasOwnProperty.call(X.MK, n.k) || !X.fits(n.k, fam)) return null;
       if (NEED[n.k] && RULE[NEED[n.k]](n[NEED[n.k]]) === undefined) return null;
-      const def = n.k === 'ma' ? M.ma(50, 's1') : NEED[n.k] ? M[n.k](n[NEED[n.k]]) : M[n.k](), out = { ...def, ...base, n: name(n.n, def.n) };
+      const pts = n.k === 'des' && Object.prototype.hasOwnProperty.call(X.DRAW, n.t) && Array.isArray(n.pts) ? n.pts.map(point) : null; if (n.k === 'des' && (!pts || pts.length !== X.DRAW[n.t][1] || pts.includes(null))) return null;
+      const def = pts ? M.des(n.t, pts) : n.k === 'ma' ? M.ma(50, 's1') : NEED[n.k] ? M[n.k](n[NEED[n.k]]) : M[n.k](), out = { ...def, ...base, n: name(n.n, def.n) };
       for (const k of Object.keys(def)) if (RULE[k]) { const v = RULE[k](n[k]); if (v !== undefined) out[k] = k === 'per' ? Math.round(v) : v; }
       if (TYPE[n.k] && TYPE[n.k].includes(n.t)) out.t = n.t; return out;
     };
-    const out = [], fams = new Set();
+    return node;
+  };
+  X.cleanTree = function (T) {
+    if (!Array.isArray(T)) return null; const node = cleaner(), out = [], fams = new Set();
     for (const p of T) { if (!p || p.k !== 'p' || !['price', 'vol', 'val'].includes(p.fam) || fams.has(p.fam) || !Array.isArray(p.c)) continue; fams.add(p.fam);
       out.push({ ...X.pane(name(p.n, 'Painel'), p.fam, []), ...(typeof p.id === 'string' && /^\w{1,40}$/.test(p.id) ? { id: p.id } : {}), on: p.on !== false, op: RULE.op(p.op) ?? 1, open: p.open !== false, ...(p.lock === true ? { lock: true } : {}), c: p.c.map(c => node(c, 1, p.fam)).filter(Boolean) }); }
     const P = out.find(p => p.fam === 'price'); if (!P) return null;
@@ -151,13 +200,16 @@
   X.clean = function (o) {
     o = o && typeof o === 'object' ? o : {}; const view = { ...X.VIEW }, mine = {};
     for (const k of Object.keys(view)) if (typeof (o.view || {})[k] === 'boolean') view[k] = o.view[k];
-    for (const [k, t] of Object.entries(o.mine && typeof o.mine === 'object' ? o.mine : {}).slice(0, 30)) { const c = X.cleanTree(t), n = name(k); if (c && n) mine[n] = c; }
-    const tree = X.cleanTree(o.tree) || X.TPL.Completo(), old = o.view && !('ext' in o.view);
+    for (const [k, t] of Object.entries(o.mine && typeof o.mine === 'object' ? o.mine : {}).slice(0, 30)) { const c = X.cleanTree(t), n = name(k); if (c && n) mine[n] = X.bare(c); }
+    const tree = X.withDes(X.cleanTree(o.tree) || X.TPL.Completo()), draw = {}, old = o.view && !('ext' in o.view);
+    // os desenhos de cada ativo ficam à parte, e não dentro da árvore, que é a mesma em todos
+    X.des(tree).c = [];
+    for (const [k, L] of Object.entries(o.draw && typeof o.draw === 'object' ? o.draw : {}).slice(0, 500)) { if (!Array.isArray(L) || !/^[^\s]{1,40}$/.test(k) || k === '__proto__') continue; const node = cleaner(), c = L.map(n => node(n, 2, 'des')).filter(Boolean); if (c.length) draw[k] = c; }
     // gráficos guardados antes de haver pré-abertura e pós-fecho: a camada entra por cima do fundo
     if (old) for (const t of [tree, ...Object.values(mine)]) { const b = X.first(t, n => n.k === 'bg'); if (b && !X.first(t, n => n.k === 'sess')) b.L.splice(b.i, 0, M.sess()); }
     // e antes de haver acontecimentos (v 3)
     if (o.tree && !(o.v >= 3) && !X.first(tree, n => n.k === 'ev')) for (const e of ['spl', 'div', 'res']) X.put(tree, M.ev(e), X.EV);
-    return { v: 3, tree, view, fav: Array.isArray(o.fav) ? o.fav.filter(f => typeof f === 'string').slice(0, 50) : X.FAV.slice(), mine };
+    return { v: 3, tree, view, fav: Array.isArray(o.fav) ? o.fav.filter(f => typeof f === 'string').slice(0, 50) : X.FAV.slice(), mine, draw };
   };
 
   root.Velas = X;

@@ -10,6 +10,17 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.40.0 — 2026-12-23
+
+- **Desenhar no gráfico.** À esquerda há uma barra com linha de tendência, raio, linha horizontal e vertical, canal, Fibonacci,
+  retângulo, texto e régua para medir. No telemóvel abre-se no lápis da barra de cima. Os desenhos são de cada ativo e ficam no mesmo
+  dia e preço em qualquer tamanho de vela.
+- **Mudar um desenho.** Arrasta-se inteiro ou por um dos pontos, e numa barra pequena mudam-se a cor, a espessura e as definições, bloqueia-se
+  ou apaga-se. Há também íman para os preços das velas, continuar a desenhar, e bloquear, ocultar ou apagar todos. Nas camadas têm o seu
+  grupo.
+- **Uma linha pode passar a preço-alvo.** Abre os teus alvos com o preço de hoje e a inclinação da linha já preenchidos, para confirmares.
+- O eixo do preço fica sempre com a mesma largura, e o zoom já não salta um pouco ao mudar uma definição.
+
 ## 0.39.0 — 2026-12-23
 
 - **Super Tabela nova.** Procuras dados e empresas em duas caixas, e cada empresa pode ser escondida sem a tirares. Cada dado tem botões

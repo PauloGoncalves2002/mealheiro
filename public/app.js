@@ -1750,7 +1750,7 @@ async function mountChart(){
     trade:m=>`${m.side==='buy'?'Compra':'Venda'} a ${fdate(m.date)}${m.n>1?` (${m.n} operações)`:''}\n${S.hideV?'•••':numFmt(m.qty,6)} × ${m.price!=null?money(m.price,ccy)+'\nDesde então: '+chg(last/m.price-1):'preço desconhecido'}`,
     events:chartEvents(V,ccy),company:()=>chartCompany(sym,it),
     intraday:iv=>api('market/intraday?symbol='+encodeURIComponent(sym)+'&interval='+iv),
-    saved:S.settings.chart,save:o=>{ S.settings.chart=o; saveSettings(); },editTargets:()=>openWatch(w.sym,w.name),hidden:()=>!!S.hideV});
+    saved:S.settings.chart,save:o=>{ S.settings.chart=o; saveSettings(); },editTargets:()=>openWatch(w.sym,w.name),newTarget:t=>openWatch(w.sym,w.name,{side:t.side,px:String(t.px).replace('.',','),g:t.g?String(t.g).replace('.',','):''}),splitsAfter:d=>Invest.splitsAfter(it.splits,d),hidden:()=>!!S.hideV});
 }
 // ---------- Ferramentas › Super Gráfico: o gráfico de preço com a lista dos ativos ao lado ----------
 // S.sg: { sym, name } do ativo escolhido, que pode não estar na lista (procurado no Yahoo)
