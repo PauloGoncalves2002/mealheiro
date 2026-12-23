@@ -1724,14 +1724,16 @@ function priceCard(w,it,ops,foot=''){
   if(has){ const C=kind==='velas'?(S.velas||{})[sym]:null; if(kind==='velas'&&!C) setTimeout(()=>loadCandles(sym),0);
     const note=kind!=='velas'?'':!C||C.busy?'A obter as velas…':C.err?'Não consegui obter as velas: '+esc(C.err):!C.has?'O Yahoo não tem velas para este ativo.':'';
     body=(note?`<div class="mut" style="font-size:12px">${note}</div>`:'')+watchChart(w,it,chartTrades(ops,it),C&&C.has?C.rows:null); }
-  return `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Preço</h2><div class="row" style="gap:8px;margin:0">${seg('Tipo de gráfico',[['linha','Linha'],['velas','Velas']],kind,'wkind')}<div class="row" style="gap:4px;margin:0">${WRANGES.map(([k,l])=>`<button class="b pp wrange ${(S.wRange||'1A')===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div></div></div>${body}${foot}</div>`;
+  return `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Preço</h2><div class="row" style="gap:8px;margin:0">${seg('Tipo de gráfico',[['linha','Linha'],['velas','Velas']],kind,'wkind')}${kind==='velas'?seg('Quanto tempo vale cada vela',[['auto','Auto'],['d','Dia'],['w','Semana'],['m','Mês']],VELA[S.settings.candles]?S.settings.candles:'auto','wsize'):''}<div class="row" style="gap:4px;margin:0">${WRANGES.map(([k,l])=>`<button class="b pp wrange ${(S.wRange||'1A')===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div></div></div>${body}${foot}</div>`;
 }
 function watchChart(w,it,TR,velas){
   const st=wStart(S.wRange||'1A'); let P=(it.prices||[]).filter(p=>p[0]>=st), K=null;
-  if(velas){ K=Invest.candleGroups(velas.filter(r=>r[0]>=st)); P=K.rows.map(r=>[r[5],r[4]]); }
+  // o tamanho escolhido; se as velas não couberem (menos de 1,3 px cada), passa ao tamanho seguinte
+  const want=VELA[S.settings.candles]?S.settings.candles:'', wide=innerWidth<600?350:680;
+  if(velas){ const V=velas.filter(r=>r[0]>=st); K=Invest.candleGroups(V,want); while(want&&K.g!=='m'&&wide/K.rows.length<1.3) K=Invest.candleGroups(V,K.g==='d'?'w':'m'); P=K.rows.map(r=>[r[5],r[4]]); }
   if(P.length<2) return '<div class="mut">Sem dados suficientes para este período.</div>';
   if(P.length>420){ const k=Math.ceil(P.length/420); P=P.filter((p,i)=>i%k===0||i===P.length-1); }
-  const ccy=it.currency||w.ccy, W=innerWidth<600?350:680,H=230,L=8,R=8,T=20,B=22, ih=H-T-B-(TR&&TR.marks.length?16:0), d0=K?K.rows[0][0]:P[0][0], d1=P.at(-1)[0], n=P.length;
+  const ccy=it.currency||w.ccy, W=wide,H=230,L=8,R=8,T=20,B=22, ih=H-T-B-(TR&&TR.marks.length?16:0), d0=K?K.rows[0][0]:P[0][0], d1=P.at(-1)[0], n=P.length;
   // alvos: uma linha de um lado ao outro do gráfico, inclinada quando o alvo cresce
   const TG=Invest.targetsOf(w).map(t=>({t,a:Invest.targetAt(t,d0,it.splits),b:Invest.targetAt(t,d1,it.splits)}));
   const near=d=>{ let v=P[0][1]; for(const p of P){ if(p[0]>d) break; v=p[1]; } return v; };   // sem preço conhecido, a marca fica em cima da linha
@@ -1766,7 +1768,7 @@ function watchChart(w,it,TR,velas){
     s+=`<path d="${tri(x,y,m.side)}" fill="${SC[m.side]}" stroke="var(--surface)" stroke-width="1.5" paint-order="stroke" pointer-events="none"/><circle class="tmark" cx="${x.toFixed(1)}" cy="${(y+(m.side==='buy'?7:-7)).toFixed(1)}" r="9" fill="transparent" data-tip="${esc(`${m.side==='buy'?'Compra':'Venda'} a ${fdate(m.date)}${m.n>1?` (${m.n} operações)`:''}\n${numFmt(m.qty,6)} × ${m.price!=null?money(m.price,ccy)+'\nDesde então: '+chg(last/m.price-1):'preço desconhecido'}`)}"/>`; }
   s+=`<text x="${L}" y="${H-6}">${fdate(d0)}</text><text x="${W-R}" y="${H-6}" text-anchor="end">${fdate(d1)}</text></svg>`;
   const key=(g,l)=>`<span class="mut" style="display:inline-flex;align-items:center;gap:6px;font-size:12px"><svg width="18" height="12" aria-hidden="true">${g}</svg>${l}</span>`, L2=[];
-  if(K) L2.push(`<span class="mut" style="font-size:12px">Cada vela é um${K.g==='w'?'a':''} ${VELA[K.g]}</span>`);
+  if(K) L2.push(`<span class="mut" style="font-size:12px">Cada vela é um${K.g==='w'?'a':''} ${VELA[K.g]}${want&&want!==K.g?` (neste período não cabem velas de um${want==='w'?'a':''} ${VELA[want]})`:''}</span>`);
   for(const side of ['buy','sell']){ const c=SC[side], a=AV.find(a=>a.side===side), b=side==='buy';
     if(M.some(m=>m.side===side)) L2.push(key(`<path d="${tri(9,b?0:12,side)}" fill="${c}"/>`,b?'Compra':'Venda'));
     if(a) L2.push(key(`<line x1="0" x2="18" y1="6" y2="6" stroke="${c}" stroke-width="1.6"/>`,`Preço médio de ${b?'compra':'venda'} <b>${money(a.v,ccy)}</b>${a.out?' (fora do gráfico)':''}`)); }
@@ -1963,6 +1965,7 @@ function bindWatch(D,on){
   on('.wadd','click',e=>addWatch(e.currentTarget.dataset.sym,e.currentTarget.dataset.name));
   on('.wrange','click',e=>{ S.wRange=e.currentTarget.dataset.r; render(); });
   on('.wkind','click',async e=>{ const v=e.currentTarget.dataset.v==='velas'; if(v===!!S.settings.candles) return; if(v) S.settings.candles=true; else delete S.settings.candles; render(); await saveSettings(); });
+  on('.wsize','click',async e=>{ const v=e.currentTarget.dataset.v; S.settings.candles=VELA[v]?v:true; render(); await saveSettings(); });
   on('.afilt','click',e=>{ S.aF=e.currentTarget.dataset.v; history.replaceState(null,'',hashOf()); render(); });
   on('.aview','click',e=>{ S.aV={...(S.aV||{}),[S.aF||'all']:e.currentTarget.dataset.v}; render(); });
   on('.arowx','click',e=>go('invs',e.currentTarget.dataset.go));

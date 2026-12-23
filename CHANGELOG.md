@@ -15,7 +15,8 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 - **Compras e vendas no gráfico.** O gráfico de preço de cada ativo da carteira marca as tuas compras (triângulo para cima) e vendas
   (triângulo para baixo), com a quantidade e o preço, e tem uma linha com o preço médio de compra e outra com o de venda. O de compra é
   o das unidades que ainda tens, sem comissões.
-- **Gráfico de velas.** Escolhe-se entre «Linha» e «Velas». Cada vela é um dia, uma semana ou um mês, conforme o período.
+- **Gráfico de velas.** Escolhe-se entre «Linha» e «Velas». Cada vela é um dia, uma semana ou um mês, à tua escolha ou
+  conforme o período.
 - Os ativos registados à mão que têm símbolo passam a ter gráfico mesmo que não os sigas, e o gráfico é maior no telemóvel.
 - As cotações guardadas no servidor são pedidas de novo uma vez, porque as antigas não tinham os dados das velas.
 

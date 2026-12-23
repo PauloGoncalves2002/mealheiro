@@ -155,6 +155,7 @@ test('velas por dia, semana e mês', () => {
   assert.strictEqual(Invest.candleGroups(days(30)).g, 'd');
   const w = Invest.candleGroups(days(140)); assert.strictEqual(w.g, 'w'); assert.strictEqual(w.rows.length, 20);
   assert.deepStrictEqual(w.rows[0], ['2024-01-01', 1, 9, 0, 8, '2024-01-07']);
+  assert.strictEqual(Invest.candleGroups(days(140), 'd').rows.length, 140); assert.strictEqual(Invest.candleGroups(days(31), 'm').rows.length, 1);
   const m = Invest.candleGroups(days(420)); assert.strictEqual(m.g, 'm'); assert.deepStrictEqual(m.rows[1].slice(0, 1).concat(m.rows[1].at(-1)), ['2024-02-01', '2024-02-29']);
 });
 
