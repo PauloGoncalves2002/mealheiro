@@ -95,18 +95,19 @@
     // sem investimento declarado (há empresas que o juntam a outras linhas) o fluxo livre fica por saber
     o.fcf = sub(o.ocf, o.cx); o.fcfps = div(o.fcf, o.sh); o.net = sub(o.cash, o.debt);
     o.mg = div(o.gp, o.rev); o.mo = div(o.op, o.rev); o.mn = div(o.ni, o.rev); o.mf = div(o.fcf, o.rev);
+    o.rps = div(o.rev, o.sh);
     o.roe = o.eq > 0 ? div(o.ni, o.eq) : null; o.de = o.eq > 0 ? div(o.debt, o.eq) : null;
     return o;
   };
   // últimos 12 meses: a soma dos quatro últimos trimestres seguidos, com o balanço do último. Sem eles, o último ano.
-  F.ttm = function (f, splits) {
-    const Q = f.quarters.slice(-4).map(q => F.derive(q, splits)), A = f.annual.at(-1), l = Q.at(-1);
-    const ok = Q.length === 4 && days(Q[0].end, l.end) >= 260 && days(Q[0].end, l.end) <= 290 && l.end >= A.end;
-    if (!ok) return { ...F.derive(A, splits), ttm: false };
+  F.ttm = function (f, splits) { const r = year4(f.quarters.slice(-4), splits), A = f.annual.at(-1); return r && r.end >= A.end ? r : { ...F.derive(A, splits), ttm: false }; };
+  function year4(L, splits) {
+    const Q = L.map(q => F.derive(q, splits)), l = Q.at(-1);
+    if (Q.length !== 4 || days(Q[0].end, l.end) < 260 || days(Q[0].end, l.end) > 290) return null;
     const r = { end: l.end, ttm: true, cash: l.cash, debt: l.debt, eq: l.eq, assets: l.assets, liab: l.liab, sh: l.sh };
     for (const k of [...Object.keys(FLOW).filter(k => k !== 'cost'), 'eps']) r[k] = Q.every(q => q[k] != null) ? Q.reduce((s, q) => s + q[k], 0) : null;
     return F.derive(r);
-  };
+  }
   // múltiplos com o preço de uma ação (na moeda das contas)
   F.multiples = function (r, px) {
     const cap = r.sh > 0 && px > 0 ? px * r.sh : null, ev = cap == null ? null : cap + (r.debt || 0) - (r.cash || 0), pos = (a, b) => (b > 0 ? div(a, b) : null);
@@ -114,6 +115,55 @@
   };
   // crescimento médio por ano entre a primeira e a última linha com valor positivo nas duas
   F.cagr = function (rows, k) { const a = rows[0], b = rows.at(-1); if (!a || a === b || !(a[k] > 0) || !(b[k] > 0)) return null; const y = days(a.end, b.end) / 365.25; return y > 0.9 ? Math.pow(b[k] / a[k], 1 / y) - 1 : null; };
+
+  // ---------- avaliação ----------
+  // cripto, câmbios, índices e futuros não têm contas
+  F.hasAccounts = sym => !!sym && !/[=^]|-(EUR|USD|GBP|USDT)$/i.test(sym);
+  // símbolo nos EUA de um ativo do Yahoo: o próprio, ou o que se escreveu (map) para um comprado noutra bolsa
+  F.symbol = (sym, map) => String((map || {})[sym] || (/\.[A-Z]{1,3}$/i.test(sym) ? '' : sym)).toUpperCase();
+  // múltiplos que servem para avaliar: preço a dividir por este valor por ação
+  F.PER = { pe: 'eps', pfcf: 'fcfps', ps: 'rps' };
+  const median = L => { const s = L.slice().sort((a, b) => a - b), n = s.length; return !n ? null : n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2; }, quant = (L, q) => L.slice().sort((a, b) => a - b)[Math.round((L.length - 1) * q)];
+  // o múltiplo k mês a mês: o preço do fim do mês (prices, na moeda da cotação) e os 12 meses de contas que já se conheciam.
+  // Contam 45 dias entre o fim do trimestre e as contas saírem (120 nas empresas que só têm contas anuais).
+  // fx: quanto vale na moeda da cotação uma unidade da moeda das contas, [[data, câmbio], ...] ou null se for a mesma.
+  // Meses com prejuízo não têm múltiplo e ficam de fora da mediana.
+  F.multipleHistory = function (f, splits, prices, k, fx) {
+    const S = []; f.quarters.forEach((q, i) => { const r = i >= 3 && year4(f.quarters.slice(i - 3, i + 1), splits); if (r) S.push([r.end, 45, r]); });
+    for (const a of f.annual) if (!S.some(s => near(s[0], a.end, 7))) S.push([a.end, f.quarters.length ? 45 : 120, F.derive(a, splits)]);
+    const known = S.map(([e, lag, r]) => [new Date(t(e) + lag * DAY).toISOString().slice(0, 10), r[F.PER[k]]]).sort((a, b) => a[0].localeCompare(b[0]));
+    const month = {}; for (const p of prices || []) month[p[0].slice(0, 7)] = p;
+    const at = (L, d) => { let v = null; for (const x of L) { if (x[0] > d) break; v = x[1]; } return v; };
+    const rows = []; for (const [d, p] of Object.values(month)) { const b = at(known, d), x = fx ? at(fx, d) : 1; if (!known.length || d < known[0][0]) continue; rows.push({ d, v: b > 0 && x > 0 ? p / (b * x) : null }); }
+    const V = rows.map(r => r.v).filter(v => v != null); return { rows, median: V.length >= 6 ? median(V) : null, lo: V.length >= 6 ? quant(V, 0.25) : null, hi: V.length >= 6 ? quant(V, 0.75) : null, n: V.length };
+  };
+  // Pressupostos do DCF, em % por ano: g crescimento do fluxo livre nos 5 primeiros anos (depois desce até gt em 5 anos),
+  // r retorno exigido, gt crescimento para sempre, start fluxo de caixa livre de partida. own: só o que se mudou.
+  F.LIMITS = { g: [-50, 100], r: [3, 40], gt: [-5, 5] };
+  F.assume = function (f, T, own) {
+    const L = f.annual.slice(-6).map(r => F.derive(r)), c = F.cagr(L, 'fcf'), c2 = c != null ? c : F.cagr(L, 'rev');
+    const d = { g: Math.round(Math.max(0, Math.min(15, (c2 == null ? 0.05 : c2) * 100)) * 2) / 2, r: 10, gt: 2.5, start: T.fcf }, o = { ...d, def: d };
+    for (const k in F.LIMITS) { const v = own && own[k]; if (typeof v === 'number' && v >= F.LIMITS[k][0] && v <= F.LIMITS[k][1]) o[k] = v; }
+    if (own && own.start > 0) o.start = own.start;
+    return o;
+  };
+  F.dcf = function (T, a) {
+    if (!(a.start > 0) || !(T.sh > 0) || !(a.r > a.gt)) return null;
+    const r = a.r / 100, gt = a.gt / 100, rows = []; let v = a.start, pv = 0;
+    for (let y = 1; y <= 10; y++) { const g = y <= 5 ? a.g / 100 : a.g / 100 + (gt - a.g / 100) * (y - 5) / 5; v *= 1 + g; const p = v / Math.pow(1 + r, y); pv += p; rows.push({ y, g, v, pv: p }); }
+    const tv = v * (1 + gt) / (r - gt) / Math.pow(1 + r, 10), eq = pv + tv + (T.cash || 0) - (T.debt || 0);
+    return { rows, pv, tv, eq, share: eq / T.sh };
+  };
+  // DCF ao contrário: o crescimento que o preço px (na moeda das contas) já pressupõe. null se ficar fora de -50% a 100%.
+  F.impliedGrowth = function (T, a, px) {
+    const at = g => { const x = F.dcf(T, { ...a, g }); return x ? x.share - px : null; }; let lo = -50, hi = 100; if (!(px > 0) || at(lo) == null || at(lo) > 0 || at(hi) < 0) return null;
+    for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (at(m) < 0) lo = m; else hi = m; } return (lo + hi) / 2;
+  };
+  // o que os preços-alvo por métricas precisam (Invest.targetAt): valores por ação na moeda da cotação. rate: câmbio de hoje.
+  F.perShare = function (f, splits, rate, own) {
+    if (!(rate > 0)) return null; const T = F.ttm(f, splits), x = F.dcf(T, F.assume(f, T, own)), o = { dcf: x && x.share > 0 ? x.share * rate : null };
+    for (const k in F.PER) o[k] = T[F.PER[k]] > 0 ? T[F.PER[k]] * rate : null; return o;
+  };
   root.Fund = F;
   if (typeof module !== 'undefined') module.exports = F;
 })(typeof window !== 'undefined' ? window : globalThis);

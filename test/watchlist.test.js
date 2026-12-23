@@ -136,10 +136,23 @@ test('rotas da app e ferramentas MCP da watchlist', async () => {
   assert.strictEqual(k.zona, 'venda'); assert.strictEqual(k.alvo, 90); assert.strictEqual(k.alvos.length, 2); assert.strictEqual(k.alvos[1].cresce_pct_ano, 10); assert.strictEqual(k.alvos[1].atingido, true);
   await T('gerir_watchlist', { acao: 'editar', simbolo: 'ACME', alvo: 125 });
   k = (await T('watchlist')).ativos[0]; assert.deepStrictEqual(k.alvos.map(t => [t.tipo, t.preco]), [['venda', 115], ['compra', 125]]);
+  // por métrica: sem contas, o preço do alvo fica por saber
+  assert.match((await T('gerir_watchlist', { acao: 'editar', simbolo: 'ACME', alvos: [{ tipo: 'compra', metrica: 'pe', valor: 0 }] })).error, /metrica e valor/);
+  await T('gerir_watchlist', { acao: 'editar', simbolo: 'ACME', alvos: [{ tipo: 'venda', preco: 115 }, { tipo: 'compra', metrica: 'dcf', valor: -20 }] });
+  k = (await T('watchlist')).ativos[0]; assert.deepStrictEqual([k.zona, k.alvos[1].regra, k.alvos[1].preco_hoje, k.alvos[1].atingido], ['venda', '20% abaixo do DCF', null, false]);
   // a app vê o mesmo nas definições
   const st = await a('GET', 'api/state'); assert.strictEqual(st.body.settings.watchlist[0].sym, 'ACME');
   w = await T('gerir_watchlist', { acao: 'editar', simbolo: 'acme', alvo: 0 });
   assert.deepStrictEqual(w.ativo.targets.map(t => t.side), ['sell']); assert.strictEqual(w.ativo.note, 'esperar correção');
   assert.strictEqual((await T('gerir_watchlist', { acao: 'remover', simbolo: 'ACME' })).removido.sym, 'ACME');
   assert.match((await T('gerir_watchlist', { acao: 'remover', simbolo: 'ACME' })).error, /Não está/);
+});
+
+test('preços-alvo por métrica: múltiplos e DCF', () => {
+  assert.deepStrictEqual(Invest.cleanTargets([{ side: 'buy', m: 'pe', x: '20', px: 9 }, { m: 'dcf', x: -20 }, { m: 'pe', x: 0 }, { m: 'xx', x: 5 }, { m: 'dcf', x: -95 }], '2026-12-23'), [{ side: 'buy', m: 'pe', x: 20 }, { side: 'buy', m: 'dcf', x: -20 }]);
+  const V = { pe: 5, dcf: 200, ps: null }, w = { targets: [{ side: 'buy', m: 'pe', x: 20 }, { side: 'sell', m: 'dcf', x: 10 }, { side: 'buy', m: 'ps', x: 3 }] };
+  let s = Invest.targetState(w, 90, [], '2026-12-23', V);
+  assert.deepStrictEqual(s.list.map(t => t.now == null ? null : Math.round(t.now)), [100, 220, null]); assert.strictEqual(s.hit, 'buy'); assert.strictEqual(s.list[2].hit, false);
+  s = Invest.targetState(w, 90, [], '2026-12-23'); assert.deepStrictEqual([s.hit, s.buy, s.sell], [null, null, null]);   // sem contas não há zona
+  assert.deepStrictEqual(s.list.map(Invest.metricRule), ['P/E de 20', '10% acima do DCF', 'Preço / vendas de 3']);
 });

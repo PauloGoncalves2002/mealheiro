@@ -67,3 +67,29 @@ test('rota e MCP: pede o contacto, guarda em cache e aguenta falhas da SEC', asy
     const o = JSON.parse(x.result.content[0].text); assert.strictEqual(o.periodos.length, 2); assert.strictEqual(o.periodos[1].receitas, 1300); assert.strictEqual(o.periodos[1].margem_liquida_pct, 20); assert.strictEqual(o.multiplos, null);
   } finally { s.close(); fake.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });
+
+test('múltiplos ao longo do tempo: contas já conhecidas, mediana, câmbio e meses com prejuízo', () => {
+  const years = [2022, 2023, 2024, 2025], f = Fund.normalize(empresa({ years, rev: () => 1000 })), prices = [];
+  for (let y = 2023; y <= 2025; y++) for (let m = 1; m <= 12; m++) prices.push([`${y}-${String(m).padStart(2, '0')}-15`, y === 2025 ? 60 : 40]);
+  // lucro por ação de 2 por ano: P/E 20 em 2023 e 2024, 30 em 2025
+  const h = Fund.multipleHistory(f, [], prices, 'pe', null);
+  assert.strictEqual(h.rows[0].d, '2023-02-15');   // as contas de 2022 só se conhecem 45 dias depois do fim do ano
+  assert.ok(Math.abs(h.median - 20) < 0.01); assert.ok(Math.abs(h.hi - 30) < 0.01);
+  assert.ok(Math.abs(Fund.multipleHistory(f, [], prices, 'pe', [['2020-01-01', 0.5]]).median - 40) < 0.02);   // cada dólar de lucro vale meio euro
+  const bad = Fund.multipleHistory(Fund.normalize(empresa({ years, rev: () => -10 })), [], prices, 'pe', null);
+  assert.strictEqual(bad.median, null); assert.ok(bad.rows.every(r => r.v === null));
+});
+
+test('DCF: valor, crescimento que o preço pressupõe e pressupostos por omissão', () => {
+  const T = { fcf: 100, sh: 10, cash: 50, debt: 0 };
+  // sem crescimento nenhum e 10% de retorno, um fluxo de 100 para sempre vale 1000
+  let x = Fund.dcf(T, { start: 100, g: 0, r: 10, gt: 0 }); assert.ok(Math.abs(x.eq - 1050) < 1e-6); assert.ok(Math.abs(x.share - 105) < 1e-6); assert.strictEqual(x.rows.length, 10);
+  const a = { start: 100, g: 8, r: 10, gt: 2.5 }; x = Fund.dcf(T, a);
+  assert.ok(Math.abs(Fund.impliedGrowth(T, a, x.share) - 8) < 1e-6); assert.strictEqual(Fund.impliedGrowth(T, a, 1e9), null);
+  assert.strictEqual(Fund.dcf(T, { ...a, r: 2 }), null); assert.strictEqual(Fund.dcf(T, { ...a, start: -5 }), null);
+  const f = Fund.normalize(empresa({ years: [2020, 2021, 2022, 2023, 2024, 2025], rev: y => 1000 * Math.pow(1.08, y - 2020) })), t = Fund.ttm(f, []);
+  assert.deepStrictEqual([Fund.assume(f, t).g, Fund.assume(f, t).r, Fund.assume(f, t).start === t.fcf], [8, 10, true]);
+  assert.deepStrictEqual([Fund.assume(f, t, { g: 3, r: 99, start: 7 }).g, Fund.assume(f, t, { g: 3, r: 99 }).r, Fund.assume(f, t, { start: 7 }).start], [3, 10, 7]);
+  const V = Fund.perShare(f, [], 0.5, { g: 3 }); assert.ok(Math.abs(V.pe - t.eps / 2) < 1e-9); assert.ok(V.dcf > 0); assert.strictEqual(Fund.perShare(f, [], null), null);
+  assert.deepStrictEqual([Fund.symbol('APC.DE', { 'APC.DE': 'aapl' }), Fund.symbol('SAP.DE', {}), Fund.symbol('BRK-B'), Fund.hasAccounts('BTC-EUR'), Fund.hasAccounts('BRK-B')], ['AAPL', '', 'BRK-B', false, true]);
+});

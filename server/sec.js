@@ -45,6 +45,14 @@ function create({ readJson, writeJson, dataDir, version = '', contact = '', base
       catch (e) { if (have) return { ...c.f, ticker: s, cik, at: c.at, stale: true }; throw e; }
     });
   }
-  return { company, setContact, getContact };
+  // contas de um ativo do Yahoo (it: a cotação) e os valores por ação na moeda da cotação, para os preços-alvo por métrica.
+  // st: definições do utilizador (secMap, dcf); fx(a, b): câmbios. Falha se faltar alguma coisa.
+  async function facts(st, sym, it, fx) {
+    const us = Fund.hasAccounts(sym) ? Fund.symbol(sym, st.secMap) : ''; if (!us) throw new SecError('Sem contas para ' + sym, 404);
+    const f = await company(us), ccy = it && it.currency, L = ccy && ccy !== f.ccy ? await fx(f.ccy, ccy) : null, rate = ccy === f.ccy ? 1 : L && L.length ? L.at(-1)[1] : null;
+    if (!rate) throw new SecError('Sem câmbio de ' + f.ccy + ' para a moeda da cotação');
+    return { f, us, rate, fx: L, own: (st.dcf || {})[us], V: Fund.perShare(f, it.splits, rate, (st.dcf || {})[us]) };
+  }
+  return { company, facts, setContact, getContact };
 }
 module.exports = { create, SecError };

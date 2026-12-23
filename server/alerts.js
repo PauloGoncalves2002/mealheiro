@@ -30,28 +30,29 @@ function clean(b, old = DEF) {
   return c;
 }
 
-const keyOf = (w, t) => [w.sym, t.side, t.px, t.g || 0, t.date || ''].join('|');
+const keyOf = (w, t) => t.m ? [w.sym, t.side, t.m, t.x].join('|') : [w.sym, t.side, t.px, t.g || 0, t.date || ''].join('|');
 // Compara os preços com os alvos. state: { chave do alvo: atingido } da última vez, ou null à primeira (serve de
 // ponto de partida e não avisa). Para sair de um alvo o preço tem de se afastar `gap` %, para não andar a entrar e a sair.
-function compare(cfg, watchlist, items, state, today) {
+// facts: { símbolo: valores por ação } para os alvos por métrica
+function compare(cfg, watchlist, items, state, today, facts = {}) {
   const next = {}, events = [];
   for (const w of watchlist) {
     const it = items[w.sym] || {}, st = !it.error && !it.stale && Invest.watchStats(it.prices, today);
-    for (const t of Invest.targetState(w, st && st.last, it.splits, today).list) {
+    for (const t of Invest.targetState(w, st && st.last, it.splits, today, facts[w.sym]).list) {
       const k = keyOf(w, t), was = state ? state[k] : undefined;
-      if (!st) { if (was !== undefined) next[k] = was; continue; }   // sem preço novo fica tudo como estava
+      if (!st || t.now == null) { if (was !== undefined) next[k] = was; continue; }   // sem preço ou contas fica tudo como estava
       const g = (+cfg.gap || 0) / 100, hit = t.hit || (was === true && (t.side === 'sell' ? st.last >= t.now * (1 - g) : st.last <= t.now * (1 + g)));
       next[k] = hit;
       if (!state || hit === !!was || w.mute || !cfg[t.side] || !cfg[hit ? 'enter' : 'leave']) continue;
-      events.push({ sym: w.sym, name: w.name || w.sym, side: t.side, type: hit ? 'enter' : 'leave', px: st.last, target: Math.round(t.now * 1e4) / 1e4, ccy: it.currency || w.ccy || '' });
+      events.push({ sym: w.sym, name: w.name || w.sym, side: t.side, type: hit ? 'enter' : 'leave', px: st.last, target: Math.round(t.now * 1e4) / 1e4, ccy: it.currency || w.ccy || '', ...(t.m ? { rule: Invest.metricRule(t) } : {}) });
     }
   }
   return { state: next, events };
 }
 const nf = v => Number(v).toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: Math.abs(v) < 1 ? 6 : 2 });
-const texts = e => ({ title: `${e.name} ${e.type === 'enter' ? 'entrou na' : 'saiu da'} zona de ${e.side === 'sell' ? 'venda' : 'compra'}`, body: `Preço ${nf(e.px)} ${e.ccy}, alvo ${nf(e.target)} ${e.ccy}`.replace(/ +(?=,|$)/g, '') });
+const texts = e => ({ title: `${e.name} ${e.type === 'enter' ? 'entrou na' : 'saiu da'} zona de ${e.side === 'sell' ? 'venda' : 'compra'}`, body: `Preço ${nf(e.px)} ${e.ccy}, alvo ${nf(e.target)} ${e.ccy}`.replace(/ +(?=,|$)/g, '') + (e.rule ? ` (${e.rule})` : '') });
 
-function create({ readJson, writeJson, userDir, loadState, watch, fetchFn = fetch, now = Date.now }) {
+function create({ readJson, writeJson, userDir, loadState, watch, facts = async () => null, fetchFn = fetch, now = Date.now }) {
   const file = uid => path.join(userDir(uid), 'alerts.json');
   const load = async uid => { const x = await readJson(file(uid), null) || {}; return { cfg: { ...DEF, ...(x.cfg || {}) }, state: x.state || null, log: x.log || [], last: x.last || null, error: x.error || '' }; };
   // uma alteração de cada vez por utilizador (a página e a verificação automática gravam o mesmo ficheiro)
@@ -85,7 +86,10 @@ function create({ readJson, writeJson, userDir, loadState, watch, fetchFn = fetc
     catch (e) { x.error = 'Não consegui obter os preços: ' + e.message; }
     const bad = W.filter(w => !items[w.sym] || items[w.sym].error || items[w.sym].stale || !(items[w.sym].prices || []).length).map(w => w.sym);
     if (bad.length && !x.error) x.error = 'Sem preço novo para ' + bad.slice(0, 10).join(', ') + '.';
-    const r = compare(x.cfg, W, items, x.state, new Date(now()).toISOString().slice(0, 10)), at = new Date(now()).toISOString();
+    const V = {}, noFacts = [];
+    for (const w of W) if (Invest.targetsOf(w).some(t => t.m) && !bad.includes(w.sym)) { try { V[w.sym] = ((await facts(settings, w.sym, items[w.sym])) || {}).V; } catch (_) { /* fica sem */ } if (!V[w.sym]) noFacts.push(w.sym); }
+    if (noFacts.length && !x.error) x.error = 'Sem contas para os alvos de ' + noFacts.slice(0, 10).join(', ') + '.';
+    const r = compare(x.cfg, W, items, x.state, new Date(now()).toISOString().slice(0, 10), V), at = new Date(now()).toISOString();
     x.state = r.state; x.last = at;
     x.log = [...r.events.map(e => ({ id: crypto.randomBytes(6).toString('hex'), at, ...e, pending: ['ntfy', 'discord'].filter(c => x.cfg[c].on) })), ...x.log].slice(0, MAX_LOG);
     // grava antes de enviar: se o servidor parar a meio, não repete os avisos todos

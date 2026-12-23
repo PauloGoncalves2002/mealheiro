@@ -420,7 +420,7 @@ const market = () => MARKET || (MARKET = Market.create({ dataDir: CFG.dataDir, b
 
 // avisos dos preços-alvo (precisam das cotações do Yahoo)
 let ALERTS = null;
-const alerts = () => ALERTS || (ALERTS = Alerts.create({ readJson, writeJson, userDir, loadState, watch: b => market().watch(b) }));
+const alerts = () => ALERTS || (ALERTS = Alerts.create({ readJson, writeJson, userDir, loadState, watch: b => market().watch(b), facts: (st, sym, it) => CFG.sec && CFG.yahoo ? sec().facts(st, sym, it, market().fx) : null }));
 async function handleAlerts(req, res, u, p, m) {
   if (p === 'alerts' && m === 'GET') return send(res, 200, { enabled: CFG.yahoo, ...(await alerts().status(u)) });
   if (!CFG.yahoo) throw httpErr(503, 'Os avisos precisam das cotações do Yahoo, que estão desligadas neste servidor (YAHOO=off)');
@@ -533,6 +533,11 @@ async function handleApi(req, res, url) {
     if (!CFG.yahoo) throw httpErr(503, 'As cotações do Yahoo estão desligadas neste servidor (YAHOO=off)');
     try { return send(res, 200, await market().candles(url.searchParams.get('symbol'))); }
     catch (e) { throw httpErr(/inválido/.test(e.message) ? 400 : 502, e.message); }
+  }
+  if (p === 'market/fx' && m === 'GET') {
+    if (!CFG.yahoo) throw httpErr(503, 'As cotações do Yahoo estão desligadas neste servidor (YAHOO=off)');
+    try { return send(res, 200, { prices: await market().fx(url.searchParams.get('from') || '', url.searchParams.get('to') || '') }); }
+    catch (e) { throw httpErr(/inválida/.test(e.message) ? 400 : 502, e.message); }
   }
   if (p === 'market/search' && m === 'GET') {
     if (!CFG.yahoo) throw httpErr(503, 'As cotações do Yahoo estão desligadas neste servidor (YAHOO=off)');
