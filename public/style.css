@@ -530,3 +530,10 @@ html[data-hide] .fin input,html[data-hide] .fval,html[data-hide] .fmsg b,html[da
 }
 .alch{display:flex;flex-wrap:wrap;gap:8px;padding:0 0 12px}
 .alch input{flex:1 1 150px;min-width:0}
+/* contas das empresas: três gráficos lado a lado e a primeira coluna das tabelas fixa */
+.fin3{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:var(--gap);margin-bottom:var(--gap)}
+.fin3 .card{margin:0;min-width:0}
+.finb text{font-size:11px}
+.fint th[scope=row]{position:sticky;left:0;background:var(--surface);text-align:left;font-weight:400;color:var(--t1);z-index:1}
+.fint thead th:first-child{position:sticky;left:0;background:var(--surface);z-index:1}
+@media (max-width:720px){.fint th[scope=row]{white-space:normal;min-width:110px;max-width:130px}}

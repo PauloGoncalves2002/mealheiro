@@ -12,6 +12,7 @@ const MCP = require('./mcp.js');
 const Banks = require('./banks.js');
 const Widget = require('./widget.js');
 const Alerts = require('./alerts.js');
+const Sec = require('./sec.js');
 
 const ROOT = path.resolve(__dirname, '..');
 // versão da app (fonte única: package.json; antes da 1.0 é 0.MENOR.CORREÇÃO)
@@ -36,6 +37,10 @@ const CFG = {
   yahoo: !/^(0|off|false|no)$/i.test(process.env.YAHOO || ''),
   yahooBase: process.env.YAHOO_BASE || '',
   yahooTtl: +(process.env.YAHOO_TTL_HOURS || 6),
+  // contas das empresas (SEC): SEC=off desliga; SEC_CONTACT é o email que a SEC pede (também se escreve na página)
+  sec: !/^(0|off|false|no)$/i.test(process.env.SEC || ''),
+  secContact: String(process.env.SEC_CONTACT || '').trim(),
+  secBase: process.env.SEC_BASE || '',
   adminUser: process.env.ADMIN_USERNAME || '',
   adminPass: process.env.ADMIN_PASSWORD || '',
   // servidor MCP em /mcp (assistentes de IA): MCP=off desliga
@@ -305,7 +310,7 @@ function mcpUser(tok) {
 }
 let MCPS = null;
 const loadXlsx = () => { try { return require('xlsx'); } catch (_) { try { return require(path.join(CFG.vendorDirs.xlsx, 'xlsx.full.min.js')); } catch (__) { return null; } } };
-const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx, market: () => (CFG.yahoo ? market() : null) }));
+const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx, market: () => (CFG.yahoo ? market() : null), sec: () => (CFG.sec ? sec() : null) }));
 // POST /mcp (chave em «Authorization: Bearer …») ou POST /mcp/<chave> (para clientes que só aceitam um URL)
 async function handleMcp(req, res, pth) {
   const mh = { 'Cache-Control': 'no-store' };
@@ -427,6 +432,17 @@ async function handleAlerts(req, res, u, p, m) {
   throw httpErr(404, 'Rota desconhecida');
 }
 
+// contas das empresas
+let SEC = null;
+const sec = () => SEC || (SEC = Sec.create({ readJson, writeJson, dataDir: CFG.dataDir, version: VERSION, contact: CFG.secContact, base: CFG.secBase }));
+async function handleCompany(req, res, u, p, m, url) {
+  if (!CFG.sec) throw httpErr(503, 'As contas das empresas estão desligadas neste servidor (SEC=off)');
+  if (p === 'company/contact' && m === 'PUT') { if (!u.admin) throw httpErr(403, 'Só um administrador define o contacto'); return send(res, 200, await sec().setContact((await readBody(req, 1024)).contact)); }
+  if (p !== 'company' || m !== 'GET') throw httpErr(404, 'Rota desconhecida');
+  try { return send(res, 200, await sec().company(url.searchParams.get('symbol'))); }
+  catch (e) { if (e.need) return send(res, 200, { need: e.need, admin: !!u.admin }); if (e.status === 404) return send(res, 200, { none: e.message }); throw httpErr(e.status || 502, e.message); }
+}
+
 // ---------- rotas ----------
 async function handleApi(req, res, url) {
   const p = url.pathname.replace(/^\/api\//, ''), m = req.method;
@@ -521,6 +537,7 @@ async function handleApi(req, res, url) {
   // diagnóstico das cotações (só administradores: o registo mostra os símbolos de todos os utilizadores)
   if (p === 'market/log' && m === 'GET') { if (!u.admin) throw httpErr(403, 'Só um administrador vê o registo'); return send(res, 200, { enabled: CFG.yahoo, ...market().status() }); }
   if (p === 'market/test' && m === 'POST') { if (!u.admin) throw httpErr(403, 'Só um administrador pode testar'); return send(res, 200, await market().diagnose()); }
+  if (p === 'company' || p.startsWith('company/')) return handleCompany(req, res, u, p, m, url);
   if (p === 'alerts' || p.startsWith('alerts/')) return handleAlerts(req, res, u, p, m);
   if (p === 'banks' || p.startsWith('banks/')) return handleBanks(req, res, u, p, m);
   // chaves de acesso do servidor MCP (cada utilizador gere as suas)

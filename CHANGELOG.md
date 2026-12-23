@@ -10,6 +10,15 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.31.0 — 2026-12-23
+
+- **Contas das empresas.** A página de cada ativo tem uma aba «Contas», com receitas, lucros, fluxo de caixa, dívida, margens e lucro
+  por ação, por ano ou por trimestre, e o P/E, o preço / fluxo livre e o preço / vendas com o preço atual.
+- As contas vêm da SEC, o regulador americano, de graça. Há contas de quem as entrega nos EUA; num ativo comprado numa bolsa
+  europeia escreve-se o símbolo que a empresa tem nos EUA. ETF, cripto e empresas só da Europa não têm.
+- A SEC pede um email de contacto: o administrador escreve-o na primeira vez (ou em `SEC_CONTACT`). `SEC=off` desliga.
+- MCP: `contas_empresa`.
+
 ## 0.30.0 — 2026-12-23
 
 - **Avisos dos preços-alvo.** O servidor vê os preços de tempos a tempos, mesmo com a página fechada, e avisa quando um preço entra
