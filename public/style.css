@@ -620,3 +620,16 @@ html[data-hide] .pg .sec{filter:blur(7px)}
 .rview iframe{display:block;width:100%;height:75vh;border:1px solid var(--line);border-radius:var(--r);background:#fff;margin-top:10px}
 .pdfv{height:75vh;overflow:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--chip);margin-top:10px}.pdfv canvas{display:block;width:100%;background:#fff;margin-bottom:8px}
 .call{max-width:72ch;line-height:1.6;overflow-wrap:anywhere}.call p{margin:0 0 16px}
+/* ---------- Marcos do património ---------- */
+.mkc{display:flex;align-items:center;gap:12px;width:100%;font:inherit;color:inherit;text-align:left;cursor:pointer}.mkc:hover{border-color:var(--t2)}.mkc:focus-visible{outline:2px solid var(--s1);outline-offset:2px}.mkc>svg{color:var(--t2);flex:none}
+.mkt{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;flex:none;color:var(--s1);background:color-mix(in srgb,var(--s1) 12%,transparent)}.mkt svg{width:22px;height:22px}
+.mki{flex:1;min-width:0}.mki b,.mki small{display:block}.mkc small,.mkol small{color:var(--t2);font-size:13px}
+.mkp{flex:0 1 260px}.mkp small{display:flex;justify-content:space-between;gap:8px;margin-bottom:5px}.mkp small b{color:var(--t1)}
+.mkb{display:block;height:8px;border-radius:4px;background:var(--chip);overflow:hidden}.mkb i{display:block;height:100%;border-radius:4px;background:var(--s1)}
+.mkh{display:flex;align-items:center;gap:12px}.mkh h2{margin:0;font-size:20px}
+.mkg{display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-size:14px}.mkg .mkb{grid-column:1/-1}
+.mkol{list-style:none;margin:18px 0 0;padding:0}.mkol li{position:relative;padding:0 0 26px 42px;min-height:64px;color:var(--t2)}.mkol li:last-child{padding-bottom:0;min-height:0}.mkol b,.mkol small{display:block}.mkol .on b,.mkol .on .mkw{color:var(--t1)}
+.mkd{position:absolute;left:0;top:2px;width:26px;height:26px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center}.mkol .on .mkd{background:var(--s1);border-color:var(--s1);color:var(--on-acc)}.mkol .low .mkd{background:none;color:var(--s1)}.mkd svg{width:16px;height:16px;stroke-width:2.6}
+.mkl{position:absolute;left:10px;top:33px;bottom:3px;width:6px;border-radius:3px;background:var(--chip);overflow:hidden}.mkl i{display:block;background:var(--s1);border-radius:3px}
+html[data-hide] .mks{filter:blur(7px)}
+@media(max-width:560px){.mkc{flex-wrap:wrap}.mkp{order:9;flex:1 0 100%}}
