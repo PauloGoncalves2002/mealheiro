@@ -25,6 +25,9 @@ export const lerPrefs = async () => ({ ...PREFS, ...(await ler('prefs', {})) });
 export const mudarPrefs = (m) => aSeguir(async () => { const p = { ...(await lerPrefs()), ...m }; await gravar('prefs', p); return p; });
 export const lerNota = (k, d) => ler('nota.' + k, d);
 export const gravarNota = (k, v) => aSeguir(() => gravar('nota.' + k, v));
+// a conta que cada widget «Uma conta» mostra: { id do widget: { servidor, conta } }
+export const lerEscolhas = () => lerNota('contas', {});
+export const mudarEscolha = (widgetId, v) => aSeguir(async () => { const m = await lerEscolhas(); if (v) m[widgetId] = v; else delete m[widgetId]; await gravar('nota.contas', m); return m; });
 
 const ficheiro = () => new File(Paths.document, 'resumo.json');
 export async function lerResumoGuardado() { try { const f = ficheiro(); return f.exists ? JSON.parse(await f.text()) : null; } catch (e) { return null; } }

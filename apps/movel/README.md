@@ -21,6 +21,9 @@ As definições da app estão em **Mais › Definições da app**: servidores, b
 A chave de cada servidor, cifrada pelo Android, e o último resumo que os widgets mostram, no espaço privado da app. A
 palavra-passe não fica guardada. Se perderes o telemóvel, desliga-o em Definições › Dispositivos.
 
+Há oito widgets: Património, Saldos das contas, Uma conta (escolhes qual ao pô-lo), Gastos do mês, Balanço do mês,
+Investimentos, Watchlist e Por rever. Os valores aparecem na moeda base e ficam escondidos até tocares no olho.
+
 Os widgets atualizam-se mais ou menos a cada meia hora, conforme o Android deixar. Os avisos são vistos pelo próprio
 telemóvel, sem passar por servidores da Google.
 
