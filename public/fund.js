@@ -130,13 +130,18 @@
   // fx: quanto vale na moeda da cotação uma unidade da moeda das contas, [[data, câmbio], ...] ou null se for a mesma.
   // Meses com prejuízo não têm múltiplo e ficam de fora da mediana.
   F.multipleHistory = function (f, splits, prices, k, fx) {
+    const known = F.known(f, splits).map(([d, r]) => [d, r[F.PER[k]]]);
+    const month = {}; for (const p of prices || []) month[p[0].slice(0, 7)] = p;
+    const rows = []; for (const [d, p] of Object.values(month)) { const b = lastAt(known, d), x = fx ? lastAt(fx, d) : 1; if (!known.length || d < known[0][0]) continue; rows.push({ d, v: b > 0 && x > 0 ? p / (b * x) : null }); }
+    const V = rows.map(r => r.v).filter(v => v != null); return { rows, median: V.length >= 6 ? median(V) : null, lo: V.length >= 6 ? quant(V, 0.25) : null, hi: V.length >= 6 ? quant(V, 0.75) : null, n: V.length };
+  };
+  const lastAt = (L, d) => { let v = null; for (const x of L) { if (x[0] > d) break; v = x[1]; } return v; };
+  // os 12 meses de contas conhecidos a partir de cada dia: [[dia, linha], ...]. Com today, as últimas contam já hoje: se as temos, saíram.
+  F.known = function (f, splits, today) {
     const S = []; f.quarters.forEach((q, i) => { const r = i >= 3 && year4(f.quarters.slice(i - 3, i + 1), splits); if (r) S.push([r.end, 45, r]); });
     for (const a of f.annual) if (!S.some(s => near(s[0], a.end, 7))) S.push([a.end, f.quarters.length ? 45 : 120, F.derive(a, splits)]);
-    const known = S.map(([e, lag, r]) => [new Date(t(e) + lag * DAY).toISOString().slice(0, 10), r[F.PER[k]]]).sort((a, b) => a[0].localeCompare(b[0]));
-    const month = {}; for (const p of prices || []) month[p[0].slice(0, 7)] = p;
-    const at = (L, d) => { let v = null; for (const x of L) { if (x[0] > d) break; v = x[1]; } return v; };
-    const rows = []; for (const [d, p] of Object.values(month)) { const b = at(known, d), x = fx ? at(fx, d) : 1; if (!known.length || d < known[0][0]) continue; rows.push({ d, v: b > 0 && x > 0 ? p / (b * x) : null }); }
-    const V = rows.map(r => r.v).filter(v => v != null); return { rows, median: V.length >= 6 ? median(V) : null, lo: V.length >= 6 ? quant(V, 0.25) : null, hi: V.length >= 6 ? quant(V, 0.75) : null, n: V.length };
+    const L = S.map(([e, lag, r]) => [new Date(t(e) + lag * DAY).toISOString().slice(0, 10), r]).sort((a, b) => a[0].localeCompare(b[0]));
+    return today ? L.map(([d, r]) => [d > today ? today : d, r]) : L;
   };
   // Pressupostos do DCF, em % por ano: g crescimento do fluxo livre nos 5 primeiros anos (depois desce até gt em 5 anos),
   // r retorno exigido, gt crescimento para sempre, start fluxo de caixa livre de partida. own: só o que se mudou.
@@ -162,8 +167,14 @@
   };
   // o que os preços-alvo por métricas precisam (Invest.targetAt): valores por ação na moeda da cotação. rate: câmbio de hoje.
   F.perShare = function (f, splits, rate, own) {
-    if (!(rate > 0)) return null; const T = F.ttm(f, splits), x = F.dcf(T, F.assume(f, T, own)), o = { dcf: x && x.share > 0 ? x.share * rate : null };
-    for (const k in F.PER) o[k] = T[F.PER[k]] > 0 ? T[F.PER[k]] * rate : null; return o;
+    if (!(rate > 0)) return null; const T = F.ttm(f, splits); return perShareOf(T, rate, F.assume(f, T, own));
+  };
+  const perShareOf = (T, rate, a) => { const x = F.dcf(T, a), o = { dcf: x && x.share > 0 ? x.share * rate : null }; for (const k in F.PER) o[k] = T[F.PER[k]] > 0 ? T[F.PER[k]] * rate : null; return o; };
+  // o mesmo em qualquer dia do passado, com as contas que se conheciam nesse dia: devolve uma função dia → valores, ou null antes
+  // das primeiras contas. No DCF os pressupostos são os de hoje e só mudam as contas. fx como em multipleHistory.
+  F.perShareAt = function (f, splits, fx, own, today) {
+    const K = F.known(f, splits, today), a = F.assume(f, F.ttm(f, splits), own), fixed = own && own.start > 0;
+    return d => { const r = lastAt(K, d), x = fx ? lastAt(fx, d) : 1; return r && x > 0 ? perShareOf(r, x, fixed ? a : { ...a, start: r.fcf }) : null; };
   };
   root.Fund = F;
   if (typeof module !== 'undefined') module.exports = F;

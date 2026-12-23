@@ -1737,10 +1737,12 @@ function watchChart(w,it,TR,velas){
   // alvos: uma linha de um lado ao outro do gráfico, inclinada quando o alvo cresce
   // os que ficam muito longe do preço vão só para a legenda, para não esmagarem o gráfico
   const PV=K?K.rows.flatMap(r=>[r[2],r[3]]):P.map(p=>p[1]), far=v=>v>Math.max(...PV)*1.6||v<Math.min(...PV)*.5;
-  const FV=w.sym&&factV(w,it), TG0=Invest.targetsOf(w).map(t=>({t,a:Invest.targetAt(t,d0,it.splits,FV),b:Invest.targetAt(t,d1,it.splits,FV)})).filter(x=>x.a!=null), TG=TG0.filter(x=>!far(x.a)&&!far(x.b)), TX=TG0.filter(x=>!TG.includes(x));
+  // os alvos pelas contas (P/E, etc.) acompanham as contas: em cada dia, o múltiplo vezes o valor por ação que se conhecia
+  const FV=w.sym&&factV(w,it), FA=w.sym&&factAt(w,it), VD=FA?P.map(p=>FA(p[0])):[], tv=(t,i)=>Invest.targetAt(t,P[i][0],it.splits,t.m?(i===n-1?FV:VD[i]):null);
+  const TG0=Invest.targetsOf(w).map(t=>{ const S=t.m?P.map((p,i)=>tv(t,i)):null; return {t,S,a:t.m?S.find(v=>v!=null):Invest.targetAt(t,d0,it.splits),b:Invest.targetAt(t,d1,it.splits,FV)}; }).filter(x=>x.b!=null), TG=TG0.filter(x=>!far(x.b)&&(x.S||!far(x.a))), TX=TG0.filter(x=>!TG.includes(x));
   const near=d=>{ let v=P[0][1]; for(const p of P){ if(p[0]>d) break; v=p[1]; } return v; };   // sem preço conhecido, a marca fica em cima da linha
   const M=TR?TR.marks.filter(m=>m.date>=d0&&m.date<=d1).map(m=>({...m,y:m.price??near(m.date)})):[];
-  const vs=PV.concat(TG.flatMap(x=>[x.a,x.b]),M.map(m=>m.y)); let mx=Math.max(...vs), mn=Math.min(...vs);
+  const vs=PV.concat(TG.flatMap(x=>x.S?x.S.filter(v=>v!=null&&!far(v)):[x.a,x.b]),M.map(m=>m.y)); let mx=Math.max(...vs), mn=Math.min(...vs);
   // os preços médios entram na escala, a não ser que esmaguem o gráfico
   const span=(mx-mn)||mx*.02||1, AV=TR?[['buy',TR.buy],['sell',TR.sell]].filter(x=>x[1]!=null).map(([side,v])=>({side,v,out:v>mx+span||v<mn-span})):[];
   for(const a of AV) if(!a.out){ mx=Math.max(mx,a.v); mn=Math.min(mn,a.v); }
@@ -1755,14 +1757,17 @@ function watchChart(w,it,TR,velas){
     s+=`<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${Y(h).toFixed(1)}" y2="${Y(l).toFixed(1)}" stroke="${c0}" stroke-width="1"/><rect x="${(x-bw/2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,Math.abs(Y(o)-Y(c))).toFixed(1)}" fill="${c0}"/>`; });
   else { const line=P.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join('');
     s+=`<path d="${line}L${X(d1).toFixed(1)},${H-B}L${X(d0).toFixed(1)},${H-B}Z" fill="${col}" opacity=".08"/><path d="${line}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round"/>`; }
-  let ly=-99; TG.sort((x,y)=>Y(x.a)-Y(y.a)).forEach(({t,a,b})=>{ ly=Math.max(Math.min(Y(a),Y(a)+(Y(b)-Y(a))*110/(W-L-R))-4,ly+13,11);
+  // em degraus, porque o valor só muda quando saem contas; o nome e o valor de hoje ficam na legenda, para não tapar o preço
+  const px=i=>K?L+cw*i:X(P[i][0]); TG.filter(x=>x.S).forEach(({t,S})=>{ let d='', o=null; S.forEach((v,i)=>{ if(v==null||far(v)){ o=null; return; } const y=Y(v).toFixed(1); if(o==null) d+=`M${px(i).toFixed(1)},${y}`; else if(y!==o) d+=`H${px(i).toFixed(1)}V${y}`; if(i===n-1||S[i+1]==null||far(S[i+1])) d+=`H${(i===n-1?W-R:px(i+1)).toFixed(1)}`; o=y; });
+    s+=`<path d="${d}" fill="none" stroke="${SC[t.side]}" stroke-width="1.4" stroke-dasharray="${t.side==='sell'?'9 4':'5 4'}"/>`; });
+  let ly=-99; TG.filter(x=>!x.S).sort((x,y)=>Y(x.a)-Y(y.a)).forEach(({t,a,b})=>{ ly=Math.max(Math.min(Y(a),Y(a)+(Y(b)-Y(a))*110/(W-L-R))-4,ly+13,11);
     s+=`<line x1="${L}" x2="${W-R}" y1="${Y(a).toFixed(1)}" y2="${Y(b).toFixed(1)}" stroke="${SC[t.side]}" stroke-width="1.4" stroke-dasharray="${t.side==='sell'?'9 4':'5 4'}"/><text x="${L+2}" y="${ly.toFixed(1)}" style="paint-order:stroke;stroke:var(--surface);stroke-width:3px">${TR?'Alvo de '+(t.side==='sell'?'venda':'compra'):t.side==='sell'?'Venda':'Compra'} ${money(b,ccy)}</text>`; });
   for(const a of AV) if(!a.out) s+=`<line x1="${L}" x2="${W-R}" y1="${Y(a.v).toFixed(1)}" y2="${Y(a.v).toFixed(1)}" stroke="${SC[a.side]}" stroke-width="1.4"/>`;
   if(w.added&&w.added>=d0) s+=`<line x1="${X(w.added).toFixed(1)}" x2="${X(w.added).toFixed(1)}" y1="${T}" y2="${H-B}" stroke="var(--t2)" stroke-dasharray="2 3"/>`;
   s+='</g>';
   P.forEach((p,i)=>{ const x0=K?L+cw*i:i?(X(P[i-1][0])+X(p[0]))/2:L, x1=K?x0+cw:i<n-1?(X(p[0])+X(P[i+1][0]))/2:W-R, r=K&&K.rows[i];
     const head=r?(K.g==='d'?fdate(r[0]):fdate(r[0])+' a '+fdate(r[5]))+`\nAbertura: ${money(r[1],ccy)}\nMáximo: ${money(r[2],ccy)}\nMínimo: ${money(r[3],ccy)}\nFecho: ${money(r[4],ccy)}`:fdate(p[0])+'\n'+money(p[1],ccy);
-    s+=`<rect x="${x0.toFixed(1)}" y="${T}" width="${Math.max(0.5,x1-x0).toFixed(1)}" height="${ih}" fill="transparent" data-tip="${esc(head+'\nDesde o início do período: '+chg(p[1]/P[0][1]-1)+TG.map(({t})=>{ const v=Invest.targetAt(t,p[0],it.splits,FV); return `\n${TR?'Alvo de '+(t.side==='sell'?'venda':'compra'):t.side==='sell'?'Venda':'Compra'}: ${money(v,ccy)} (${chg(v/p[1]-1)})`; }).join(''))}"/>`; });
+    s+=`<rect x="${x0.toFixed(1)}" y="${T}" width="${Math.max(0.5,x1-x0).toFixed(1)}" height="${ih}" fill="transparent" data-tip="${esc(head+'\nDesde o início do período: '+chg(p[1]/P[0][1]-1)+TG.map(({t})=>{ const v=tv(t,i); return v==null?'':`\n${TR?'Alvo de '+(t.side==='sell'?'venda':'compra'):t.side==='sell'?'Venda':'Compra'}: ${money(v,ccy)} (${chg(v/p[1]-1)})`; }).join(''))}"/>`; });
   if(!K) s+=`<circle cx="${X(d1).toFixed(1)}" cy="${Y(P.at(-1)[1]).toFixed(1)}" r="3" fill="${col}" pointer-events="none"/>`;
   // compra: triângulo para cima, por baixo do preço; venda: para baixo, por cima
   const tri=(x,y,side)=>{ const k=side==='buy'?1:-1; return `M${x.toFixed(1)},${(y+k*2).toFixed(1)}l5.5,${k*9}h-11Z`; };
@@ -1774,6 +1779,7 @@ function watchChart(w,it,TR,velas){
   for(const side of ['buy','sell']){ const c=SC[side], a=AV.find(a=>a.side===side), b=side==='buy';
     if(M.some(m=>m.side===side)) L2.push(key(`<path d="${tri(9,b?0:12,side)}" fill="${c}"/>`,b?'Compra':'Venda'));
     if(a) L2.push(key(`<line x1="0" x2="18" y1="6" y2="6" stroke="${c}" stroke-width="1.6"/>`,`Preço médio de ${b?'compra':'venda'} <b>${money(a.v,ccy)}</b>${a.out?' (fora do gráfico)':''}`)); }
+  for(const {t,b} of TG.filter(x=>x.S)) L2.push(key(`<line x1="0" x2="18" y1="6" y2="6" stroke="${SC[t.side]}" stroke-width="1.6" stroke-dasharray="${t.side==='sell'?'7 3':'4 3'}"/>`,`${t.side==='sell'?'Venda':'Compra'} a ${esc(Invest.metricRule(t))}, hoje <b>${money(b,ccy)}</b>`));
   for(const {t,b} of TX) L2.push(`<span class="mut" style="font-size:12px">Alvo de ${t.side==='sell'?'venda':'compra'} <b>${money(b,ccy)}</b> (fora do gráfico)</span>`);
   return s+(L2.length?`<div class="row" style="gap:6px 14px;margin:6px 0 0">${L2.join('')}</div>`:'');
 }
@@ -1793,7 +1799,7 @@ function ativosRows(D,sel,one){
   return R;
 }
 const zonePill=T=>T.hit?` <span class="pill">${T.hit==='sell'?'zona de venda':'zona de compra'}</span>`:'';
-const targetRule=(t,ccy)=>t.m?esc(Invest.metricRule(t))+(t.now==null?' <span class="mut">(faltam as contas)</span>':''):t.g?`${money(t.px,ccy)} em ${fdate(t.date)}, ${chg(t.g/100)} por ano`:'preço fixo'+(t.date?' desde '+fdate(t.date):'');
+const targetRule=(t,ccy)=>t.m?esc(Invest.metricRule(t))+(t.now==null?' <span class="mut">(faltam as contas)</span>':t.m==='dcf'?'':` × ${money(t.now/t.x,ccy)} de ${{pe:'lucro',pfcf:'fluxo livre',ps:'vendas'}[t.m]} por ação`):t.g?`${money(t.px,ccy)} em ${fdate(t.date)}, ${chg(t.g/100)} por ano`:'preço fixo'+(t.date?' desde '+fdate(t.date):'');
 // cartão com os preços-alvo de um ativo que se segue
 function targetCard(w,it){
   const st=it&&Invest.watchStats(it.prices,today()), ccy=(it&&it.currency)||w.ccy, T=Invest.targetState(w,st&&st.last,it&&it.splits,today(),factV(w,it));
@@ -1851,6 +1857,8 @@ function facts(sym,it){
 }
 // só vai buscar contas se houver algum alvo por métrica
 const factV=(w,it)=>{ if(!it||!Invest.targetsOf(w).some(t=>t.m)) return null; const f=facts(w.sym,it); return f&&f.V; };
+// valores por ação em cada dia, com as contas que se conheciam então (para as linhas dos alvos no gráfico)
+const factAt=(w,it)=>{ if(!factV(w,it)) return null; const f=facts(w.sym,it); return Fund.perShareAt(f.C,it.splits,f.fx,f.own,today()); };
 const bigN=v=>{ if(v==null) return '–'; const a=Math.abs(v), [d,u]=a>=1e9?[1e9,' mil M']:a>=1e6?[1e6,' M']:[1,'']; return numFmt(v/d,a/d>=100||d===1?0:a/d>=10?1:2)+u; };
 // barras com valores negativos para baixo da linha
 function finBars(title,rows,k,lab,ccy){
