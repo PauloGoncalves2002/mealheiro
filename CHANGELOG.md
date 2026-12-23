@@ -10,6 +10,24 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.26.0 — 2026-12-23
+
+- **Etiquetas.** Além da categoria, cada movimento pode ter etiquetas, arrumadas em grupos: Prioridade (Essencial, Útil, Extra),
+  Subscrição e Livres (as que criares, como «Férias 2027»). Em Movimentos › Etiquetas crias, mudas, ordenas, juntas e apagas
+  grupos e etiquetas, e escolhes se um grupo aparece na lista de movimentos ou só no detalhe.
+- As etiquetas põem-se à mão (no detalhe de um movimento ou em vários de uma vez, com «Etiquetar»), por regras automáticas ou
+  pela subcategoria, por esta ordem de importância. As da subcategoria estão em Movimentos › Regras › Por omissão, onde a app
+  sugere um ponto de partida que só conta depois de o aceitares.
+- Resumo › Despesas: as barras podem mostrar cada grupo de etiquetas em vez das categorias.
+- Movimentos: filtro e pesquisa por etiqueta, e uma coluna por grupo na exportação CSV e Excel.
+- Regras: uma regra pode pôr etiquetas, com ou sem categoria. Ao criar, mudar, desligar ou apagar uma regra, a app mostra os
+  movimentos antigos que mudavam e pergunta se os queres atualizar. O que foi escolhido à mão não muda. O botão «Guardar e
+  aplicar já» deixou de ser preciso.
+- Regras: voltar a passar as regras já não desfaz os abates (reembolsos ligados a uma despesa).
+- Movimentos › Categorias: botões para mudar a ordem das categorias e das subcategorias.
+- MCP: `listar_etiquetas`, `etiquetar_movimentos` e `gerir_etiquetas`; etiquetas em `listar_movimentos`, `totais` e nas regras;
+  `gerir_categoria` muda a ordem; `apagar_regra` pode atualizar logo os movimentos.
+
 ## 0.25.2 — 2026-12-22
 
 - Movimentos › Por rever: quando o mesmo valor passa por três contas seguidas (banco, outro banco e corretora), as

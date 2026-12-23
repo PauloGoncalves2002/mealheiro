@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-const P = window.Parsers;
+const P = window.Parsers, TG = window.Tags;
 const $ = (s, el=document) => el.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // valores na moeda base (EUR por omissão; muda em Património)
@@ -12,8 +12,8 @@ const PTM = {janeiro:1,fevereiro:2,março:3,marco:3,abril:4,maio:5,junho:6,julho
 const KINDS = {income:'Rendimento',expense:'Despesa',transfer:'Transf. própria',pass:'Terceiros (neutro)'};
 
 // ---------- estado ----------
-const S = { qmsg:"", sel:new Set(), batches:{}, settings:{rules:[],overrides:{},prices:{},eurusd:null,cats:null,splits:{},catAlias:{},subAlias:{},catDel:[],tickers:{},quotes:{}}, db:null, base:null, dbOk:false, tab:'resumo', sec:{resumo:'geral',mov:'lista',imp:'imp',def:'look',inv:'geral',invs:'geral'}, range:'YTD', ser:{inc:true,exp:true,inv:false,bal:true}, gran:'m', det:'sub', hid:new Set(), segOpen:true, segCats:{income:[],expense:[]}, dr:{m:null,cat:null,sub:null,kind:null,from:null}, open:new Set(), sort:{k:'date',d:-1}, drLim:300, showCol:false, scrollDr:false, log:[], busy:'', split:null,
-  from:null, to:null, f:{acc:'',kind:'',cat:'',q:'',m:''}, limit:150 };
+const S = { qmsg:"", sel:new Set(), batches:{}, settings:{rules:[],overrides:{},prices:{},eurusd:null,cats:null,splits:{},catAlias:{},subAlias:{},catDel:[],tickers:{},quotes:{}}, db:null, base:null, dbOk:false, tab:'resumo', sec:{resumo:'geral',mov:'lista',imp:'imp',def:'look',inv:'geral',invs:'geral'}, range:'YTD', ser:{inc:true,exp:true,inv:false,bal:true}, gran:'m', det:'sub', by:'', hid:new Set(), segOpen:true, segCats:{income:[],expense:[]}, dr:{m:null,cat:null,sub:null,kind:null,from:null}, open:new Set(), sort:{k:'date',d:-1}, drLim:300, showCol:false, scrollDr:false, log:[], busy:'', split:null,
+  from:null, to:null, f:{acc:'',kind:'',cat:'',q:'',m:'',tag:''}, limit:150 };
 
 // ---------- categorias ----------
 const SEP='\t', OUT='Outros', NOCAT='Sem categoria';
@@ -213,7 +213,7 @@ function migrateTransfers(st){
   if(merge) for(const sb of tc.subs) ensureCat(N,sb);
 }
 function migrate(){
-  const st=S.settings;
+  const st=S.settings; TG.ensure(st);
   st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.offsets=st.offsets||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.yahoo=st.yahoo||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{}); migrateAccounts(st);
   if(!st.cats||!st.cats.length){ st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS)); st.catsV=CATS_V; }
   if(!st.catsV) migrateIncomeCats(st);
@@ -233,8 +233,8 @@ function rebuildRules(){ migrate(); RULES = S.settings.rules.map((r,i)=>{ const 
 function classify(t){
   const ov = S.settings.overrides[t.id]; if(ov) return {category:ov.category, sub:ov.sub||'', kind:ov.kind, manual:!ov.auto};
   // movimento ainda sem classificação guardada (novo, acabado de importar): aplica as regras uma vez e guarda
-  const r=t.hint?null:RULES.find(x=>x.test(t)), res=t.hint?hintRes(t):r?ruleRes(r,t):{category:OUT, sub:NOCAT, kind: t.amount>0?'income':'expense'};
-  S.settings.overrides[t.id]={...res,auto:true}; S.pendingCls=(S.pendingCls||0)+1;
+  const r=t.hint?null:RULES.find(x=>x.category&&x.test(t)), res=t.hint?hintRes(t):r?ruleRes(r,t):{category:OUT, sub:NOCAT, kind: t.amount>0?'income':'expense'};
+  S.settings.overrides[t.id]={...res,auto:true}; tagNew(t); S.pendingCls=(S.pendingCls||0)+1;
   return {...res, manual:false};
 }
 // categoria sugerida pelo leitor (Extrato de conta da DEGIRO: dividendos, impostos, comissões, depósitos…). Ganha às
@@ -609,7 +609,7 @@ async function apiCall(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','tagGroups','tags','tagDefs','tagDefsOk'];
 async function initDb(){
   try{
     const st=await api('state');
@@ -958,14 +958,15 @@ function presetRange(p,D){ const n=new Date(), cur=ym(n), back=k=>ym(new Date(n.
   if(p==='y') return [y+'-01',cur]; if(p==='py') return [(y-1)+'-01',(y-1)+'-12'];
   const a=Object.values(D.accs); if(!a.length) return [cur,cur]; return [a.map(x=>x.first.slice(0,7)).sort()[0], a.map(x=>x.last.slice(0,7)).sort().at(-1)]; }
 const PP=[['m','Este mês'],['pm','Mês passado'],['3','Últimos 3 meses'],['6','Últimos 6 meses'],['12','Últimos 12 meses'],['y','Ano até hoje'],['py','Ano passado'],['all','Desde sempre']];
-const drActive=()=>!!(S.dr.m||S.dr.cat||S.dr.kind);
+const drActive=()=>!!(S.dr.m||S.dr.cat||S.dr.kind||S.dr.tag);
 const fdate=d=>d.slice(8)+'/'+d.slice(5,7)+'/'+d.slice(2,4);
 function drillRows(D,tx){
   const d=S.dr, on=S.ser, flows=['inc','exp','inv'].filter(q=>on[q]), out=[];
   for(const t of tx){
     if(d.m&&!inBucket(t.date,d.m)) continue;
     let amt=t.amount, part=null;
-    if(d.cat){ if(t.kind!==d.kind) continue; const ps=partsOf(t).filter(p=>p.category===d.cat&&(d.sub==null||p.sub===d.sub)); if(!ps.length) continue; amt=sum(ps,p=>p.amount); if(t.nparts) part=label(d.cat,d.sub!=null?d.sub:ps[0].sub); }
+    if(d.tag){ if(t.kind!==d.kind) continue; const g=d.tag[0]==='-'?TG.group(S.settings,d.tag.slice(1)):(TG.find(S.settings,d.tag)||{}).g; if(!g) continue; const all=partsOf(t), ps=all.filter(p=>{ const ids=TG.of(S.settings,t,g,p).ids; return d.tag[0]==='-'?!ids.length:ids.includes(d.tag); }); if(!ps.length) continue; if(ps.length<all.length){ amt=sum(ps,p=>p.amount); part=ps.map(p=>label(p.category,p.sub)).join(' + '); } }
+    else if(d.cat){ if(t.kind!==d.kind) continue; const ps=partsOf(t).filter(p=>p.category===d.cat&&(d.sub==null||p.sub===d.sub)); if(!ps.length) continue; amt=sum(ps,p=>p.amount); if(t.nparts) part=label(d.cat,d.sub!=null?d.sub:ps[0].sub); }
     else if(d.kind){ if(d.kind==='inv'?!D.invIds.has(t.id):t.kind!==d.kind) continue; }
     else if(flows.length&&!((on.inc&&t.kind==='income')||(on.exp&&t.kind==='expense')||(on.inv&&D.invIds.has(t.id)))) continue;
     else if(S.hid.size&&(t.kind==='income'||t.kind==='expense')){ const ps=partsOf(t).filter(p=>!segHidden(t.kind,p.category+SEP+(p.sub||''))); if(!ps.length) continue; if(ps.length<partsOf(t).length){ amt=sum(ps,p=>p.amount); part=ps.map(p=>label(p.category,p.sub)).join(' + '); } }
@@ -978,8 +979,8 @@ function drillRows(D,tx){
 function drillPanel(D,tx){
   if(!drActive()) return '';
   const d=S.dr, rows=drillRows(D,tx), shown=rows.slice(0,S.drLim), KL={expense:'Despesas',income:'Rendimento',inv:'Investido'};
-  const parts=[d.kind?KL[d.kind]:'Movimentos', d.cat?label(d.cat,d.sub==null?'':(d.sub||'(geral)')):'', d.m?bLabel(d.m,true):''].filter(Boolean);
-  const chips=[d.m?`<button class="b pp drx" data-x="m" title="Tirar o filtro do período">${bLabel(d.m,true)} ${ico('x')}</button>`:'', d.cat?`<button class="b pp drx" data-x="cat" title="Tirar o filtro da categoria">${esc(label(d.cat,d.sub==null?'':(d.sub||'(geral)')))} ${ico('x')}</button>`:(d.kind?`<button class="b pp drx" data-x="kind">${KL[d.kind]} ${ico('x')}</button>`:'')].join('');
+  const parts=[d.kind?KL[d.kind]:'Movimentos', d.cat?label(d.cat,d.sub==null?'':(d.sub||'(geral)')):'', d.tag?tagFilterName(d.tag):'', d.m?bLabel(d.m,true):''].filter(Boolean);
+  const chips=[d.m?`<button class="b pp drx" data-x="m" title="Tirar o filtro do período">${bLabel(d.m,true)} ${ico('x')}</button>`:'', d.cat?`<button class="b pp drx" data-x="cat" title="Tirar o filtro da categoria">${esc(label(d.cat,d.sub==null?'':(d.sub||'(geral)')))} ${ico('x')}</button>`:d.tag?`<button class="b pp drx" data-x="tag" title="Tirar o filtro da etiqueta">${esc(tagFilterName(d.tag))} ${ico('x')}</button>`:(d.kind?`<button class="b pp drx" data-x="kind">${KL[d.kind]} ${ico('x')}</button>`:'')].join('');
   const th=(k,l,n)=>`<th class="srt${n?' n':''}" data-k="${k}" aria-sort="${S.sort.k===k?(S.sort.d>0?'ascending':'descending'):'none'}">${S.sort.k===k?`<b>${l} ${ico(S.sort.d>0?'up':'down')}</b>`:l+' <span class="mut">'+ico('updown')+'</span>'}</th>`;
   const inS=sum(rows.filter(r=>r.amt>0),r=>r.amt), outS=sum(rows.filter(r=>r.amt<0),r=>r.amt);
   return `<div class="card" id="drill"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">${esc(parts.join(' · '))}</h2><button class="b" id="mclose">Fechar</button></div>
@@ -1050,7 +1051,7 @@ function catBars(list,c,kind){
     if(!hasSubs||!open) return head;
     return head+subs.map(([s2,v])=>bar('sub '+c,s2||'(geral)',v,o.t||1,o.t,`${ca} data-s="${esc(s2)}"`,selC&&S.dr.sub===s2,`${label(k,s2||'(geral)')}: ${eur(v)}`)).join(''); }).join('');
 }
-const kpiList=(kind,l,v,s)=>`<div class="kpi clk ${S.dr.kind===kind&&!S.dr.cat?'on':''}" data-kind="${kind}" role="button" tabindex="0"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div><div class="h">Toca para ver a lista</div></div>`;
+const kpiList=(kind,l,v,s)=>`<div class="kpi clk ${S.dr.kind===kind&&!S.dr.cat&&!S.dr.tag?'on':''}" data-kind="${kind}" role="button" tabindex="0"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div><div class="h">Toca para ver a lista</div></div>`;
 
 // ---------- Resumo › Despesas e Rendimentos: o mesmo molde, a mudar só o sentido ----------
 function vRend(D){ return vFlowTab(D,'income'); }
@@ -1064,6 +1065,7 @@ function vFlowTab(D,kind){
   const mx=Math.max(1,...Object.values(byM));
   const big=inc?[]:L.slice().sort((a,b)=>a.amount-b.amount).slice(0,10);
   const W=inc?{tot:'Rendimento no período',top:'Principal fonte',cat:'Origem do rendimento',none:'Sem rendimento no período.',m:'Rendimento por mês'}:{tot:'Despesas no período',top:'Maior categoria',cat:'Despesas por categoria',none:'Sem despesas no período.',m:'Despesas por mês'};
+  const gs=inc?[]:TG.groups(S.settings).filter(g=>g.tags.length), by=gs.find(g=>g.id===S.by);
   return `<div class="fbar">${periodBar(D)}${hideBtn()}</div>
   <div class="grid g3">
    ${kpiList(kind,W.tot,eur(tot,0),L.length+' movimentos')}
@@ -1071,7 +1073,7 @@ function vFlowTab(D,kind){
    <div class="kpi"><div class="l">${W.top}</div><div class="v vt">${top?esc(top[0]):'–'}</div><div class="s">${top&&tot>0?eur(top[1].t,0)+' · '+Math.round(top[1].t/tot*100)+'%':''}</div></div>
   </div>
   <div class="cols c21">
-   <div class="card"><div class="ch"><h2>${W.cat}</h2></div>${list.length?catBars(list,inc?'inc':'',kind):`<span class="mut">${W.none}</span>`}<div class="mut hint">Toca numa categoria para ver as subcategorias e os movimentos.</div></div>
+   <div class="card"><div class="ch"><h2>${by?'Despesas por etiqueta':W.cat}</h2></div>${gs.length?`<div class="bysel">${seg('Ver por',[['','Categoria'],...gs.map(g=>[esc(g.id),esc(g.name)])],by?by.id:'','by')}</div>`:''}${!list.length?`<span class="mut">${W.none}</span>`:by?tagBars(L,by):catBars(list,inc?'inc':'',kind)+'<div class="mut hint">Toca numa categoria para ver as subcategorias e os movimentos.</div>'}</div>
    <div class="card"><div class="ch"><h2>${W.m}</h2></div><div class="mbars">${ms.map(m=>{ const v=byM[m]||0; return `<div class="mb${S.dr.m===m?' on':''}" data-m="${m}" data-tip="${esc(mLabel(m)+': '+eur(v)+(avg?'\n'+(v>=avg?'+':'')+Math.round((v/avg-1)*100)+'% face à média':''))}" role="button" tabindex="0"><i class="${inc?'inc':'exp'}" style="height:${(v/mx*100).toFixed(1)}%"></i><span>${MN[+m.slice(5)-1]}</span></div>`; }).join('')}</div><div class="mut hint">Média: ${eur(avg,0)} por mês.</div></div>
   </div>
   ${drillPanel(D,tx)}
@@ -1161,17 +1163,18 @@ function emptyState(){
 // movimentos com os filtros do ecrã Movimentos (conta, tipo, categoria, mês, pesquisa)
 function movFiltered(D){
   const f=S.f, hit=t=>partsOf(t).some(p=>p.category===f.cat);
-  return D.bank.filter(t=>(!f.acc||t.account===f.acc)&&(!f.kind||t.kind===f.kind)&&(!f.cat||hit(t))&&(!f.m||t.date.startsWith(f.m))&&(!f.q||([t.desc,t.counterparty,t.memo,t.category,t.sub].filter(Boolean).join(' ')).toLowerCase().includes(f.q.toLowerCase())));
+  return D.bank.filter(t=>(!f.acc||t.account===f.acc)&&(!f.kind||t.kind===f.kind)&&(!f.cat||hit(t))&&(!f.m||t.date.startsWith(f.m))&&(!f.tag||tagHit(t,f.tag))&&(!f.q||([t.desc,t.counterparty,t.memo,t.category,t.sub,...allTags(t).map(x=>x.t.name)].filter(Boolean).join(' ')).toLowerCase().includes(f.q.toLowerCase())));
 }
-// tabela limpa para exportar: uma linha por movimento (ou por parte, se estiver dividido), da mais antiga para a mais recente
-const EXP_HEAD=['Data','Conta','Descrição','Notas','Categoria','Subcategoria','Tipo','Valor (€)'];
+// tabela limpa para exportar, com uma coluna por grupo de etiquetas: uma linha por movimento (ou por parte, se estiver dividido), da mais antiga para a mais recente
+const expHead=()=>['Data','Conta','Descrição','Notas','Categoria','Subcategoria','Tipo','Valor (€)',...TG.groups(S.settings).map(g=>g.name)];
 function exportRows(D){
   const out=[];
   for(const t of movFiltered(D).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0)){
     const ps=partsOf(t), notas=[t.counterparty,t.memo].filter(x=>x&&x!==t.desc).join(' · ');
     const nt=[t.offAmt?'Abatida em '+eur(t.offAmt)+' por reembolsos de terceiros':'',t.offA?'Abate de uma despesa':'',notas].filter(Boolean).join(' · ');
     ps.forEach((p,i)=>out.push([t.date,t.account||'',(t.desc||'').replace(/\s+/g,' ').trim(),(ps.length>1?`Parte ${i+1} de ${ps.length}`+(nt?' · ':''):'')+nt,
-      p.category||'',p.sub||'',KINDS[(t.nparts&&neutralKind(p.category,p.sub))||t.kind]||t.kind||'',Math.round(p.amount*100)/100]));
+      p.category||'',p.sub||'',KINDS[(t.nparts&&neutralKind(p.category,p.sub))||t.kind]||t.kind||'',Math.round(p.amount*100)/100,
+      ...TG.groups(S.settings).map(g=>ps.length>1&&neutralKind(p.category,p.sub)?'':TG.of(S.settings,t,g,p).ids.map(id=>TG.name(S.settings,id)).join(', '))]));
   }
   return out;
 }
@@ -1179,11 +1182,11 @@ const csvCell=v=>{ if(typeof v==='number') return String(v).replace('.',','); v=
 const expName=ext=>{ const f=S.f; return 'movimentos-'+(f.m||new Date().toISOString().slice(0,10))+(f.acc?'-'+f.acc.replace(/[^\w-]+/g,'_'):'')+'.'+ext; };
 async function exportMov(D,kind){
   const rows=exportRows(D); if(!rows.length) return toast('Não há movimentos para exportar com estes filtros');
-  if(kind==='csv') return download(expName('csv'),'\ufeff'+[EXP_HEAD,...rows].map(r=>r.map(csvCell).join(';')).join('\r\n'),'text/csv;charset=utf-8');
+  if(kind==='csv') return download(expName('csv'),'\ufeff'+[expHead(),...rows].map(r=>r.map(csvCell).join(';')).join('\r\n'),'text/csv;charset=utf-8');
   await loadXlsx();
-  const ws=XLSX.utils.aoa_to_sheet([EXP_HEAD,...rows.map(r=>{ const [y,m,d]=r[0].split('-').map(Number); return [new Date(Date.UTC(y,m-1,d)),...r.slice(1)]; })],{cellDates:true});
+  const ws=XLSX.utils.aoa_to_sheet([expHead(),...rows.map(r=>{ const [y,m,d]=r[0].split('-').map(Number); return [new Date(Date.UTC(y,m-1,d)),...r.slice(1)]; })],{cellDates:true});
   const n=rows.length+1; for(let i=2;i<=n;i++){ if(ws['A'+i]) ws['A'+i].z='yyyy-mm-dd'; if(ws['H'+i]) ws['H'+i].z='#,##0.00'; }
-  ws['!cols']=[{wch:11},{wch:18},{wch:48},{wch:28},{wch:20},{wch:24},{wch:18},{wch:12}]; ws['!autofilter']={ref:'A1:H'+n};
+  ws['!cols']=[{wch:11},{wch:18},{wch:48},{wch:28},{wch:20},{wch:24},{wch:18},{wch:12},...TG.groups(S.settings).map(()=>({wch:18}))]; ws['!autofilter']={ref:'A1:'+XLSX.utils.encode_col(expHead().length-1)+n};
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Movimentos');
   download(expName('xlsx'),XLSX.write(wb,{bookType:'xlsx',type:'array'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
@@ -1203,16 +1206,16 @@ function fpill(k,label,cur,opts,extra){ const on=cur!=='';
 function vMov(D){
   if(S.sec.mov!=='lista'&&S.sec.mov!=='rever') return vOrg(S.sec.mov);
   const f=S.f, rev=S.sec.mov==='rever', rows=movRows(D), shown=rows.slice(0,S.limit), am=f.acc&&accFind(f.acc);
-  const nRev=D.bank.filter(t=>needsReview(D,t)).length, anyF=f.acc||f.kind||f.cat||f.m||f.q;
+  const nRev=D.bank.filter(t=>needsReview(D,t)).length, anyF=f.acc||f.kind||f.cat||f.m||f.tag||f.q;
   const accs=D.wallet.filter(w=>w.n).sort((x,y)=>x.a.name.localeCompare(y.a.name)).map(w=>[w.a.name,w.a.name]);
   const months=[...new Set(D.bank.map(t=>t.date.slice(0,7)))].sort().reverse().map(m=>[m,mLabel(m)]);
-  const bar=`<div class="fbar movf"><label class="srch">${ico('search')}<input type="search" id="fq" placeholder="Pesquisar descrição, notas ou categoria…" value="${esc(f.q)}" aria-label="Pesquisar"></label>
-   ${fpill('acc','Conta',f.acc,accs)}${fpill('kind','Tipo',f.kind,Object.entries(KINDS))}${fpill('cat','Categoria',f.cat,catGroups().map(c=>[c.name,c.name]))}${fpill('m','Mês',f.m,months.slice(0,36))}
+  const bar=`<div class="fbar movf"><label class="srch">${ico('search')}<input type="search" id="fq" placeholder="Pesquisar descrição, notas, categoria ou etiqueta…" value="${esc(f.q)}" aria-label="Pesquisar"></label>
+   ${fpill('acc','Conta',f.acc,accs)}${fpill('kind','Tipo',f.kind,Object.entries(KINDS))}${fpill('cat','Categoria',f.cat,catGroups().map(c=>[c.name,c.name]))}${tagFilterOpts().length?fpill('tag','Etiqueta',f.tag,tagFilterOpts()):''}${fpill('m','Mês',f.m,months.slice(0,36))}
    ${anyF?'<button type="button" class="lk" id="fclr">Limpar filtros</button>':''}</div>`;
   const days=[]; let cur=null; for(const t of shown){ if(!cur||cur.d!==t.date){ cur={d:t.date,L:[]}; days.push(cur); } cur.L.push(t); }
   const row=t=>{ const a=t.acc&&accById(t.acc), sp=t.nparts&&partsOf(t).length>1;
     const cat=t.offA?`<span class="pill">Abate</span>`:sp?`<button class="b pp spl" title="Editar divisão">${ico('scissors')} Dividida em ${t.nparts}</button>`:catSelect(t.category+SEP+t.sub,'ic');
-    const tags=[t.kind==='transfer'?`<span class="pill">${P.brokerInternal(t)?'Interno da corretora':KINDS.transfer+(noPair(D,t)?' sem par':oldPair(D,t)?' anterior aos extratos':'')}</span>`:'',t.kind==='pass'?`<span class="pill">Terceiros</span>`:'',t.src==='manual'?'<span class="pill">à mão</span>':'',t.offAmt?'<span class="pill">abatida</span>':''].join('');
+    const tags=[t.kind==='transfer'?`<span class="pill">${P.brokerInternal(t)?'Interno da corretora':KINDS.transfer+(noPair(D,t)?' sem par':oldPair(D,t)?' anterior aos extratos':'')}</span>`:'',t.kind==='pass'?`<span class="pill">Terceiros</span>`:'',t.src==='manual'?'<span class="pill">à mão</span>':'',t.offAmt?'<span class="pill">abatida</span>':'',t.offA?'':listTags(t)].join('');
     return `<tr data-id="${esc(t.id)}" class="mr${S.sel.has(t.id)?' sel-on':''}"><td class="cb"><input type="checkbox" class="sel" aria-label="Selecionar" ${S.sel.has(t.id)?'checked':''}></td>
      <td class="ds"><button type="button" class="mopen" title="${esc([t.counterparty,t.memo].filter(Boolean).join(' ')||'Ver detalhes')}">${esc(t.desc.slice(0,70))}</button><small>${a?esc(a.name):esc(t.account||'')}${tags}</small></td>
      <td class="ct">${cat}</td><td class="n ${t.amount>0?'pos':''}" ${t.ccy?`title="${esc(eur(t.amount))} na moeda base"`:''}>${t.amount>0?'+':''}${t.ccy?money(t.amountOrig,t.ccy):eur(t.amount)}</td></tr>`; };
@@ -1223,7 +1226,7 @@ function vMov(D){
   return pageHead(rev?'Por rever':am?esc(f.acc):'Todas as contas',{sub:rev?`${nRev} movimentos sem categoria ou transferências sem par`:am?'Só os movimentos desta conta':'',act:am?`<button class="b pri" id="faman" title="Adicionar um movimento à mão nesta conta">${ico('plus')} Movimento</button>`:'',
     more:[{id:'exp',label:'Exportar CSV',icon:'dl'},{id:'expx',label:'Exportar Excel',icon:'dl'}]})+bar+
   `<div class="mut msum">${rows.length} movimentos · entradas ${eur(sum(rows.filter(t=>t.amount>0),t=>t.amount))} · saídas ${eur(sum(rows.filter(t=>t.amount<0),t=>t.amount))}</div>${table}
-  <div class="bulkbar${S.sel.size?'':' hide'}" id="bulk" role="region" aria-label="Ações para os selecionados"><b id="bcount">${S.sel.size} selecionados</b>${catSelect('','bc',true)}<select class="bk" aria-label="Tipo"><option value="">Manter tipo</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="b pri" id="bapply">Aplicar</button>${rev?'<button class="b" id="bok" title="Manter a categoria e o tipo e tirar de Por rever">Está certo</button>':''}<button class="b" id="bclear">Cancelar</button></div>`;
+  <div class="bulkbar${S.sel.size?'':' hide'}" id="bulk" role="region" aria-label="Ações para os selecionados"><b id="bcount">${S.sel.size} selecionados</b>${catSelect('','bc',true)}<select class="bk" aria-label="Tipo"><option value="">Manter tipo</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="b pri" id="bapply">Aplicar</button>${S.settings.tagGroups.length?'<button class="b" id="btag">Etiquetar</button>':''}${rev?'<button class="b" id="bok" title="Manter a categoria e o tipo e tirar de Por rever">Está certo</button>':''}<button class="b" id="bclear">Cancelar</button></div>`;
 }
 // painel com o detalhe de um movimento: tudo o que não cabe na linha (tipo, notas, dividir, abater, apagar)
 function openMov(D,id){ const t=D.bank.find(x=>x.id===id); if(!t) return; const a=t.acc&&accById(t.acc), can=t.kind==='expense'||t.kind==='income';
@@ -1232,10 +1235,10 @@ function openMov(D,id){ const t=D.bank.find(x=>x.id===id); if(!t) return; const 
    <div class="mamt ${t.amount>0?'pos':''}">${t.amount>0?'+':''}${t.ccy?money(t.amountOrig,t.ccy):eur(t.amount)}</div><div class="mdesc">${esc(t.desc)}</div>
    ${kv('Data',dayLabel(t.date))}${kv('Conta',a?accHtml(a):esc(t.account||''))}${kv('Contraparte',esc(t.counterparty||''))}${kv('Notas',esc(t.memo||''))}${t.ccy?kv('Na moeda base',eur(t.amount)):''}
    ${t.offA?kv('Abate',abCells(D,t).replace(/^<td[^>]*>|<\/td>$/g,'')):`<label class="fl">Categoria${t.nparts&&partsOf(t).length>1?`<div><button class="b spl">${ico('scissors')} Dividida em ${t.nparts}: editar</button></div>`:catSelect(t.category+SEP+t.sub,'ic')}</label>
-   <label class="fl">Tipo<select class="ik">${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${t.kind===k?'selected':''}>${v}</option>`).join('')}</select></label>${t.offAmt?abNote(D,t):''}`}
+   <label class="fl">Tipo<select class="ik">${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${t.kind===k?'selected':''}>${v}</option>`).join('')}</select></label>${t.offAmt?abNote(D,t):''}${tagFields(t)}`}
    <div class="row" style="margin-top:14px">${can&&!t.nparts?`<button class="b spl">${ico('scissors')} Dividir por categorias</button>`:''}${t.amount>0&&!t.offA&&(t.kind==='income'||t.kind==='pass')?`<button class="b abat" title="Este dinheiro é um reembolso de terceiros: desconta-o de uma despesa">Abater numa despesa</button>`:''}${t.src==='manual'?`<button class="b dng mrow">${ico('trash')} Apagar</button>`:''}</div></div>`);
   const q=s=>pb.querySelector(s), save=async()=>{ const ic=q('.ic'), ik=q('.ik'); let c=t.category,s=t.sub; if(ic) [c,s]=splitKey(ic.value); S.settings.overrides[id]={category:c,sub:s,kind:ik?ik.value:t.kind}; await saveSettings(); closePanel(); render(); toast('Movimento atualizado'); };
-  if(q('.ic')) q('.ic').addEventListener('change',save); if(q('.ik')) q('.ik').addEventListener('change',save);
+  bindTagFields(pb,t); if(q('.ic')) q('.ic').addEventListener('change',save); if(q('.ik')) q('.ik').addEventListener('change',save);
   pb.querySelectorAll('.spl').forEach(b=>b.addEventListener('click',()=>{ closePanel(); openSplit(D,id); }));
   if(q('.abat')) q('.abat').addEventListener('click',()=>{ closePanel(); openAbate(D,id); });
   if(q('.abundo')) q('.abundo').addEventListener('click',()=>{ closePanel(); undoAbate(id); });
@@ -1888,10 +1891,12 @@ function bindBanks(on){
   on('.ebacc','change',e=>accPut(e,{accId:e.target.value}));
   on('.ebon','change',e=>accPut(e,{on:e.target.checked}));
 }
-function catCard(c,idx){
+// categoria vizinha do mesmo tipo (as despesas trocam só com despesas), ou -1
+const catNb=(i,d)=>{ const L=S.settings.cats; for(let j=i+d;j>=0&&j<L.length;j+=d) if(L[j].kind===L[i].kind) return j; return -1; };
+function catCard(c,idx){ const nb=d=>catNb(idx,d);
   return `<div class="card" data-ci="${idx}"><div class="row" style="margin-bottom:6px"><input class="cn" value="${esc(c.name)}" ${c.sys?'disabled':''} style="font-weight:600;max-width:200px">
-   <span class="pill">${c.kind==='expense'?'despesa':c.kind==='income'?'rendimento':'sistema'}</span>${c.sys?'':`<button class="b cdel" title="Apagar categoria">Apagar</button>`}</div>
-   <div>${c.subs.map((s,k)=>`<span class="chip"><input class="sn" data-k="${k}" value="${esc(s)}"><button class="b sdel" data-k="${k}" title="Apagar subcategoria" aria-label="Apagar subcategoria">${ico('trash')}</button></span>`).join('')||'<span class="mut">Sem subcategorias.</span>'}</div>
+   <span class="pill">${c.kind==='expense'?'despesa':c.kind==='income'?'rendimento':'sistema'}</span>${c.sys?'':`<button class="b cdel" title="Apagar categoria">Apagar</button>`}<span class="ord"><button class="b ib cup" ${nb(-1)>=0?'':'disabled'} title="Subir" aria-label="Subir ${esc(c.name)}">${ico('up')}</button><button class="b ib cdn" ${nb(1)>=0?'':'disabled'} title="Descer" aria-label="Descer ${esc(c.name)}">${ico('down')}</button></span></div>
+   <div class="subl">${c.subs.map((s,k)=>`<span class="chip"><input class="sn" data-k="${k}" value="${esc(s)}"><button class="b sup" data-k="${k}" ${k?'':'disabled'} title="Subir" aria-label="Subir ${esc(s)}">${ico('up')}</button><button class="b sdn" data-k="${k}" ${k<c.subs.length-1?'':'disabled'} title="Descer" aria-label="Descer ${esc(s)}">${ico('down')}</button><button class="b sdel" data-k="${k}" title="Apagar subcategoria" aria-label="Apagar subcategoria">${ico('trash')}</button></span>`).join('')||'<span class="mut">Sem subcategorias.</span>'}</div>
    <div class="row" style="margin:8px 0 0"><input class="sadd" placeholder="Nova subcategoria"><button class="b sadd-b">Adicionar</button></div></div>`;
 }
 // ---------- contas (Património) ----------
@@ -2130,11 +2135,11 @@ async function addManual(a,row,cat,kind){
   const id='mn-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), order=b.rows.reduce((x,r)=>Math.max(x,r.order||0),0)+1;
   b.rows.push({id,src:'manual',accId:a.id,account:a.name,date:row.date,desc:row.desc,amount:row.amount,order});
   const ds=b.rows.map(r=>r.date).sort(); b.from=ds[0]; b.to=ds.at(-1); b.count=b.rows.length; b.importedAt=b.importedAt||new Date().toISOString();
-  if(cat||kind){ const ck=cat||(kind==='transfer'?['Transferências','Internas']:kind==='pass'?['Transferências','De terceiros']:[OUT,NOCAT]), ct=getCat(ck[0]); S.settings.overrides[id]={category:ck[0],sub:ck[1]||'',kind:kind||(ct&&ct.kind==='income'?'income':ct&&ct.kind==='expense'?'expense':row.amount>0?'income':'expense')}; }
+  if(cat||kind){ const ck=cat||(kind==='transfer'?['Transferências','Internas']:kind==='pass'?['Transferências','De terceiros']:[OUT,NOCAT]), ct=getCat(ck[0]); S.settings.overrides[id]={category:ck[0],sub:ck[1]||'',kind:kind||(ct&&ct.kind==='income'?'income':ct&&ct.kind==='expense'?'expense':row.amount>0?'income':'expense')}; tagNew({...b.rows.at(-1)}); }
   await saveBatch(b); await saveSettings();
 }
 async function delManual(id){
-  const b=S.batches[MANUAL_BATCH]; if(!b) return; b.rows=b.rows.filter(r=>r.id!==id); delete S.settings.overrides[id]; delete S.settings.splits[id]; delete S.settings.offsets[id]; for(const [k,v] of Object.entries(S.settings.offsets)) if(v===id||(v&&v.a===id)) delete S.settings.offsets[k]; S.sel.delete(id);
+  const b=S.batches[MANUAL_BATCH]; if(!b) return; b.rows=b.rows.filter(r=>r.id!==id); delete S.settings.overrides[id]; delete S.settings.splits[id]; delete S.settings.offsets[id]; TG.forget(S.settings,id); for(const [k,v] of Object.entries(S.settings.offsets)) if(v===id||(v&&v.a===id)) delete S.settings.offsets[k]; S.sel.delete(id);
   if(b.rows.length){ const ds=b.rows.map(r=>r.date).sort(); b.from=ds[0]; b.to=ds.at(-1); b.count=b.rows.length; await saveBatch(b); } else await delBatch(MANUAL_BATCH);
   await saveSettings();
 }
@@ -2153,6 +2158,7 @@ async function refreshAccQuotes(){
   render();
 }
 function vOrg(sec){
+  if(sec==='tags') return vTags();
   const u=S.settings.rules||[], cs=S.settings.cats;
   const ix=c=>cs.indexOf(c), grp=(k,t)=>`<h2 style="margin:14px 0 6px">${t}</h2>${cs.filter(c=>c.kind===k).map(c=>catCard(c,ix(c))).join('')||'<div class="mut">Nenhuma.</div>'}`;
   const catsH=`<div class="card"><h2>Nova categoria</h2><div class="row"><input id="ncn" placeholder="Nome, ex.: Habitação"><select id="nck"><option value="expense">Despesa</option><option value="income">Rendimento</option></select><button class="b pri" id="ncadd">Criar</button></div>
@@ -2160,14 +2166,14 @@ function vOrg(sec){
    <div class="row" style="margin:10px 0 0"><button class="b" id="creset">Repor categorias predefinidas</button></div>
    <div class="mut">Volta à lista original e apaga as tuas. As que ainda estiverem em uso por regras ou movimentos ficam, para nenhum movimento perder a categoria.</div></div>
   ${grp('expense','Despesas')}${grp('income','Rendimento')}${grp('other','Sistema (não se apagam)')}`;
-  const rulesH=`${pageHead('Regras automáticas',{sub:'Vence a primeira regra da lista que corresponder. Só correm ao importar ou quando as reaplicas.',act:'<button class="b pri" id="radd">'+ico('plus')+' Nova regra</button>',
+  const rulesH=`${pageHead('Regras automáticas',{sub:'Para a categoria, vence a primeira regra da lista que corresponder. As etiquetas de todas as que corresponderem juntam-se.',act:'<button class="b pri" id="radd">'+ico('plus')+' Nova regra</button>',
     more:[{id:'rall',label:'Reaplicar todas as regras',icon:'redo'},{id:'rdef',label:'Juntar regras predefinidas (no fim)'},'-',{id:'rreset',label:'Repor regras predefinidas',danger:true}]})}
-  <details class="card help"><summary class="mut">Como funcionam as regras</summary><div class="mut" style="margin-top:6px">Cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data…) e aplica-se quando <b>todas</b> ou <b>qualquer</b> delas se cumprem. O texto compara-se sem distinguir maiúsculas nem acentos. <b>A ordem conta:</b> vence a primeira regra da lista que corresponder. <b>As regras só correm quando importas movimentos novos</b> (classificam esses) <b>ou quando carregas num botão ${ico('redo')}</b>. Abrir a app ou editar uma regra não muda a categoria de nenhum movimento já existente.</div></details><div class="mut" id="rmsg"></div>
+  <details class="card help"><summary class="mut">Como funcionam as regras</summary><div class="mut" style="margin-top:6px">Cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data…) e aplica-se quando <b>todas</b> ou <b>qualquer</b> delas se cumprem. O texto compara-se sem distinguir maiúsculas nem acentos. <b>A ordem conta:</b> vence a primeira regra da lista que corresponder. Uma regra pode também pôr etiquetas, ou só etiquetas. <b>As regras correm quando importas movimentos novos.</b> Quando crias, mudas, desligas ou apagas uma regra, a app diz-te que movimentos antigos mudavam e pergunta se os queres atualizar. Os botões ${ico('redo')} voltam a passar as regras à força, e esses mudam também as categorias escolhidas à mão.</div></details><div class="mut" id="rmsg"></div>
   ${(()=>{ const cnt=ruleCounts(); return u.map((r,i)=>{ const ok=ruleValid(r); return `<div class="card" data-i="${i}" style="padding:10px;${r.on===false?'opacity:.55':''}"><div class="row" style="margin-bottom:6px;flex-wrap:nowrap;align-items:flex-start"><span class="pill">#${i+1}</span>
-   <div style="flex:1"><b>${esc(r.name||('Regra '+(i+1)))}</b><div style="font-size:13px;margin-top:2px">Se ${esc(ruleText(r))}</div><div style="font-size:13px">→ ${esc(label(r.category,r.sub))} · ${esc(RK[r.kind]||r.kind)}</div>
-   <div class="mut" style="font-size:12px">${r.on===false?'Desativada':ok?(cnt[i]||0)+' movimentos correspondem (seria a regra vencedora)':'<span class="neg">Condição incompleta ou expressão inválida: a regra não se aplica</span>'}</div></div>
+   <div style="flex:1"><b>${esc(r.name||('Regra '+(i+1)))}</b><div style="font-size:13px;margin-top:2px">Se ${esc(ruleText(r))}</div><div style="font-size:13px">→ ${[r.category?esc(label(r.category,r.sub))+' · '+esc(RK[r.kind]||r.kind):'',TG.groups(S.settings).map(g=>tagPills(g,r.tags||[])).join('')].filter(Boolean).join(' ')||'<span class="neg">sem categoria nem etiqueta</span>'}</div>
+   <div class="mut" style="font-size:12px">${r.on===false?'Desativada':ok?(cnt[i]||0)+' movimentos correspondem'+(r.category?' (seria a regra vencedora)':''):'<span class="neg">Condição incompleta ou expressão inválida: a regra não se aplica</span>'}</div></div>
    <label style="display:inline-flex;gap:4px;align-items:center;font-size:12px"><input type="checkbox" class="ron" ${r.on===false?'':'checked'}>Ativa</label></div>
-   <div class="row" style="margin:0"><button class="b redit">Editar</button><button class="b rup" ${i?'':'disabled'} title="Subir" aria-label="Subir">${ico('up')}</button><button class="b rdn" ${i<u.length-1?'':'disabled'} title="Descer" aria-label="Descer">${ico('down')}</button><button class="b rap" title="Aplicar só esta regra aos movimentos">${ico('redo')} Esta</button><button class="b rfrom" title="Aplicar esta regra e as seguintes">${ico('redo')} A partir daqui</button><button class="b rdup" title="Duplicar">Duplicar</button><button class="b rdel" title="Apagar" aria-label="Apagar">${ico('trash')}</button></div></div>`; }).join('')||'<div class="mut">Sem regras.</div>'; })()}`;
+   <div class="row" style="margin:0"><button class="b redit">Editar</button><button class="b rup" ${i?'':'disabled'} title="Subir" aria-label="Subir">${ico('up')}</button><button class="b rdn" ${i<u.length-1?'':'disabled'} title="Descer" aria-label="Descer">${ico('down')}</button><button class="b rap" title="Aplicar só esta regra aos movimentos">${ico('redo')} Esta</button><button class="b rfrom" title="Aplicar esta regra e as seguintes">${ico('redo')} A partir daqui</button><button class="b rdup" title="Duplicar">Duplicar</button><button class="b rdel" title="Apagar" aria-label="Apagar">${ico('trash')}</button></div></div>`; }).join('')||'<div class="mut">Sem regras.</div>'; })()}${vTagDefs()}`;
   if(sec==='rules') return rulesH;
   return catsH+`
   <h2 style="margin:18px 0 6px">Exportar / importar categorias</h2>
@@ -2401,11 +2407,170 @@ function bindExtra(D,on){
   on('.udel','click',async e=>{ const b=e.currentTarget, id=b.closest('tr').dataset.u; if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Confirmar? (apaga os dados dele)'; return; } try{ await api('users/'+encodeURIComponent(id),{method:'DELETE'}); S.users=null; render(); }catch(err){ toast('Erro: '+err.message); } });
 }
 const confirmBox=t=>window.confirm(t);
+// ---------- etiquetas (contas em tags.js, as mesmas do servidor) ----------
+// partes que contam num movimento dividido: as de Transferências são neutras e não têm etiqueta
+const tagParts=t=>{ if(!t.nparts) return null; const L=partsOf(t).filter(p=>!neutralKind(p.category,p.sub)); return L.length?L:null; };
+const tagsOf=(t,g)=>TG.ofMov(S.settings,t,g,tagParts(t));
+const tagPill=x=>`<span class="tagp c-${esc(x.color||'azul')}">${esc(x.name)}</span>`;
+const tagPills=(g,ids)=>g.tags.filter(x=>ids.includes(x.id)).map(tagPill).join('');
+const allTags=t=>TG.all(S.settings,t,tagParts(t));
+const listTags=t=>allTags(t).filter(x=>x.g.inList).map(x=>tagPill(x.t)).join('');
+// etiquetas das regras num movimento novo
+function tagNew(t){ const r=TG.fromRules(S.settings,RULES,t); if(Object.keys(r).length) TG.setRule(S.settings,t.id,r); }
+// filtro «Etiqueta»: o id da etiqueta, ou «-grupo» para os que não têm nenhuma desse grupo
+function tagHit(t,v){ if(v[0]==='-'){ const g=TG.group(S.settings,v.slice(1)); return !!g&&TG.applies(g,t.kind)&&!tagsOf(t,g).ids.length; } const x=TG.find(S.settings,v); return !!x&&tagsOf(t,x.g).ids.includes(v); }
+const tagFilterOpts=()=>TG.groups(S.settings).flatMap(g=>[...g.tags.map(x=>[x.id,x.name===g.name?x.name:g.name+': '+x.name]),...(g.tags.length?[['-'+g.id,g.name+': sem etiqueta']]:[])]);
+const tagFilterName=v=>(tagFilterOpts().find(o=>o[0]===v)||[0,'Sem etiqueta'])[1];
+const TAG_SRC={hand:'à mão',rule:'da regra',cat:'da categoria'};
+// um seletor por grupo, no detalhe do movimento
+function tagFields(t){
+  return TG.groups(S.settings).filter(g=>TG.applies(g,t.kind)&&(g.multi||g.tags.length)).map(g=>{ const x=tagsOf(t,g), src=x.mixed?'diferente em cada parte':TAG_SRC[x.src]||'', hand=!!(((S.settings.tags[t.id]||{}).hand||{})[g.id]);
+    const head=`<div class="tgh"><span>${esc(g.name)}${src||hand?` <em>${src||'à mão'}</em>`:''}</span>${hand?'<button type="button" class="lk tauto">Voltar ao automático</button>':''}</div>`;
+    if(!g.multi) return `<div class="fl tgf" data-g="${esc(g.id)}">${head}<select class="tsel" aria-label="${esc(g.name)}">${x.mixed?'<option value="*" selected>Várias</option>':''}<option value="" ${!x.mixed&&!x.ids.length?'selected':''}>Sem etiqueta</option>${g.tags.map(o=>`<option value="${esc(o.id)}" ${!x.mixed&&x.ids[0]===o.id?'selected':''}>${esc(o.name)}</option>`).join('')}</select></div>`;
+    return `<div class="fl tgf" data-g="${esc(g.id)}">${head}<div class="tagl">${g.tags.filter(o=>x.ids.includes(o.id)).map(o=>`<span class="tagp c-${esc(o.color)}">${esc(o.name)}<button type="button" class="tdel" data-t="${esc(o.id)}" aria-label="Tirar ${esc(o.name)}">${ico('x')}</button></span>`).join('')}</div>
+     <div class="row" style="margin:0;flex-wrap:nowrap"><input class="tnew" list="tl-${esc(g.id)}" placeholder="Escolhe ou escreve uma nova" autocomplete="off" aria-label="Nova etiqueta em ${esc(g.name)}" style="flex:1;min-width:0"><button type="button" class="b tadd">Pôr</button></div><datalist id="tl-${esc(g.id)}">${g.tags.filter(o=>!x.ids.includes(o.id)).map(o=>`<option value="${esc(o.name)}">`).join('')}</datalist></div>`; }).join(''); }
+function bindTagFields(pb,t){
+  const st=S.settings, G=e=>TG.group(st,e.currentTarget.closest('.tgf').dataset.g), all=(s,ev,fn)=>pb.querySelectorAll(s).forEach(x=>x.addEventListener(ev,fn));
+  const put=async(g,ids)=>{ TG.setHand(st,t.id,g.id,ids); await saveSettings(); const y=pb.scrollTop; render(); openMov(derive(),t.id); const p=document.querySelector('#panel .pb'); if(p) p.scrollTop=y; };
+  all('.tsel','change',e=>{ if(e.target.value!=='*') put(G(e),e.target.value?[e.target.value]:[]); });
+  all('.tauto','click',e=>put(G(e),null));
+  all('.tdel','click',e=>{ const g=G(e), id=e.currentTarget.dataset.t; put(g,tagsOf(t,g).ids.filter(x=>x!==id)); });
+  const add=(g,inp)=>{ const n=inp.value.trim(); if(!n) return inp.focus(); const x=TG.byName(g,n)||TG.addTag(st,g,n); put(g,[...tagsOf(t,g).ids,x.id]); };
+  all('.tadd','click',e=>add(G(e),e.currentTarget.closest('.tgf').querySelector('.tnew')));
+  all('.tnew','keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); add(G(e),e.currentTarget); } });
+}
+// «Etiquetar» os movimentos selecionados: uma escolha por grupo
+function openBulkTags(D){
+  const st=S.settings, L=D.bank.filter(t=>S.sel.has(t.id)); if(!L.length) return;
+  const pb=openPanel('Etiquetar '+L.length+(L.length===1?' movimento':' movimentos'),`${st.tagGroups.filter(g=>g.multi||g.tags.length).map(g=>{ const n=L.filter(t=>TG.applies(g,t.kind)).length;
+    return `<div class="fl tgf" data-g="${esc(g.id)}"><div class="tgh"><span>${esc(g.name)}${n<L.length?` <em>só nas despesas (${n})</em>`:''}</span></div><select class="tb" aria-label="${esc(g.name)}"><option value="">Manter como está</option>${g.multi
+      ?`${g.tags.length?`<optgroup label="Pôr">${g.tags.map(x=>`<option value="+${esc(x.id)}">Pôr ${esc(x.name)}</option>`).join('')}</optgroup><optgroup label="Tirar">${g.tags.map(x=>`<option value="-${esc(x.id)}">Tirar ${esc(x.name)}</option>`).join('')}</optgroup>`:''}`
+      :g.tags.map(x=>`<option value="+${esc(x.id)}">${esc(x.name)}</option>`).join('')}<option value="0">Sem etiqueta</option><option value="auto">Voltar ao automático</option></select>${g.multi?'<input class="tn" placeholder="Ou cria e põe uma nova" autocomplete="off" aria-label="Nova etiqueta">':''}</div>`; }).join('')}
+   <div class="row" style="margin-top:16px"><button class="b pri" id="tbgo">Aplicar</button></div>`);
+  pb.querySelector('#tbgo').addEventListener('click',async()=>{ let any=false;
+    pb.querySelectorAll('.tgf').forEach(el=>{ const g=TG.group(st,el.dataset.g), nn=el.querySelector('.tn'), n=nn&&nn.value.trim(); let v=el.querySelector('.tb').value;
+      if(n) v='+'+(TG.byName(g,n)||TG.addTag(st,g,n)).id; if(!v) return; any=true;
+      for(const t of L){ if(!TG.applies(g,t.kind)) continue; const cur=tagsOf(t,g).ids, id=v.slice(1);
+        if(v==='auto') TG.setHand(st,t.id,g.id,null); else if(v==='0') TG.setHand(st,t.id,g.id,[]); else if(v[0]==='+') TG.setHand(st,t.id,g.id,g.multi?[...cur,id]:[id]); else if(cur.includes(id)) TG.setHand(st,t.id,g.id,cur.filter(x=>x!==id)); } });
+    if(!any) return toast('Escolhe pelo menos uma etiqueta'); S.sel.clear(); closePanel(); await saveSettings(); render(); toast(L.length+(L.length===1?' movimento etiquetado':' movimentos etiquetados')); });
+}
+// ---------- Movimentos › Etiquetas ----------
+function vTags(){
+  const st=S.settings, G=st.tagGroups, n={}; for(const t of derive().bank) for(const x of allTags(t)) n[x.t.id]=(n[x.t.id]||0)+1;
+  const sug=!st.tagDefsOk&&TG.suggested(st).length;
+  return pageHead('Etiquetas',{sub:'Servem para ver os movimentos de outra maneira, além da categoria. Num movimento, ganha o que puseres à mão, depois as regras e depois a subcategoria.',act:`<button class="b pri" id="tgadd">${ico('plus')} Novo grupo</button>`})+
+  (sug?`<div class="warn alrt"><span>${ico('alert')}Há etiquetas sugeridas para ${sug} subcategorias. Só contam depois de as aceitares.</span><button type="button" class="b pp" id="tgsug">Ver ${ico('right')}</button></div>`:'')+
+  (G.map((g,i)=>`<div class="card tgc" data-g="${esc(g.id)}"><div class="ch"><h2>${esc(g.name)}</h2><button class="b ib tgup" ${i?'':'disabled'} title="Subir" aria-label="Subir ${esc(g.name)}">${ico('up')}</button><button class="b ib tgdn" ${i<G.length-1?'':'disabled'} title="Descer" aria-label="Descer ${esc(g.name)}">${ico('down')}</button><button class="b tged">Editar</button></div>
+   <div class="mut tgi">${g.multi?'Várias por movimento':'Uma por movimento'} · ${g.inList?'na lista e no detalhe':'só no detalhe'} · ${g.kinds==='expense'?'só despesas':'qualquer movimento'}</div>
+   ${g.tags.map((x,k)=>`<div class="tgr" data-t="${esc(x.id)}">${tagPill(x)}<span class="mut">${n[x.id]||0} ${n[x.id]===1?'movimento':'movimentos'}</span><button class="b ib tup" ${k?'':'disabled'} title="Subir" aria-label="Subir ${esc(x.name)}">${ico('up')}</button><button class="b ib tdn" ${k<g.tags.length-1?'':'disabled'} title="Descer" aria-label="Descer ${esc(x.name)}">${ico('down')}</button><button class="b ted">Editar</button></div>`).join('')||'<div class="mut">Ainda sem etiquetas. Cria a primeira aqui em baixo ou no detalhe de um movimento.</div>'}
+   <div class="row" style="margin:10px 0 0"><input class="tgn" placeholder="Nova etiqueta" aria-label="Nova etiqueta em ${esc(g.name)}"><button class="b tgnb">Adicionar</button></div></div>`).join('')||emptyBox('Sem grupos de etiquetas','Cria um grupo, por exemplo «Prioridade» ou «Viagens», e as etiquetas dentro dele.',''));
+}
+function openTagGroup(gid){
+  const st=S.settings, g=gid?TG.group(st,gid):null, o=g||{name:'',multi:false,inList:true,kinds:'expense'}, sel=(id,l,opts,cur,h)=>`<label class="fl">${l}<select id="${id}">${opts.map(([v,t])=>`<option value="${v}" ${v===cur?'selected':''}>${t}</option>`).join('')}</select>${h?`<small>${h}</small>`:''}</label>`;
+  const pb=openPanel(g?'Editar grupo':'Novo grupo',`<div class="mdet"><label class="fl" style="margin-top:0">Nome<input id="gn" value="${esc(o.name)}" placeholder="ex.: Viagens"></label>
+   ${sel('gm','Quantas por movimento',[['1','Só uma'],['n','Várias']],o.multi?'n':'1',g&&g.multi?'Se passares para «Só uma», nos movimentos com várias conta só uma delas.':'')}
+   ${sel('gl','Onde aparece',[['1','Na lista de movimentos e no detalhe'],['0','Só no detalhe']],o.inList?'1':'0')}
+   ${sel('gk','A que movimentos se aplica',[['expense','Só despesas'],['all','Qualquer movimento']],o.kinds)}
+   <div class="row" style="margin-top:16px"><button class="b pri" id="gs">Guardar</button>${g?`<button class="b dng" id="gd">${ico('trash')} Apagar grupo</button>`:''}</div></div>`), q=s=>pb.querySelector(s);
+  q('#gs').addEventListener('click',async()=>{ const n=q('#gn').value.trim(), ex=n&&TG.groupByName(st,n); if(!n||(ex&&ex!==g)) return toast('Escolhe um nome novo para o grupo');
+    const v={name:n,multi:q('#gm').value==='n',inList:q('#gl').value==='1',kinds:q('#gk').value}; if(g) Object.assign(g,v); else TG.addGroup(st,v); closePanel(); await saveSettings(); render(); });
+  if(q('#gd')) q('#gd').addEventListener('click',async()=>{ const us=g.tags.map(x=>TG.usage(st,x.id)), m=sum(us,x=>x.movs), r=sum(us,x=>x.rules), d=sum(us,x=>x.defs);
+    if(!confirmBox(`Apagar o grupo «${g.name}» e as suas ${g.tags.length} etiquetas?`+tagUse({movs:m,rules:r,defs:d}))) return; TG.delGroup(st,g.id); if(S.by===g.id) S.by=''; S.f.tag=''; closePanel(); await saveSettings(); render(); toast('Grupo apagado'); });
+}
+const tagUse=u=>u.movs||u.rules||u.defs?`\n\nEm uso em ${u.movs} movimentos (à mão ou por regra), ${u.rules} regras e ${u.defs} subcategorias. As regras que só põem etiquetas apagadas também se apagam.`:'\n\nNão está em uso.';
+function openTag(gid,tid){
+  const st=S.settings, g=TG.group(st,gid), x=g&&g.tags.find(y=>y.id===tid); if(!x) return; let col=x.color, u=TG.usage(st,tid);
+  const pb=openPanel('Editar etiqueta',`<div class="mdet"><label class="fl" style="margin-top:0">Nome<input id="tn" value="${esc(x.name)}"></label>
+   <div class="fl">Cor<div class="colpick">${TG.COLORS.map(k=>`<button type="button" class="colb c-${k} ${k===col?'on':''}" data-k="${k}" title="${esc(COLORS[k][0])}" aria-label="${esc(COLORS[k][0])}" aria-pressed="${k===col}"></button>`).join('')}</div></div>
+   <div class="row" style="margin-top:16px"><button class="b pri" id="ts">Guardar</button><button class="b dng" id="td">${ico('trash')} Apagar</button></div>
+   ${g.tags.length>1?`<label class="fl" style="border-top:1px solid var(--line);padding-top:14px;margin-top:18px">Juntar a outra etiqueta<span class="row" style="margin:0;flex-wrap:nowrap"><select id="tm">${g.tags.filter(y=>y!==x).map(y=>`<option value="${esc(y.id)}">${esc(y.name)}</option>`).join('')}</select><button type="button" class="b" id="tmb">Juntar</button></span><small>«${esc(x.name)}» desaparece, e tudo o que a tinha passa a ter a outra.</small></label>`:''}</div>`), q=s=>pb.querySelector(s);
+  pb.querySelectorAll('.colb').forEach(b=>b.addEventListener('click',()=>{ col=b.dataset.k; pb.querySelectorAll('.colb').forEach(y=>{ y.classList.toggle('on',y===b); y.setAttribute('aria-pressed',y===b); }); }));
+  const done=async m=>{ closePanel(); await saveSettings(); render(); if(m) toast(m); };
+  q('#ts').addEventListener('click',()=>{ const n=q('#tn').value.trim(), ex=n&&TG.byName(g,n); if(!n||(ex&&ex!==x)) return toast('Nome vazio ou já existe neste grupo'); x.name=n; x.color=col; done(); });
+  q('#td').addEventListener('click',()=>{ if(!confirmBox(`Apagar a etiqueta «${x.name}»?`+tagUse(u))) return; TG.delTag(st,tid); if(S.f.tag===tid) S.f.tag=''; done('Etiqueta apagada'); });
+  if(q('#tmb')) q('#tmb').addEventListener('click',()=>{ const to=q('#tm').value; if(!confirmBox(`Juntar «${x.name}» a «${TG.name(st,to)}»?`)) return; TG.mergeTag(st,tid,to); if(S.f.tag===tid) S.f.tag=''; done('Etiquetas juntas'); });
+}
+// ---------- Movimentos › Regras › Por omissão: as etiquetas que cada subcategoria dá ----------
+const defGroups=c=>TG.groups(S.settings).filter(g=>g.tags.length&&(g.kinds!=='expense'||c.kind!=='income'));
+function vTagDefs(){
+  const st=S.settings, sug=st.tagDefsOk?[]:TG.suggested(st), D=st.tagDefs, cats=catGroups().filter(c=>c.name!==TRF&&defGroups(c).length);
+  const by={}; for(const x of sug) (by[x.tag]||(by[x.tag]=[])).push(x.sub);
+  const pills=(c,s)=>{ const L=D[c.name+SEP+s]||[]; return defGroups(c).map(g=>tagPills(g,L)).join('')||'<span class="mut">Sem etiqueta</span>'; };
+  return `<div id="defs" style="margin-top:26px">${pageHead('Por omissão',{sub:'Etiquetas que cada subcategoria dá aos seus movimentos, antigos e novos, quando nem tu nem uma regra escolheram outra.'})}</div>
+  ${sug.length?`<div class="card"><h2>Sugestões para começar</h2>${Object.keys(TG.SUGGEST).filter(id=>by[id]).map(id=>[id,by[id]]).map(([id,L])=>`<div class="sgr">${tagPill(TG.find(st,id).t)}<span>${L.map(esc).join(', ')}</span></div>`).join('')}<div class="row" style="margin:12px 0 0"><button class="b pri" id="dfok">Usar estas</button><button class="b" id="dfno">Não usar</button><span class="mut">Podes mudar cada uma depois.</span></div></div>`:''}
+  ${cats.map(c=>{ const subs=[...c.subs,''], n=subs.filter(s=>(D[c.name+SEP+s]||[]).length).length;
+    return `<details class="card defc" data-c="${esc(c.name)}" ${S.open.has('def'+SEP+c.name)?'open':''}><summary><b>${esc(c.name)}</b><span class="mut">${n?n+' de '+subs.length+' com etiqueta':'sem etiquetas'} ${ico('down')}</span></summary>${subs.map(s=>`<button type="button" class="defr" data-s="${esc(s)}"><span>${esc(s||'(geral)')}</span><span class="tagl">${pills(c,s)}</span>${ico('right')}</button>`).join('')}</details>`; }).join('')}`;
+}
+function openDef(cn,s){
+  const st=S.settings, c=getCat(cn); if(!c) return; const L=st.tagDefs[cn+SEP+s]||[];
+  const pb=openPanel(label(cn,s||'(geral)'),`<div class="mdet">${defGroups(c).map((g,i)=>g.multi?`<div class="fl" ${i?'':'style="margin-top:0"'}>${esc(g.name)}<div class="tagl">${g.tags.map(x=>`<label class="tck"><input type="checkbox" class="dfx" value="${esc(x.id)}" ${L.includes(x.id)?'checked':''}>${tagPill(x)}</label>`).join('')}</div></div>`
+    :`<label class="fl" ${i?'':'style="margin-top:0"'}>${esc(g.name)}<select class="dfx"><option value="">Sem etiqueta</option>${g.tags.map(x=>`<option value="${esc(x.id)}" ${L.includes(x.id)?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`).join('')}
+   <div class="row" style="margin-top:16px"><button class="b pri" id="dfs">Guardar</button></div></div>`);
+  pb.querySelector('#dfs').addEventListener('click',async()=>{ const ids=[...pb.querySelectorAll('.dfx')].filter(e=>e.type!=='checkbox'||e.checked).map(e=>e.value).filter(Boolean); TG.setDef(st,cn,s,ids); closePanel(); await saveSettings(); render(); });
+}
+function bindTags(D,on){
+  const st=S.settings, gid=e=>e.currentTarget.closest('.tgc').dataset.g, tid=e=>e.currentTarget.closest('.tgr').dataset.t, done=async()=>{ await saveSettings(); render(); };
+  on('#btag','click',()=>openBulkTags(D));
+  on('#tgadd','click',()=>openTagGroup(null)); on('.tged','click',e=>openTagGroup(gid(e))); on('.ted','click',e=>openTag(gid(e),tid(e)));
+  const mvG=d=>e=>{ if(TG.move(st.tagGroups,st.tagGroups.findIndex(g=>g.id===gid(e)),d)) done(); }; on('.tgup','click',mvG(-1)); on('.tgdn','click',mvG(1));
+  const mvT=d=>e=>{ const g=TG.group(st,gid(e)); if(TG.move(g.tags,g.tags.findIndex(x=>x.id===tid(e)),d)) done(); }; on('.tup','click',mvT(-1)); on('.tdn','click',mvT(1));
+  const add=e=>{ const g=TG.group(st,gid(e)), n=e.currentTarget.closest('.tgc').querySelector('.tgn').value.trim(); if(!n||TG.byName(g,n)) return toast('Etiqueta vazia ou já existe neste grupo'); TG.addTag(st,g,n); done(); };
+  on('.tgnb','click',add); on('.tgn','keydown',e=>{ if(e.key==='Enter') add(e); });
+  on('#tgsug,#bysug','click',()=>{ go('mov','rules'); const el=$('#defs'); if(el) el.scrollIntoView({block:'start'}); });
+  on('#dfok','click',async()=>{ const n=TG.acceptSuggested(st); await done(); toast(n+' subcategorias com etiqueta'); }); on('#dfno','click',()=>{ st.tagDefsOk=true; done(); });
+  on('.defc','toggle',e=>{ const k='def'+SEP+e.currentTarget.dataset.c; e.currentTarget.open?S.open.add(k):S.open.delete(k); });
+  on('.defr','click',e=>openDef(e.currentTarget.closest('.defc').dataset.c,e.currentTarget.dataset.s));
+  on('.by','click',e=>{ S.by=e.currentTarget.dataset.v; S.dr.cat=S.dr.sub=S.dr.tag=null; if(!S.dr.m) S.dr.kind=S.dr.from=null; render(); });
+  const tbGo=el=>{ const v=el.dataset.tag, d=S.dr; if(d.tag===v){ d.tag=null; d.kind=null; } else { d.tag=v; d.kind='expense'; d.cat=d.sub=null; d.from='expense'; } if(!d.tag&&d.m){ d.kind='expense'; d.from='month'; } S.drLim=300; S.scrollDr=true; if(!drActive()) d.from=null; render(); };
+  on('.bar.tbar','click',e=>tbGo(e.currentTarget)); on('.bar.tbar','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); tbGo(e.currentTarget); } });
+}
+// barras das Despesas por etiqueta de um grupo
+function tagBars(L,g){
+  const T=TG.totals(S.settings,g,L.map(t=>({t,parts:partsOf(t)}))).map(o=>({...o,v:-o.total})), tot=-sum(L,t=>t.amount), max=Math.max(1,...T.map(o=>o.v));
+  const sug=!S.settings.tagDefsOk&&T.every(o=>!o.id)&&TG.suggested(S.settings).length;
+  return T.map(o=>{ const v=o.id||'-'+g.id, x=g.tags.find(y=>y.id===o.id); return `<div class="bar clk tbar${S.dr.tag===v?' on':''}" role="button" tabindex="0" data-tag="${esc(v)}" data-tip="${esc(o.name+': '+eur(o.v)+'\nToca para ver os movimentos')}"><span>${esc(o.name)}</span><span class="t c-${esc(x?x.color:'cinzento')}"><i style="background:var(--ac);width:${Math.max(0,o.v/max*100).toFixed(1)}%"></i></span><span class="n" style="text-align:right">${eur(o.v,0)}<small>${tot>0?Math.round(o.v/tot*100)+'%':''}</small></span></div>`; }).join('')
+   +(sug?'<div class="mut hint">Ainda sem etiquetas. <button type="button" class="lk" id="bysug">Ver as sugestões por subcategoria</button></div>':'')
+   +`<div class="mut hint">Toca numa etiqueta para ver os movimentos.${g.multi?' Um movimento com várias etiquetas conta em cada uma, por isso a soma pode passar o total.':''}</div>`;
+}
+// ---------- mudar regras: guarda e pergunta se é para atualizar os movimentos que já cá estão ----------
+// Compara o que as regras diziam antes com o que dizem agora. A categoria só muda nos movimentos classificados por
+// regras; as etiquetas só mudam nas que vieram de regras. O que foi posto à mão nunca muda, nem os abates.
+const byRules=(L,t)=>{ const r=L.find(x=>x.category&&x.test(t)); return r?ruleRes(r,t):{category:OUT,sub:NOCAT,kind:t.amount>0?'income':'expense',none:true}; };
+const sameCls=(a,b)=>a.category===b.category&&(a.sub||'')===(b.sub||'')&&a.kind===b.kind;
+function ruleDiff(old){
+  const st=S.settings, out=[];
+  for(const t of derive().bank){ if(st.offsets[t.id]) continue; const ov=st.overrides[t.id], c={t};
+    if(ov&&ov.auto&&!t.hint){ const a=byRules(old,t), b=byRules(RULES,t); if(!sameCls(a,b)&&!sameCls(b,ov)) c.cat=b; }
+    const ta=TG.fromRules(st,old,t), tb=TG.fromRules(st,RULES,t); if(!TG.same(ta,tb)&&!TG.same(TG.stored(st,t.id),tb)){ c.tags=tb; c.seen=TG.changes(st,t,tb); }
+    if(c.cat||c.tags) out.push(c); }
+  return out;
+}
+async function changeRules(mut,msg){
+  const old=S.settings.rules.map(compile).filter(Boolean); mut(); await saveSettings(); const ch=ruleDiff(old), n=ch.filter(c=>c.cat||c.seen).length; render();
+  if(n) askRules(ch,n); else if(msg) toast(msg);
+}
+function askRules(ch,n){
+  document.querySelectorAll('.modal').forEach(m=>m.remove());
+  const st=S.settings, vis=ch.filter(c=>c.cat||c.seen), lost=ch.filter(c=>c.cat&&c.cat.none).length, m=document.createElement('div'); m.className='modal';
+  const tagTxt=(t,r)=>TG.groups(st).flatMap(g=>{ const a=TG.of(st,{...t,ruleTags:TG.stored(st,t.id)},g).ids, b=TG.of(st,{...t,ruleTags:r},g).ids; return a.join()===b.join()?[]:[[tagPills(g,a)||esc(g.name)+': sem etiqueta',tagPills(g,b)||esc(g.name)+': sem etiqueta']]; });
+  const ex=c=>[...(c.cat?[[esc(label(c.t.category,c.t.sub)),esc(label(c.cat.category,c.cat.sub))+(c.cat.kind!==c.t.kind?' · '+esc(KINDS[c.cat.kind]):'')]]:[]),...(c.seen?tagTxt(c.t,c.tags):[])].map(([a,b])=>`<div>${a} ${ico('right')} <b>${b}</b></div>`).join('');
+  m.innerHTML=`<div class="card" role="dialog" aria-modal="true" aria-label="Atualizar os movimentos antigos?"><h2>Atualizar os movimentos antigos?</h2>
+   <p style="margin:0 0 10px">A regra está guardada. Com esta alteração, <b>${n}</b> ${n===1?'movimento que já tens mudava':'movimentos que já tens mudavam'}:</p>
+   <div class="rex">${vis.slice(0,6).map(c=>`<div class="rx"><div class="mut">${fdate(c.t.date)} · ${esc(c.t.desc.slice(0,44))} · ${eur(c.t.amount)}</div>${ex(c)}</div>`).join('')}${n>6?`<div class="mut">e mais ${n-6}…</div>`:''}</div>
+   ${lost?`<div class="warn" style="margin:10px 0">${lost===1?'1 deles fica':lost+' deles ficam'} em ${esc(label(OUT,NOCAT))}, porque nenhuma outra regra ${lost===1?'o':'os'} apanha.</div>`:''}
+   <div class="mut" style="font-size:13px">O que classificaste ou etiquetaste à mão não muda.</div>
+   <div class="row" style="margin:14px 0 0"><button class="b pri" id="rqy">Atualizar</button><button class="b" id="rqn">Só nos próximos</button></div></div>`;
+  document.body.appendChild(m);
+  m.querySelector('#rqn').onclick=()=>{ m.remove(); toast('Regra guardada. Só vale para os próximos movimentos.'); };
+  m.querySelector('#rqy').onclick=async()=>{ m.remove(); for(const c of ch){ if(c.cat) S.settings.overrides[c.t.id]={category:c.cat.category,sub:c.cat.sub,kind:c.cat.kind,auto:true}; if(c.tags) TG.setRule(S.settings,c.t.id,c.tags); }
+    await saveSettings(); render(); toast(n+(n===1?' movimento atualizado':' movimentos atualizados')); };
+  m.querySelector('#rqy').focus();
+}
 // ---------- editor de regras ----------
 const RK={expense:'Despesa',income:'Rendimento',transfer:'Transf. própria',pass:'Terceiros (neutro)',sign:'Auto (pelo sinal)'};
 function openRule(i,pos){ const r=i>=0?JSON.parse(JSON.stringify(S.settings.rules[i])):{name:'',on:true,match:'all',conds:[{f:'text',op:'contains',v:['']}],category:'',sub:'',kind:'expense'}; S.redit={i,pos:pos||'end',r}; renderRule(); }
 function rulePreview(re){ const c=compile({...re,on:true}); if(!c) return {n:0,ex:[],shad:0};
-  const rows=derive().bank.filter(t=>c.test(t)), i=S.redit.i, before=RULES.filter(x=>i<0?(S.redit.pos==='end'):x.idx<i);
+  const rows=derive().bank.filter(t=>c.test(t)), i=S.redit.i, before=re.category?RULES.filter(x=>x.category&&(i<0?S.redit.pos==='end':x.idx<i)):[];
   return {n:rows.length, shad:rows.filter(t=>before.some(x=>x.test(t))).length, ex:rows.slice(0,6)}; }
 function pvHtml(r){ if(!ruleValid(r)) return 'Completa as condições para ver quantos movimentos apanha.'; const pv=rulePreview(r);
   return `<b>${pv.n}</b> movimentos cumprem as condições.${pv.shad?` <b>${pv.shad}</b> deles já são apanhados por uma regra acima desta, que vence.`:''}${pv.ex.length?'<div style="margin-top:4px;font-size:12px">'+pv.ex.map(t=>esc(fdate(t.date)+' · '+t.desc.slice(0,38)+' · '+eur(t.amount))).join('<br>')+(pv.n>pv.ex.length?'<br>…':'')+'</div>':''}`; }
@@ -2414,7 +2579,8 @@ function renderRule(){
   const val=(c,j,ty)=>{ const v=(c.v||[])[j]??''; if(ty==='a') return `<select class="cv" data-j="${j}"><option value="">— conta —</option>${accs.map(a=>`<option ${a===v?'selected':''}>${esc(a)}</option>`).join('')}</select>`;
     if(ty==='dt') return `<input type="date" class="cv" data-j="${j}" value="${esc(v)}">`; if(ty==='n') return `<input class="cv" data-j="${j}" inputmode="decimal" value="${esc(v)}" placeholder="€ / n.º" style="width:90px">`;
     return `<input class="cv" data-j="${j}" value="${esc(c.op==='regex'?v:(c.v||[]).join('; '))}" placeholder="${c.op==='regex'?'ex.: UBER|BOLT':'ex.: UBER; BOLT'}" style="flex:1;min-width:150px">`; };
-  const ok=ruleValid(r)&&r.category, m=document.createElement('div'); m.className='modal';
+  const okR=()=>ruleValid(r)&&(r.category||(r.tags||[]).length), hint='Falta completar condições, ou escolher a categoria ou uma etiqueta.', tgs=TG.groups(S.settings).filter(g=>g.tags.length);
+  const ok=okR(), m=document.createElement('div'); m.className='modal';
   m.innerHTML=`<div class="card"><h2>${ed.i>=0?'Editar regra #'+(ed.i+1):'Nova regra'}</h2>
    <div class="row"><input id="rn" placeholder="Nome (opcional), ex.: Supermercados" value="${esc(r.name||'')}" style="flex:1"></div>
    <div class="row"><span>Se</span><select id="rmatch"><option value="all" ${r.match!=='any'?'selected':''}>todas</option><option value="any" ${r.match==='any'?'selected':''}>qualquer uma</option></select><span>das condições se cumprirem:</span></div>
@@ -2423,38 +2589,42 @@ function renderRule(){
      ${r.conds.length>1?'<button class="b cdl" title="Tirar condição" aria-label="Tirar condição">'+ico('x')+'</button>':''}<span class="neg cinc" style="font-size:12px">${condTest(c)?'':'incompleta'}</span></div>`; }).join('')}
    <div class="row"><button class="b" id="cadd">+ Condição</button><span class="mut" style="font-size:12px">No texto, separa vários valores com ; (basta um).</span></div>
    <h2 style="margin:12px 0 6px">Então</h2>
-   <div class="row"><span>categoria</span>${catSelect(r.category?r.category+SEP+(r.sub||''):'','recat',true)}<span>tipo</span><select id="rekind">${Object.entries(RK).map(([k,l])=>`<option value="${k}" ${r.kind===k?'selected':''}>${l}</option>`).join('')}</select></div>
+   <div class="row"><span>categoria</span>${catSelect(r.category?r.category+SEP+(r.sub||''):'','recat',true).replace('— escolher —','— não mudar —')}${r.category?`<span>tipo</span><select id="rekind">${Object.entries(RK).map(([k,l])=>`<option value="${k}" ${r.kind===k?'selected':''}>${l}</option>`).join('')}</select>`:''}</div>
+   ${tgs.length?`<div class="row rtags"><span>etiquetas</span>${tgs.map(g=>{ const has=g.tags.filter(x=>(r.tags||[]).includes(x.id)); return g.multi?`${has.map(x=>`<span class="tagp c-${esc(x.color)}">${esc(x.name)}<button type="button" class="rtx" data-t="${esc(x.id)}" aria-label="Tirar ${esc(x.name)}">${ico('x')}</button></span>`).join('')}${has.length<g.tags.length?`<select class="rtm" aria-label="${esc(g.name)}"><option value="">${esc(g.name)}: juntar…</option>${g.tags.filter(x=>!has.includes(x)).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select>`:''}`:`<select class="rts" data-g="${esc(g.id)}" aria-label="${esc(g.name)}"><option value="">${esc(g.name)}: não mudar</option>${g.tags.map(x=>`<option value="${esc(x.id)}" ${has.includes(x)?'selected':''}>${esc(x.name)}</option>`).join('')}</select>`; }).join('')}</div>`:''}
    ${ed.i<0?`<div class="row"><span>Pôr a regra</span><select id="repos"><option value="top" ${ed.pos==='top'?'selected':''}>no início da lista</option><option value="end" ${ed.pos!=='top'?'selected':''}>no fim da lista</option></select></div>`:''}
    <div class="warn" id="rpv" style="margin:8px 0">${pvHtml(r)}</div>
-   <div class="row"><button class="b pri" id="rsave" ${ok?'':'disabled'}>Guardar</button><button class="b" id="rsave2" ${ok?'':'disabled'}>Guardar e aplicar já</button><button class="b" id="rcancel">Cancelar</button><span class="mut" id="rhint" style="font-size:12px">${ok?'':'Falta completar condições ou escolher a categoria.'}</span></div></div>`;
+   <div class="row"><button class="b pri" id="rsave" ${ok?'':'disabled'}>Guardar</button><button class="b" id="rcancel">Cancelar</button><span class="mut" id="rhint" style="font-size:12px">${ok?'':hint}</span></div></div>`;
   document.body.appendChild(m);
   const q=(sel,ev,fn)=>m.querySelectorAll(sel).forEach(e=>e.addEventListener(ev,fn)), ck=e=>r.conds[+e.target.closest('.cond').dataset.k];
   q('#rn','input',e=>{ r.name=e.target.value; }); q('#rmatch','change',e=>{ r.match=e.target.value; renderRule(); });
   q('.cf','change',e=>{ const c=ck(e), oldTy=FIELDS[c.f][1]; c.f=e.target.value; const ty=FIELDS[c.f][1]; if(ty!==oldTy){ c.op=OPS[ty][0][0]; c.v=[]; } renderRule(); });
   q('.cop','change',e=>{ const c=ck(e); c.op=e.target.value; renderRule(); });
-  let tmr=null; const live=()=>{ clearTimeout(tmr); tmr=setTimeout(()=>{ if(!m.isConnected||!S.redit) return; const okk=ruleValid(r)&&r.category; m.querySelector('#rpv').innerHTML=pvHtml(r); m.querySelector('#rsave').disabled=!okk; m.querySelector('#rsave2').disabled=!okk; m.querySelector('#rhint').textContent=okk?'':'Falta completar condições ou escolher a categoria.'; m.querySelectorAll('.cond').forEach(el=>{ el.querySelector('.cinc').textContent=condTest(r.conds[+el.dataset.k])?'':'incompleta'; }); },250); };
+  let tmr=null; const live=()=>{ clearTimeout(tmr); tmr=setTimeout(()=>{ if(!m.isConnected||!S.redit) return; const okk=okR(); m.querySelector('#rpv').innerHTML=pvHtml(r); m.querySelector('#rsave').disabled=!okk; m.querySelector('#rhint').textContent=okk?'':hint; m.querySelectorAll('.cond').forEach(el=>{ el.querySelector('.cinc').textContent=condTest(r.conds[+el.dataset.k])?'':'incompleta'; }); },250); };
   const setV=e=>{ const c=ck(e), j=+e.target.dataset.j, ty=FIELDS[c.f][1], v=e.target.value; if(ty==='t'&&c.op!=='regex') c.v=v.split(';').map(x=>x.trim()).filter(Boolean); else { c.v=c.v||[]; c.v[j]=v.trim(); } live(); };
   q('.cv','input',setV); q('.cv','change',setV);
   q('.cdl','click',e=>{ r.conds.splice(+e.target.closest('.cond').dataset.k,1); renderRule(); });
   q('#cadd','click',()=>{ r.conds.push({f:'text',op:'contains',v:[]}); renderRule(); });
   q('.recat','change',e=>{ if(e.target.value){ [r.category,r.sub]=splitKey(e.target.value); } else { r.category=''; r.sub=''; } renderRule(); });
+  const setT=(drop,add)=>{ r.tags=[...(r.tags||[]).filter(x=>!drop.includes(x)),...(add?[add]:[])]; if(!r.tags.length) delete r.tags; renderRule(); };
+  q('.rts','change',e=>setT(TG.group(S.settings,e.target.dataset.g).tags.map(x=>x.id),e.target.value)); q('.rtm','change',e=>setT([],e.target.value)); q('.rtx','click',e=>setT([e.currentTarget.dataset.t]));
   q('#rekind','change',e=>{ r.kind=e.target.value; renderRule(); }); q('#repos','change',e=>{ ed.pos=e.target.value; renderRule(); });
   q('#rcancel','click',()=>{ S.redit=null; renderRule(); });
-  const save=async apply=>{ clearTimeout(tmr); if(!(ruleValid(r)&&r.category)) return; r.name=(r.name||'').trim(); let idx=ed.i; if(ed.i>=0) S.settings.rules[ed.i]=r; else if(ed.pos==='top'){ S.settings.rules.unshift(r); idx=0; } else { S.settings.rules.push(r); idx=S.settings.rules.length-1; }
-    S.redit=null; renderRule(); await saveSettings(); let n=null; if(apply){ n=applyRules('one',idx); await saveSettings(); } render(); toast(apply?'Regra guardada e aplicada: '+n+' movimentos alterados':'Regra guardada. Só muda movimentos quando a aplicares (botões Reaplicar) ou em importações novas.'); };
-  q('#rsave','click',()=>save(false)); q('#rsave2','click',()=>save(true));
+  q('#rsave','click',async()=>{ clearTimeout(tmr); if(!okR()) return; r.name=(r.name||'').trim(); S.redit=null; renderRule();
+    await changeRules(()=>{ const L=S.settings.rules; if(ed.i>=0) L[ed.i]=r; else if(ed.pos==='top') L.unshift(r); else L.push(r); },'Regra guardada. Nenhum movimento antigo muda.'); });
 }
 // ---------- aplicar regras agora ----------
 function applyRules(mode,i){
-  rebuildRules(); const st=S.settings, rows=mergedRows().filter(r=>r.src!=='degiro'&&!r.hint); let n=0;
-  for(const t of rows){ const before=classify(t), text=txText(t); let r=null;
-    if(mode==='one') r=RULES.find(x=>x.idx===i&&x.test(t)); else r=RULES.find(x=>x.idx>=(mode==='all'?0:i)&&x.test(t));
-    if(!r) continue;
+  rebuildRules(); const st=S.settings, use=RULES.filter(x=>mode==='all'||(mode==='one'?x.idx===i:x.idx>=i)); let n=0;
+  for(const t of derive().bank){ if(st.offsets[t.id]) continue; const before=classify(t), r=t.hint?null:use.find(x=>x.category&&x.test(t));
+    // etiquetas: com todas as regras, ficam as que elas dizem; com algumas, juntam-se às que lá estavam. As postas à mão não mudam
+    const nt=TG.fromRules(st,use,t); if(mode!=='all') for(const [g,L] of Object.entries(TG.stored(st,t.id))) if(!nt[g]) nt[g]=L; else if((TG.group(st,g)||{}).multi) nt[g]=[...new Set([...L,...nt[g]])];
+    const tch=TG.changes(st,t,nt); if(!TG.same(TG.stored(st,t.id),nt)) TG.setRule(st,t.id,nt);
+    if(!r){ if(tch) n++; continue; }
     st.overrides[t.id]={...ruleRes(r,t),auto:true};
-    const after=classify(t); if(after.category!==before.category||after.sub!==before.sub||after.kind!==before.kind) n++; }
+    const after=classify(t); if(after.category!==before.category||after.sub!==before.sub||after.kind!==before.kind||tch) n++; }
   return n;
 }
-function ruleCounts(){ const c={}; for(const t of mergedRows()){ if(t.src==='degiro'||t.hint) continue; const r=RULES.find(x=>x.test(t)); if(r) c[r.idx]=(c[r.idx]||0)+1; } return c; }
+function ruleCounts(){ const c={}, tg=RULES.filter(x=>!x.category); for(const t of derive().bank){ const r=t.hint?null:RULES.find(x=>x.category&&x.test(t)); if(r) c[r.idx]=(c[r.idx]||0)+1; for(const x of tg) if(x.test(t)) c[x.idx]=(c[x.idx]||0)+1; } return c; }
 // ---------- divisão de transações ----------
 function openSplit(D,id){
   const t=D.bank.find(x=>x.id===id); if(!t) return;
@@ -2535,7 +2705,7 @@ IC.invs=IC.inv; IC.mais='<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12"
 // chaves internas: inv = Património, invs = Investimentos
 const NAV=[['resumo','Resumo'],['mov','Movimentos'],['inv','Património'],['invs','Investimentos'],['imp','Importar']];
 const NAV_IC={resumo:'resumo',mov:'mov',inv:'pat',invs:'invs',imp:'imp',def:'def'};
-const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rendimentos']],mov:[['lista','Todos'],['rever','Por rever'],['cat','Categorias'],['rules','Regras']],
+const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rendimentos']],mov:[['lista','Todos'],['rever','Por rever'],['cat','Categorias'],['tags','Etiquetas'],['rules','Regras']],
   imp:[['imp','Ficheiros'],['bank','Bancos'],['hist','Histórico'],['fmt','Formatos']],
   invs:[['geral','Visão geral'],['pos','Posições'],['perf','Desempenho'],['aloc','Alocação'],['div','Dividendos'],['ops','Operações'],['watch','Watchlist'],['fire','FIRE']],
   def:null};
@@ -2563,7 +2733,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={perf:'desempenho',aloc:'alocacao',div:'dividendos',pos:'posicoes',ops:'operacoes',fire:'fire',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',watch:'watchlist'};
+const SUBPATH={perf:'desempenho',aloc:'alocacao',div:'dividendos',pos:'posicoes',ops:'operacoes',fire:'fire',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',watch:'watchlist'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
 // Investimentos: por agora uma aba por conta de investimento, mais a Watchlist
 const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
@@ -2664,7 +2834,7 @@ function render(){
   if(S.pendingCls){ const n=S.pendingCls; S.pendingCls=0; if(S.pendingAcc){ logAdd(true,S.pendingAcc+' contas novas criadas (vê Património)'); S.pendingAcc=0; } saveSettings().then(()=>{ if(n) logAdd(true,n+' movimentos novos classificados pelas regras'); }); }
   // cotações diárias: vão-se buscar sozinhas quando há posições da DEGIRO novas (ou um símbolo mudou)
   if(S.dbOk&&D.inv.n&&!S.mktBusy){ const k=JSON.stringify(mktItems(D)); if(k!==S.mktKey){ S.mktKey=k; setTimeout(()=>loadMarket(derive(),false),0); } }
-  try{ localStorage.setItem('fp_ui',JSON.stringify({ser:S.ser,sort:S.sort,gran:S.gran,det:S.det,hid:[...S.hid],segOpen:S.segOpen})); }catch(_){}
+  try{ localStorage.setItem('fp_ui',JSON.stringify({ser:S.ser,sort:S.sort,gran:S.gran,det:S.det,by:S.by,hid:[...S.hid],segOpen:S.segOpen})); }catch(_){}
 }
 function bind(D){
   const on=(s,ev,fn)=>document.querySelectorAll(s).forEach(e=>e.addEventListener(ev,fn));
@@ -2674,7 +2844,7 @@ function bind(D){
   on('.subsec','click',e=>go(e.currentTarget.dataset.t,e.currentTarget.dataset.s));
   const goKpi=e=>go(e.currentTarget.dataset.go);
   on('.kpi[data-go]','click',goKpi); on('.kpi[data-go]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goKpi(e); } });
-  bindExtra(D,on); bindWatch(on); bindFire(D,on);
+  bindExtra(D,on); bindTags(D,on); bindWatch(on); bindFire(D,on);
   on('.kpi[data-gos]','click',e=>go('mov',e.currentTarget.dataset.gos)); on('.kpi[data-gos]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go('mov',e.currentTarget.dataset.gos); } });
   on('.gocontas','click',e=>{ e.preventDefault(); go('inv','geral'); });
   on('#accnew','click',()=>openAcc(null)); on('#accq','click',()=>refreshAccQuotes());
@@ -2692,7 +2862,7 @@ function bind(D){
     if(k){ const r6=x=>+x.toPrecision(8); for(const c of Object.keys(fx)) if(c!==nw) fx[c]={rate:r6(fx[c].rate/k),date:fx[c].date}; fx[old]={rate:r6(1/k),date:fx[nw].date}; delete fx[nw]; } else S.settings.fx={};
     S.settings.baseCcy=nw; await saveSettings(); render(); if(!k) toast('Moeda base mudada. Atualiza as cotações ou escreve os câmbios para as outras moedas.'); });
   on('.fxin','change',async e=>{ const c=e.target.dataset.c, v=num(e.target.value); S.settings.fx=S.settings.fx||{}; if(v>0) S.settings.fx[c]={rate:v,date:today()}; else delete S.settings.fx[c]; await saveSettings(); render(); });
-  on('.accsee','click',e=>{ const a=accById(accOf(e)); if(!a) return; S.f={acc:a.name,kind:'',cat:'',q:'',m:''}; S.limit=150; go('mov','lista'); });
+  on('.accsee','click',e=>{ const a=accById(accOf(e)); if(!a) return; S.f={acc:a.name,kind:'',cat:'',q:'',m:'',tag:''}; S.limit=150; go('mov','lista'); });
   on('#faman','click',()=>{ const a=accFind(S.f.acc); if(a) openManual(a.id); });
   on('.mrow','click',async e=>{ const id=e.currentTarget.closest('[data-id]').dataset.id; if(!confirm('Apagar este movimento escrito à mão?')) return; await delManual(id); render(); });
   on('#goimp','click',()=>go('imp','imp'));
@@ -2701,8 +2871,8 @@ function bind(D){
   on('.det','click',e=>{ S.det=e.currentTarget.dataset.v; render(); reopen('.copts'); });
   on('#hidev','click',()=>{ S.hideV=!S.hideV; try{ localStorage.setItem('mealheiro_hide',S.hideV?'1':''); }catch(_){} applyHide(); render(); });
   on('[data-go2]','click',e=>go(e.currentTarget.dataset.go2));
-  on('.gounc','click',()=>{ S.f={acc:'',kind:'',cat:'',q:'',m:''}; S.limit=150; go('mov','rever'); });
-  on('.gounp','click',()=>{ S.f={acc:'',kind:'transfer',cat:'',q:'',m:''}; S.limit=150; go('mov','rever'); });
+  on('.gounc','click',()=>{ S.f={acc:'',kind:'',cat:'',q:'',m:'',tag:''}; S.limit=150; go('mov','rever'); });
+  on('.gounp','click',()=>{ S.f={acc:'',kind:'transfer',cat:'',q:'',m:'',tag:''}; S.limit=150; go('mov','rever'); });
   on('.gobank','click',()=>go('imp','bank')); on('.goimp2','click',()=>go('imp','imp'));
   on('.mb[data-m]','click',e=>{ const m=e.currentTarget.dataset.m; S.dr.m=S.dr.m===m?null:m; if(!S.dr.kind) S.dr.kind=S.sec.resumo==='rend'?'income':'expense'; S.dr.from='month'; S.drLim=300; S.scrollDr=true; if(!drActive()) S.dr.from=null; render(); });
   on('#segtog','click',()=>{ S.segOpen=!S.segOpen; render(); reopen('.copts'); });
@@ -2718,14 +2888,14 @@ function bind(D){
   const drGo=()=>{ S.drLim=300; S.scrollDr=true; if(!drActive()) S.dr.from=null; render(); };
   on('.mcol','click',e=>{ const k=e.currentTarget.dataset.m; S.dr.m=S.dr.m===k?null:k; if(!S.dr.cat) S.dr.from='chart'; if(!S.dr.m&&S.dr.from==='chart'&&!S.dr.cat) S.dr.kind=null; drGo(); });
   on('#mclose','click',()=>{ S.dr={m:null,cat:null,sub:null,kind:null,from:null}; render(); });
-  on('.drx','click',e=>{ const x=e.currentTarget.dataset.x; if(x==='m') S.dr.m=null; if(x==='cat'){ S.dr.cat=null; S.dr.sub=null; S.dr.kind=null; } if(x==='kind') S.dr.kind=null; if(!S.dr.cat&&!S.dr.kind&&S.dr.m) S.dr.from='chart'; S.drLim=300; if(!drActive()) S.dr.from=null; render(); });
-  const kpiGo=el=>{ const k=el.dataset.kind; if(S.dr.kind===k&&!S.dr.cat){ S.dr.kind=null; } else { S.dr.kind=k; S.dr.cat=null; S.dr.sub=null; S.dr.from='kpi'; } drGo(); };
+  on('.drx','click',e=>{ const x=e.currentTarget.dataset.x; if(x==='m') S.dr.m=null; if(x==='cat'||x==='tag'){ S.dr.cat=S.dr.sub=S.dr.tag=S.dr.kind=null; } if(x==='kind') S.dr.kind=null; if(!S.dr.cat&&!S.dr.kind&&S.dr.m) S.dr.from='chart'; S.drLim=300; if(!drActive()) S.dr.from=null; render(); });
+  const kpiGo=el=>{ const k=el.dataset.kind; if(S.dr.kind===k&&!S.dr.cat&&!S.dr.tag){ S.dr.kind=null; } else { S.dr.tag=null; S.dr.kind=k; S.dr.cat=null; S.dr.sub=null; S.dr.from='kpi'; } drGo(); };
   on('.kpi.clk[data-kind]','click',e=>kpiGo(e.currentTarget)); on('.kpi.clk[data-kind]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); kpiGo(e.currentTarget); } });
   const catGo=el=>{ const k=el.dataset.k, c=el.dataset.c, sub=el.hasAttribute('data-s')?el.dataset.s:null, key=k+SEP+c, d=S.dr;
     if(d.cat===c&&d.kind===k&&d.sub===sub){ if(sub==null){ d.cat=null; d.kind=null; S.open.delete(key); } else d.sub=null; }
-    else { d.cat=c; d.kind=k; d.sub=sub; d.from=k; S.open.add(key); }
+    else { d.cat=c; d.kind=k; d.sub=sub; d.tag=null; d.from=k; S.open.add(key); }
     if(!d.cat&&d.m) d.from='chart'; drGo(); };
-  on('.bar.clk','click',e=>catGo(e.currentTarget)); on('.bar.clk','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); catGo(e.currentTarget); } });
+  on('.bar.clk:not(.tbar)','click',e=>catGo(e.currentTarget)); on('.bar.clk:not(.tbar)','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); catGo(e.currentTarget); } });
   on('th.srt:not(.psrt),.srtb','click',e=>{ const k=e.currentTarget.dataset.k; S.sort=S.sort.k===k?{k,d:-S.sort.d}:{k,d:(k==='date'||k==='abs')?-1:1}; render(); });
   on('#drmore','click',()=>{ S.drLim+=500; render(); });
   on('#dq','input',e=>{ const q=e.target.value.trim().toLowerCase(); let n=0,i=0,o=0; document.querySelectorAll('#drill tbody tr[data-q]').forEach(tr=>{ const ok=!q||tr.dataset.q.includes(q); tr.style.display=ok?'':'none'; if(ok){ n++; const a=+tr.dataset.a; if(a>0) i+=a; else o+=a; } }); const el=$('#dsum'); if(el) el.textContent=n+' movimentos'+(q?' (com "'+q+'")':'')+' · entradas '+eur(i)+' · saídas '+eur(o); });
@@ -2739,7 +2909,7 @@ function bind(D){
   on('#allclosed','change',e=>{ S.allClosed=e.target.checked; render(); });
   on('.imode2','click',e=>{ S.invMode=e.currentTarget.dataset.v; render(); });
   on('.fpick:not([data-f=invacc])','click',e=>{ const b=e.currentTarget; S.f[b.dataset.f]=b.dataset.v; S.limit=150; S.sel.clear(); render(); });
-  on('#fclr','click',()=>{ S.f={acc:'',kind:'',cat:'',q:'',m:''}; S.limit=150; render(); });
+  on('#fclr','click',()=>{ S.f={acc:'',kind:'',cat:'',q:'',m:'',tag:''}; S.limit=150; render(); });
   on('.mopen','click',e=>openMov(D,e.currentTarget.closest('tr').dataset.id));
   on('#fq','change',e=>{S.f.q=e.target.value;S.limit=150;render();}); on('#more','click',()=>{S.limit+=300;render();});
   const saveOv=async tr=>{ const id=tr.dataset.id, ic=tr.querySelector('.ic'), ik=tr.querySelector('.ik'), t=D.bank.find(x=>x.id===id); let c=t.category, s=t.sub; if(ic){ [c,s]=splitKey(ic.value); } const kind=ik?ik.value:t.kind; S.settings.overrides[id]={category:c,sub:s,kind}; await saveSettings(); render(); };
@@ -2779,19 +2949,18 @@ function bind(D){
   on('#radd','click',()=>openRule(-1,'top'));
   const rI=e=>+e.currentTarget.closest('[data-i]').dataset.i;
   on('.redit','click',e=>openRule(rI(e)));
-  on('.ron','change',async e=>{ S.settings.rules[rI(e)].on=e.target.checked; await saveSettings(); render(); });
-  on('.rdup','click',async e=>{ const i=rI(e), c=JSON.parse(JSON.stringify(S.settings.rules[i])); c.name=(c.name||'Regra '+(i+1))+' (cópia)'; S.settings.rules.splice(i+1,0,c); await saveSettings(); render(); });
+  on('.ron','change',e=>{ const i=rI(e), v=e.target.checked; changeRules(()=>{ S.settings.rules[i].on=v; }); });
+  on('.rdup','click',async e=>{ const i=rI(e), c=JSON.parse(JSON.stringify(S.settings.rules[i])); c.name=(c.name||'Regra '+(i+1))+' (cópia)'; await changeRules(()=>S.settings.rules.splice(i+1,0,c)); });
   const mv=async(i,d)=>{ const a=S.settings.rules, j=i+d; if(j<0||j>=a.length) return; [a[i],a[j]]=[a[j],a[i]]; await saveSettings(); render(); };
   on('.rup','click',e=>mv(rI(e),-1)); on('.rdn','click',e=>mv(rI(e),1));
-  on('.rdel','click',async e=>{ if(!needOk(e,'Confirmar?')) return; S.settings.rules.splice(rI(e),1); await saveSettings(); render(); });
+  on('.rdel','click',async e=>{ if(!needOk(e,'Confirmar?')) return; const i=rI(e); await changeRules(()=>S.settings.rules.splice(i,1)); });
   const doApply=async(mode,i,label)=>{ const n=applyRules(mode,i); await saveSettings(); render(); toast(label+': '+n+' movimentos alterados'); };
   on('.rap','click',e=>doApply('one',rI(e),'Regra #'+(rI(e)+1)));
   on('.rfrom','click',e=>{ if(!needOk(e,'Confirmar? (mexe em vários)')) return; doApply('from',rI(e),'Regras #'+(rI(e)+1)+' em diante'); });
   on('#rall','click',e=>{ if(!needOk(e,'Confirmar? (apaga categorias manuais dos movimentos abrangidos por regras)')) return; doApply('all',0,'Todas as regras'); });
   on('#rreset','click',async e=>{ if(!needOk(e,'Confirmar? (apaga as tuas regras e fica com as '+DEFAULT_RULES.length+' predefinidas)')) return;
-    S.settings.rules=DEFAULT_RULES.map(r=>{ const [c,sb]=resolveDef(r.category,r.sub); return fromPattern(r.pattern,c,sb,r.kind); }); await saveSettings(); render();
-    toast('Regras repostas. Os movimentos já classificados não mudam: usa «Reaplicar todas as regras» para os reclassificar.'); });
-  on('#rdef','click',async e=>{ if(!needOk(e,'Confirmar? (acrescenta '+DEFAULT_RULES.length+' regras)')) return; for(const r of DEFAULT_RULES){ const [c,sb]=resolveDef(r.category,r.sub); S.settings.rules.push(fromPattern(r.pattern,c,sb,r.kind)); } await saveSettings(); render(); });
+    await changeRules(()=>{ S.settings.rules=DEFAULT_RULES.map(r=>{ const [c,sb]=resolveDef(r.category,r.sub); return fromPattern(r.pattern,c,sb,r.kind); }); },'Regras repostas. Nenhum movimento antigo muda.'); });
+  on('#rdef','click',async e=>{ if(!needOk(e,'Confirmar? (acrescenta '+DEFAULT_RULES.length+' regras)')) return; await changeRules(()=>{ for(const r of DEFAULT_RULES){ const [c,sb]=resolveDef(r.category,r.sub); S.settings.rules.push(fromPattern(r.pattern,c,sb,r.kind)); } },'Regras acrescentadas. Nenhum movimento antigo muda.'); });
   // exportar / importar categorias
   const catJson=()=>JSON.stringify({versao:1,categorias:S.settings.cats.map(c=>({nome:c.name,tipo:c.kind,sub:c.subs}))},null,1);
   on('#cshow','click',()=>{ $('#cjson').value=catJson(); });
@@ -2810,7 +2979,7 @@ function bind(D){
   const eachRef=fn=>{ st.rules.forEach(fn); Object.values(st.overrides).forEach(fn); Object.values(st.splits).forEach(a=>a.forEach(fn)); };
   on('#ncadd','click',async()=>{ const n=$('#ncn').value.trim(); if(!nameOk(n)) return toast('Escolhe um nome novo para a categoria'); st.catDel=st.catDel.filter(x=>x!==n); st.cats.push({name:n,kind:$('#nck').value,subs:[]}); await saveSettings(); render(); });
   on('.cn','change',async e=>{ const c=st.cats[+e.target.closest('[data-ci]').dataset.ci], n=e.target.value.trim(); if(n===c.name) return; if(!nameOk(n)){ toast('Nome inválido ou já existe'); return render(); }
-    const old=c.name, origs=origCats(old); eachRef(r=>{ if(r.category===old) r.category=n; }); for(const o of origs) st.catAlias[o]=n; c.name=n; await saveSettings(); render(); });
+    const old=c.name, origs=origCats(old); eachRef(r=>{ if(r.category===old) r.category=n; }); for(const o of origs) st.catAlias[o]=n; TG.renameCat(st,old,n); c.name=n; await saveSettings(); render(); });
   on('#creset','click',async e=>{ if(!needOk(e,'Confirmar? (apaga as categorias que criaste e que não estão em uso)')) return;
     const used=new Map(); eachRef(r=>{ if(!used.has(r.category)) used.set(r.category,new Set()); if(r.sub) used.get(r.category).add(r.sub); });
     const old=st.cats; st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS));
@@ -2819,23 +2988,28 @@ function bind(D){
       for(const sb of c.subs) if(u.has(sb)&&!x.subs.includes(sb)) x.subs.push(sb); }
     st.catAlias={}; st.subAlias={}; st.catDel=[]; st.catsV=CATS_V; await saveSettings(); render(); toast('Categorias repostas'); });
   on('.cdel','click',async e=>{ const c=st.cats[+e.target.closest('[data-ci]').dataset.ci]; if(e.target.dataset.sure!=='1'){ e.target.dataset.sure='1'; e.target.textContent='Confirmar? (move para Outros)'; return; }
-    eachRef(r=>{ if(r.category===c.name){ r.category=OUT; r.sub=NOCAT; } }); for(const o of origCats(c.name)) if(!st.catDel.includes(o)) st.catDel.push(o); st.cats.splice(st.cats.indexOf(c),1); await saveSettings(); render(); });
+    eachRef(r=>{ if(r.category===c.name){ r.category=OUT; r.sub=NOCAT; } }); for(const o of origCats(c.name)) if(!st.catDel.includes(o)) st.catDel.push(o); TG.renameCat(st,c.name,null); st.cats.splice(st.cats.indexOf(c),1); await saveSettings(); render(); });
   on('.sadd-b','click',async e=>{ const card=e.target.closest('[data-ci]'), c=st.cats[+card.dataset.ci], n=card.querySelector('.sadd').value.trim(); if(!n||c.subs.includes(n)) return toast('Subcategoria vazia ou já existe'); c.subs.push(n); await saveSettings(); render(); });
   on('.sn','change',async e=>{ const c=st.cats[+e.target.closest('[data-ci]').dataset.ci], k=+e.target.dataset.k, old=c.subs[k], n=e.target.value.trim(); if(n===old) return; if(!n||c.subs.includes(n)){ toast('Nome inválido ou já existe'); return render(); }
     eachRef(r=>{ if(r.category===c.name&&r.sub===old) r.sub=n; });
     for(const oc of origCats(c.name)){ let hit=false; for(const key of Object.keys(st.subAlias)) if(key.startsWith(oc+SEP)&&st.subAlias[key]===old){ st.subAlias[key]=n; hit=true; } if(!hit) st.subAlias[oc+SEP+old]=n; }
-    c.subs[k]=n; await saveSettings(); render(); });
+    TG.renameSub(st,c.name,old,n); c.subs[k]=n; await saveSettings(); render(); });
   on('.sdel','click',async e=>{ const c=st.cats[+e.target.closest('[data-ci]').dataset.ci], k=+e.target.dataset.k, old=c.subs[k];
     eachRef(r=>{ if(r.category===c.name&&r.sub===old) r.sub=''; });
     for(const oc of origCats(c.name)){ let hit=false; for(const key of Object.keys(st.subAlias)) if(key.startsWith(oc+SEP)&&st.subAlias[key]===old){ st.subAlias[key]=''; hit=true; } if(!hit) st.subAlias[oc+SEP+old]=''; }
-    c.subs.splice(k,1); await saveSettings(); render(); });
+    TG.renameSub(st,c.name,old,''); c.subs.splice(k,1); await saveSettings(); render(); });
+  // ordem das categorias (dentro do mesmo tipo) e das subcategorias
+  const cI=e=>+e.currentTarget.closest('[data-ci]').dataset.ci, mvC=d=>async e=>{ const i=cI(e), j=catNb(i,d); if(j<0) return; [st.cats[i],st.cats[j]]=[st.cats[j],st.cats[i]]; await saveSettings(); render(); };
+  on('.cup','click',mvC(-1)); on('.cdn','click',mvC(1));
+  const mvS=d=>async e=>{ if(TG.move(st.cats[cI(e)].subs,+e.currentTarget.dataset.k,d)){ await saveSettings(); render(); } };
+  on('.sup','click',mvS(-1)); on('.sdn','click',mvS(1));
 }
 //__BOOT__
 // aparência: guarda na conta quando muda (no cabeçalho ou em Definições) e redesenha
 let uiSaveT=null;
 window.addEventListener('mealheiro-ui',e=>{ S.settings.ui=e.detail; try{ render(); }catch(_){} clearTimeout(uiSaveT); uiSaveT=setTimeout(()=>{ saveSettings(); },400); });
 window.addEventListener('mealheiro-ui-sys',()=>{ try{ render(); }catch(_){} });
-try{ const u=JSON.parse(localStorage.getItem('fp_ui')||'null'); if(u){ if(u.ser) Object.assign(S.ser,u.ser); if(u.sort&&u.sort.k) S.sort=u.sort; if(GRANW[u.gran]) S.gran=u.gran; if(['sub','cat','tot'].includes(u.det)) S.det=u.det; if(Array.isArray(u.hid)) S.hid=new Set(u.hid); if(typeof u.segOpen==='boolean') S.segOpen=u.segOpen; } }catch(_){}
+try{ const u=JSON.parse(localStorage.getItem('fp_ui')||'null'); if(u){ if(u.ser) Object.assign(S.ser,u.ser); if(u.sort&&u.sort.k) S.sort=u.sort; if(GRANW[u.gran]) S.gran=u.gran; if(['sub','cat','tot'].includes(u.det)) S.det=u.det; if(typeof u.by==='string') S.by=u.by; if(Array.isArray(u.hid)) S.hid=new Set(u.hid); if(typeof u.segOpen==='boolean') S.segOpen=u.segOpen; } }catch(_){}
 if(!fromHash()) history.replaceState(null,'',hashOf());
 (async()=>{
   const safe=()=>{ try{ render(); }catch(e){ $('#main').innerHTML='<div class="warn">Erro ao desenhar a página: '+esc(e&&e.stack||e)+'</div>'; } };

@@ -12,6 +12,7 @@
 const path = require('node:path');
 const crypto = require('node:crypto');
 const R = require('./rules.js');
+const Tags = require('../public/tags.js');
 
 const DAY = 864e5;
 const MAX_CONSENT_S = 180 * 86400;   // o máximo que a maioria dos bancos aceita (PSD2)
@@ -335,7 +336,7 @@ function create(ctx) {
     for (const r of bt.rows.slice().sort((x, y) => x.date.localeCompare(y.date))) {
       if (r.accId === mAcc.id) { keep.push(r); continue; }
       olds.add(r.accId);
-      if (fp.dup(r)) { out.dropped++; if (st.overrides) delete st.overrides[r.id]; if (st.splits) delete st.splits[r.id]; continue; }
+      if (fp.dup(r)) { out.dropped++; if (st.overrides) delete st.overrides[r.id]; if (st.splits) delete st.splits[r.id]; Tags.forget(st, r.id); continue; }
       r.accId = mAcc.id; r.account = mAcc.name; out.moved++; keep.push(r);
     }
     bt.rows = keep.sort((x, y) => (x.order || 0) - (y.order || 0)); bt.account = mAcc.name; out.changed = true;
@@ -417,7 +418,7 @@ function create(ctx) {
       if (newIds.size || dirty) {
         // classifica os novos com as regras, como numa importação de ficheiro
         const rules = R.compileAll(st); st.overrides = st.overrides || {};
-        for (const t of R.movements(st, batches)) if (newIds.has(t.id) && !st.overrides[t.id]) { const r = R.byRules(rules, t); st.overrides[t.id] = { category: r.category, sub: r.sub, kind: r.kind, auto: true }; }
+        for (const t of R.movements(st, batches)) if (newIds.has(t.id) && !st.overrides[t.id]) { const r = R.byRules(rules, t); st.overrides[t.id] = { category: r.category, sub: r.sub, kind: r.kind, auto: true }; if (t.ruleTags && Object.keys(t.ruleTags).length) Tags.setRule(Tags.ensure(st), t.id, t.ruleTags); }
         await ctx.writeJson(settingsFile(u.id), st);
         ctx.touched(u.id);
       }

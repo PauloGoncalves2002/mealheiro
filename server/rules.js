@@ -2,6 +2,8 @@
 // Regras automáticas e classificação dos movimentos, do lado do servidor (para o servidor MCP).
 // É uma cópia da lógica de public/app.js (condTest, compile, classify, accOfRow): quem mudar uma, muda a outra.
 
+const Tags = require('../public/tags.js');
+
 const SEP = '\t', OUT = 'Outros', NOCAT = 'Sem categoria';
 const KINDS = { income: 'Rendimento', expense: 'Despesa', transfer: 'Transf. própria', pass: 'Terceiros (neutro)' };
 const RULE_KINDS = [...Object.keys(KINDS), 'sign'];
@@ -46,8 +48,9 @@ function ruleError(r) {
     if (!OPS[ty].includes(c.op)) return `operação «${c.op}» não serve para o campo ${c.f} (usa ${OPS[ty].join(', ')})`;
     if (!condTest(c)) return `condição incompleta ou inválida: ${JSON.stringify(c)}`;
   }
-  if (!r.category) return 'falta a categoria';
-  if (!RULE_KINDS.includes(r.kind)) return `tipo inválido (usa ${RULE_KINDS.join(', ')})`;
+  // uma regra pode só pôr etiquetas (sem categoria)
+  if (!r.category && !(r.tags || []).length) return 'falta a categoria ou uma etiqueta';
+  if (r.category && !RULE_KINDS.includes(r.kind)) return `tipo inválido (usa ${RULE_KINDS.join(', ')})`;
   return null;
 }
 const ruleRes = (r, t) => ({ category: r.category, sub: r.sub || '', kind: r.kind === 'sign' ? (t.amount > 0 ? 'income' : 'expense') : r.kind });
@@ -55,7 +58,7 @@ const compileAll = st => (st.rules || []).map((r, i) => compile(r, i)).filter(Bo
 function byRules(rules, t) {
   // categoria sugerida pelo leitor (Extrato de conta da DEGIRO): ganha às regras, como na app
   if (t.hint) return { category: t.hint.category, sub: t.hint.sub || '', kind: t.hint.kind, rule: null };
-  const r = rules.find(x => x.test(t));
+  const r = rules.find(x => x.category && x.test(t));
   return r ? { ...ruleRes(r, t), rule: r.idx } : { category: OUT, sub: NOCAT, kind: t.amount > 0 ? 'income' : 'expense', rule: null };
 }
 
@@ -84,6 +87,7 @@ function movements(st, batches) {
     const o = ov[r.id];
     const c = o ? { category: o.category, sub: o.sub || '', kind: o.kind, how: o.auto ? 'auto' : 'manual' } : { ...byRules(rules, r), how: 'pending' };
     const t = { ...r, category: c.category, sub: c.sub, kind: c.kind, how: c.how };
+    if (!o) t.ruleTags = Tags.fromRules(st, rules, r);
     if (sp[r.id] && (t.kind === 'expense' || t.kind === 'income')) { const sg = t.amount < 0 ? -1 : 1; t.parts = sp[r.id].map(x => ({ category: x.category, sub: x.sub || '', amount: Math.round(sg * x.amount * 100) / 100 })); }
     return t;
   }).sort((a, b) => b.date.localeCompare(a.date) || (b.order || 0) - (a.order || 0));
