@@ -59,6 +59,26 @@ test('variações da watchlist: dia, mês, ano, 52 semanas', () => {
   assert.strictEqual(Invest.watchStats([]), null);
 });
 
+test('preços-alvo: fixo, com inclinação, desdobramentos e o formato antigo', () => {
+  const r = x => Math.round(x * 100) / 100;
+  // 350 a crescer 10% por ano: 385 um ano depois, 423,50 dois anos depois
+  const t = { side: 'buy', px: 350, date: '2026-12-23', g: 10 };
+  assert.strictEqual(r(Invest.targetAt(t, '2026-12-23')), 350);
+  assert.ok(Math.abs(Invest.targetAt(t, '2027-12-23') - 385) < 0.1); assert.ok(Math.abs(Invest.targetAt(t, '2028-12-23') - 423.5) < 0.1);
+  // um desdobramento de 10 para 1 depois do alvo divide-o por 10; antes, não mexe
+  assert.strictEqual(Invest.targetAt({ px: 350, date: '2026-01-01' }, '2026-12-23', [['2026-06-10', 10]]), 35);
+  assert.strictEqual(Invest.targetAt({ px: 350, date: '2026-07-01' }, '2026-12-23', [['2026-06-10', 10]]), 350);
+  // o mais perto de cada lado, e o que foi atingido
+  const w = { targets: [{ side: 'buy', px: 80 }, { side: 'buy', px: 100 }, { side: 'sell', px: 200 }, { side: 'sell', px: 150 }] };
+  let s = Invest.targetState(w, 120, [], '2026-12-23');
+  assert.strictEqual(s.buy.now, 100); assert.strictEqual(s.sell.now, 150); assert.strictEqual(s.hit, null); assert.strictEqual(s.sell.dist, 0.25);
+  assert.strictEqual(Invest.targetState(w, 100, [], '2026-12-23').hit, 'buy'); assert.strictEqual(Invest.targetState(w, 160, [], '2026-12-23').hit, 'sell');
+  // sem preço não há nada atingido; o alvo antigo continua a contar como compra
+  assert.strictEqual(Invest.targetState(w, null, [], '2026-12-23').hit, null);
+  assert.deepStrictEqual(Invest.targetsOf({ target: 90 }), [{ side: 'buy', px: 90 }]); assert.deepStrictEqual(Invest.targetsOf({}), []);
+  assert.deepStrictEqual(Invest.cleanTargets([{ side: 'x', px: '5', g: 0 }, { px: -1 }, null], '2026-12-23'), [{ side: 'buy', px: 5, date: '2026-12-23' }]);
+});
+
 test('watchlist: a variação a 5 anos conta com os desdobramentos', async () => {
   const M = require('../server/market.js').create({ dataDir: path.join(dir, 'desd'), base: `http://127.0.0.1:${yahoo.address().port}`, gapMs: 0, quiet: true });
   const it = (await M.watch({ items: [{ symbol: 'DESD', from: '2021-12-01' }] })).items.DESD;
@@ -103,16 +123,23 @@ test('rotas da app e ferramentas MCP da watchlist', async () => {
   assert.strictEqual((await T('gerir_watchlist', { acao: 'pesquisar', simbolo: 'Acme' })).resultados[0].symbol, 'ACME');
   assert.match((await T('gerir_watchlist', { acao: 'adicionar', simbolo: 'NAO.EXISTE' })).error, /não tem cotações/);
   let w = await T('gerir_watchlist', { acao: 'adicionar', simbolo: 'ACME', alvo: 100, nota: 'esperar correção' });
-  assert.strictEqual(w.ativo.name, 'Acme Corp'); assert.strictEqual(w.ativo.addedPx, 120); assert.strictEqual(w.ativo.target, 100);
+  assert.strictEqual(w.ativo.name, 'Acme Corp'); assert.strictEqual(w.ativo.addedPx, 120); assert.deepStrictEqual(w.ativo.targets.map(t => [t.side, t.px]), [['buy', 100]]);
   assert.match((await T('gerir_watchlist', { acao: 'adicionar', simbolo: 'ACME' })).error, /Já está/);
   const L = await T('watchlist');
   assert.strictEqual(L.ativos.length, 1);
   assert.strictEqual(L.ativos[0].preco, 120); assert.strictEqual(L.ativos[0].moeda, 'USD'); assert.strictEqual(L.ativos[0].variacao_pct.ytd, 20);
   assert.strictEqual(L.ativos[0].distancia_alvo_pct, -16.67); assert.strictEqual(L.ativos[0].desde_que_acrescentado_pct, 0);
+  // alvos de compra e de venda, um deles a crescer; `alvo` só troca os de compra
+  assert.match((await T('gerir_watchlist', { acao: 'editar', simbolo: 'ACME', alvos: [{ tipo: 'outro', preco: 1 }] })).error, /compra ou venda/);
+  await T('gerir_watchlist', { acao: 'editar', simbolo: 'ACME', alvos: [{ tipo: 'compra', preco: 90 }, { tipo: 'venda', preco: 115, cresce_pct_ano: 10 }] });
+  let k = (await T('watchlist')).ativos[0];
+  assert.strictEqual(k.zona, 'venda'); assert.strictEqual(k.alvo, 90); assert.strictEqual(k.alvos.length, 2); assert.strictEqual(k.alvos[1].cresce_pct_ano, 10); assert.strictEqual(k.alvos[1].atingido, true);
+  await T('gerir_watchlist', { acao: 'editar', simbolo: 'ACME', alvo: 125 });
+  k = (await T('watchlist')).ativos[0]; assert.deepStrictEqual(k.alvos.map(t => [t.tipo, t.preco]), [['venda', 115], ['compra', 125]]);
   // a app vê o mesmo nas definições
   const st = await a('GET', 'api/state'); assert.strictEqual(st.body.settings.watchlist[0].sym, 'ACME');
   w = await T('gerir_watchlist', { acao: 'editar', simbolo: 'acme', alvo: 0 });
-  assert.strictEqual(w.ativo.target, undefined); assert.strictEqual(w.ativo.note, 'esperar correção');
+  assert.deepStrictEqual(w.ativo.targets.map(t => t.side), ['sell']); assert.strictEqual(w.ativo.note, 'esperar correção');
   assert.strictEqual((await T('gerir_watchlist', { acao: 'remover', simbolo: 'ACME' })).removido.sym, 'ACME');
   assert.match((await T('gerir_watchlist', { acao: 'remover', simbolo: 'ACME' })).error, /Não está/);
 });

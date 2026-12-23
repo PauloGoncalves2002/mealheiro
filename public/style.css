@@ -516,6 +516,8 @@ html[data-hide] .fin input,html[data-hide] .fval,html[data-hide] .fmsg b,html[da
 .snav,.seg:has(.afilt){max-width:100%;overflow-x:auto;scrollbar-width:none}
 .snav::-webkit-scrollbar,.seg:has(.afilt)::-webkit-scrollbar{display:none}
 .arowx{cursor:pointer}
+.tgrow{border:1px solid var(--line);border-radius:var(--r-s);padding:10px;margin:8px 0}
+.tgrow [hidden]{display:none}
 .ativos .xm{display:none}
 .arowx:hover td{background:var(--chip)}
 @media (max-width:720px){
