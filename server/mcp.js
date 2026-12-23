@@ -18,7 +18,7 @@ const Widget = require('./widget.js');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MANUAL_BATCH = 'b_manual';
-const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs'];
+const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs', 'invCash'];
 
 class ToolError extends Error {}
 const fail = (msg) => { throw new ToolError(msg); };
@@ -97,7 +97,7 @@ const TOOLS = [
     inputSchema: S.obj({ id: S.str('Id da importação (de listar_importacoes).'), limite: S.int('Máximo de linhas (por omissão 500).'), desde_indice: S.int('Saltar as primeiras N.') }, ['id']) },
   { name: 'ler_definicoes', ro: true, title: 'Ler definições',
     description: 'Lê as definições guardadas, inteiras ou só uma parte. Chaves principais: ' + SETTINGS_ROOT_KEYS.join(', ') +
-      '. accounts = contas; assets/trades/vals = ativos, operações e valores registados (investimentos, bens, dívidas); fx = câmbios; prices/quotes = cotações; formats = formatos de importação; overrides = classificação de cada movimento por id; splits = divisões; offsets = abates. A chave da Alpha Vantage nunca é mostrada.',
+      '. accounts = contas; assets/trades/vals = ativos, operações e valores registados (investimentos, bens, dívidas); fx = câmbios; prices/quotes = cotações; formats = formatos de importação; overrides = classificação de cada movimento por id; splits = divisões; offsets = abates; invCash = onde conta o dinheiro das contas de investimento (inv, por omissão, ou liq). A chave da Alpha Vantage nunca é mostrada.',
     inputSchema: S.obj({ caminho: S.str('Caminho separado por pontos, ex.: "accounts", "accounts.0", "rules.3.conds". Vazio = tudo.') }) },
   { name: 'portfolio', ro: true, title: 'Ver a carteira de investimentos',
     description: 'A carteira toda (DEGIRO e operações registadas à mão, todas as contas de investimento): valor, custo, lucro/prejuízo realizado e não realizado, rentabilidade, as posições abertas ordenadas por valor (com o peso) e um resumo da watchlist. Valores na moeda base com os preços guardados (usa atualizar_cotacoes para os renovar).',
@@ -641,8 +641,10 @@ function create(ctx) {
     if (a.ano_nascimento != null) s.born = lim('ano_nascimento', 'born', a.ano_nascimento); if (a.avancada != null) s.adv = !!a.avancada;
     if (a.tipo != null) { if (!Object.hasOwn(Fire.TYPES, a.tipo)) fail('tipo tem de ser ' + Object.keys(Fire.TYPES).join(', ') + '.'); s.type = a.tipo; }
     const contas = Widget.accountValues(st, movs, P).filter(x => !x.escondida), inv = contas.filter(x => x.tipo === 'invest'), ids = inv.map(x => x.id), soma = L => L.reduce((t, x) => t + (x.valor || 0), 0);
-    const total = inv.length ? soma(inv) : null, D = Invest.performance(st, dgRows(d.batches), movs, { accs: ids }), avg = Fire.averages(movs, hoje);
-    const p = Fire.params(s, { inv: total, basis: total == null ? null : total - D.unreal, ret: { rate: D.xirr, since: D.since }, liq: soma(contas.filter(x => x.tipo === 'cash')), avg }, hoje);
+    const total = inv.length ? inv.reduce((t, x) => t + (x.valor || 0) - (x.liquidez || 0), 0) : null, D = Invest.performance(st, dgRows(d.batches), movs, { accs: ids }), avg = Fire.averages(movs, hoje);
+    // com o dinheiro a contar como liquidez, o ganho dos ETF monetários também sai dos investimentos
+    const ganho = D.unreal - (Invest.cashIsLiquid(st) ? D.positions.reduce((t, x) => t + (x.cls === 'cash' ? x.unreal || 0 : 0), 0) : 0);
+    const p = Fire.params(s, { inv: total, basis: total == null ? null : total - ganho, ret: { rate: D.xirr, since: D.since }, liq: contas.reduce((t, x) => t + (x.liquidez || 0), 0), avg }, hoje);
     if (p.missing.length) fail('Faltam dados na conta. Indica: ' + p.missing.map(k => Object.keys(FIRE_ARGS).find(n => FIRE_ARGS[n] === k)).join(', ') + '.');
     const X = Fire.run(p); if (!X) fail('gasta_por_mes tem de ser maior do que zero.');
     const quando = k => k == null ? null : Fire.monthAt(hoje, k), idade = k => k == null || p.age == null ? null : Math.floor(p.age + k / 12);

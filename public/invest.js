@@ -190,6 +190,8 @@
   I.isMoneyMarket = name => MONEY.test(String(name || ''));
   // classe de uma posição: 'cash' para o mercado monetário, senão a que o ativo tem
   I.classOf = (name, cls) => (!cls || cls === 'security') && I.isMoneyMarket(name) ? 'cash' : cls || 'security';
+  // definição do utilizador: o dinheiro das contas de investimento (parado e em mercado monetário) conta como liquidez?
+  I.cashIsLiquid = st => !!st && st.invCash === 'liq';
   // ETF e fundos, também só pelo nome: a sigla, ou a marca de uma gestora que só tem fundos
   const FUND = /\b(etfs?|etcs?|etns?|etps?|ucits|ppr|index fund|fundo)\b|\b(ishares|xtrackers|vanguard|spdr|lyxor|vaneck)\b/i;
   // tipo de uma posição na divisão da carteira: 'etf' separa os fundos das ações, o resto é a classe
