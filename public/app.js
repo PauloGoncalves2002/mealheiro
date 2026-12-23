@@ -1459,14 +1459,14 @@ function vPerf(D,ws){
 }
 // Carteira › Resumo: como está dividida, por ativo, tipo, moeda ou conta
 function alocCard(D,ws){
-  const ids=ws.map(w=>w.a.id), A=Invest.allocation(Invest.portfolio(S.settings,D.dg).positions.filter(x=>ids.includes(x.acc))); if(!A.total) return '';
-  const CL={security:'Ações e ETF',cash:'Dinheiro (mercado monetário)',crypto:'Cripto',metal:'Metais preciosos'}, OPT=[['a','Ativo'],['t','Tipo'],['m','Moeda'],...(ws.length>1?[['c','Conta']]:[])], by=OPT.some(([k])=>k===S.aloBy)?S.aloBy:'a';
+  const ids=ws.map(w=>w.a.id), pos=Invest.portfolio(S.settings,D.dg).positions.filter(x=>ids.includes(x.acc)), cash=sum(ws.flatMap(w=>w.H.filter(h=>h.k==='cash')),h=>h.val||0), A=Invest.allocation(pos,cash); if(!A.total) return '';
+  const mm=moneyVal(pos), CL={security:'Ações',etf:'ETF e fundos',cash:'Dinheiro',crypto:'Cripto',metal:'Metais preciosos'}, OPT=[['a','Ativo'],['t','Tipo'],['m','Moeda'],...(ws.length>1?[['c','Conta']]:[])], by=OPT.some(([k])=>k===S.aloBy)?S.aloBy:'a';
   const all={a:A.byTitle,t:A.byClass,m:A.byCcy,c:A.byAccount}[by], L=S.aloAll?all:all.slice(0,8), mx=Math.max(1,...all.map(x=>x.val));
   const act=x=>{ if(by==='a'&&x.key) return `class="hb tgo" data-k="${esc(x.key)}" role="link" tabindex="0" style="cursor:pointer"`; const w=by==='c'&&ws.find(w=>w.a.name===x.k); return w?`class="hb fpick" data-f="invacc" data-v="${esc(w.a.id)}" role="button" tabindex="0" style="cursor:pointer"`:'class="hb"'; };
   return `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Como está dividida</h2>${seg('Dividir por',OPT,by,'aloby')}</div>
    ${L.map(x=>`<div ${act(x)}><div class="hbt"><span>${esc((by==='t'?CL[x.k]||x.k:x.k).slice(0,44))}</span><b>${eur(x.val,0)} <small class="mut">${pct(x.w||0)}</small></b></div><div class="hbb"><i style="width:${(x.val/mx*100).toFixed(1)}%;background:var(--cv)"></i></div></div>`).join('')}
    ${all.length>8?`<button type="button" class="lk" id="aloall">${S.aloAll?'Mostrar menos':`Mostrar os ${all.length}`}</button>`:''}
-   <div class="mut" style="font-size:12px">As posições sem preço contam pelo que custaram.</div></div>`;
+   <div class="mut" style="font-size:12px">${by==='t'&&cash>=.5?`O dinheiro é o que está parado na conta (${eur(cash,0)})${mm>=.5?` e os ETF monetários (${eur(mm,0)})`:''}. `:''}As posições sem preço contam pelo que custaram.</div></div>`;
 }
 // Carteira › Dividendos
 function vDivs(D,ws){

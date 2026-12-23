@@ -190,6 +190,10 @@
   I.isMoneyMarket = name => MONEY.test(String(name || ''));
   // classe de uma posição: 'cash' para o mercado monetário, senão a que o ativo tem
   I.classOf = (name, cls) => (!cls || cls === 'security') && I.isMoneyMarket(name) ? 'cash' : cls || 'security';
+  // ETF e fundos, também só pelo nome: a sigla, ou a marca de uma gestora que só tem fundos
+  const FUND = /\b(etfs?|etcs?|etns?|etps?|ucits|ppr|index fund|fundo)\b|\b(ishares|xtrackers|vanguard|spdr|lyxor|vaneck)\b/i;
+  // tipo de uma posição na divisão da carteira: 'etf' separa os fundos das ações, o resto é a classe
+  I.typeOf = x => x.cls === 'security' && FUND.test(String(x.name || '')) ? 'etf' : x.cls;
   const BASE = st => /^[A-Z]{3}$/.test(st.baseCcy || '') ? st.baseCcy : 'EUR';
   // valor na moeda base com os câmbios das definições (null sem câmbio)
   I.toBase = function (st, v, ccy) { if (v == null) return null; if (!ccy || ccy === BASE(st)) return v; const r = (st.fx || {})[ccy]; return r && r.rate > 0 ? v * r.rate : null; };
@@ -300,11 +304,13 @@
     return { base: P.base, value: val, unpriced: open.filter(x => x.val == null).length, cost: sumN(x => x.open ? x.cost : 0), bought: sumN(x => x.bought),
       real, unreal, dividends: D.net, divGross: D.gross, divTax: D.tax, fees, total: real + unreal + D.net, xirr: I.xirr(F), since: F.reduce((d, f) => (!d || f[0] < d ? f[0] : d), null), flows: F.length, positions: pos, div: D };
   };
-  // alocação das posições abertas: por título, classe, conta e moeda (valor e peso; sem preço conta pelo custo)
-  I.allocation = function (positions) {
+  // alocação das posições abertas: por título, tipo, conta e moeda (valor e peso; sem preço conta pelo custo).
+  // `cash` é o dinheiro parado nas contas: só entra na divisão por tipo, junto com o mercado monetário
+  I.allocation = function (positions, cash) {
     const open = (positions || []).filter(x => x.open), v = x => x.val != null ? x.val : (x.cost || 0), tot = open.reduce((s, x) => s + v(x), 0) || 0;
     const grp = f => { const o = {}; for (const x of open) { const k = f(x) || '—'; o[k] = (o[k] || 0) + v(x); } return Object.entries(o).map(([k, val]) => ({ k, val, w: tot > 0 ? val / tot : null })).sort((a, b) => b.val - a.val); };
-    return { total: tot, byTitle: open.map(x => ({ k: x.name, key: x.key, val: v(x), w: tot > 0 ? v(x) / tot : null })).sort((a, b) => b.val - a.val), byClass: grp(x => x.cls), byAccount: grp(x => x.accName), byCcy: grp(x => x.ccy) };
+    const withCash = L => { if (!(cash > 0)) return L; const t = tot + cash, c = L.find(x => x.k === 'cash'); if (c) c.val += cash; else L.push({ k: 'cash', val: cash }); for (const x of L) x.w = x.val / t; return L.sort((a, b) => b.val - a.val); };
+    return { total: tot, byTitle: open.map(x => ({ k: x.name, key: x.key, val: v(x), w: tot > 0 ? v(x) / tot : null })).sort((a, b) => b.val - a.val), byClass: withCash(grp(I.typeOf)), byAccount: grp(x => x.accName), byCcy: grp(x => x.ccy) };
   };
   root.Invest = I;
   if (typeof module !== 'undefined') module.exports = I;

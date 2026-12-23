@@ -62,6 +62,11 @@ test('ETF de mercado monetário contam como dinheiro', () => {
   const mm = { id: 'd5', src: 'degiro', date: '2026-07-02', time: '10:00', isin: 'IE00B3BPCH51', product: 'INVESCO EURO CASH 3 MONTHS UCITS ETF ACC', qty: 10, price: 100, priceCcy: 'EUR', totalEur: -1000 };
   const P = Invest.portfolio({ ...ST, prices: { ...ST.prices, IE00B3BPCH51: 110 } }, [...DG, mm], { today: '2026-12-20' });
   assert.strictEqual(Invest.allocation(P.positions).byClass.find(x => x.k === 'cash').val, 1100);
+  // por tipo: ações, ETF e dinheiro (o parado na conta mais o mercado monetário); o parado não entra no resto
+  const A = Invest.allocation(P.positions, 500), k = Object.fromEntries(A.byClass.map(x => [x.k, Math.round(x.val)]));
+  assert.deepStrictEqual(k, { crypto: 3000, etf: 1950, cash: 1600, security: 400 }); assert.ok(Math.abs(A.byClass.reduce((s, x) => s + x.w, 0) - 1) < 1e-9);
+  assert.strictEqual(Math.round(A.total), 6450); assert.strictEqual(Invest.allocation(P.positions, -50).byClass.find(x => x.k === 'cash').val, 1100);
+  for (const [n, t] of [['XTRACKERS MSCI WORLD EX USA UCITS ETF', 'etf'], ['REALTY INCOME CORPORATION', 'security'], ['S&P GLOBAL INC.', 'security'], ['NETFLIX, INC.', 'security'], ['FUNDING CIRCLE', 'security']]) assert.strictEqual(Invest.typeOf({ name: n, cls: Invest.classOf(n) }), t, n);
   // o widget: fora do valor dos investimentos, dentro do património
   const { summary } = require('../server/widget.js'), st = { ...ST, cats: [], rules: [], overrides: {}, offsets: {} }, b = rows => [{ id: 'b', source: 'degiro', rows }];
   const w = summary({ settings: { ...st, prices: { ...ST.prices, IE00B3BPCH51: 110 } }, batches: b([...DG, mm]), today: '2026-12-20' }), w0 = summary({ settings: st, batches: b(DG), today: '2026-12-20' });
@@ -123,5 +128,5 @@ test('ferramentas MCP da carteira (as mesmas contas que a app)', async () => {
   assert.strictEqual(de.dividendos_liquidos, 21.7); assert.strictEqual(de.mais_valias_realizadas, 589.5); assert.ok(de.tir_anual_pct > 0);
   assert.strictEqual(de.total, Math.round((de.mais_valias_realizadas + de.mais_valias_por_realizar + 21.7) * 100) / 100);
   const al = await T('alocacao');
-  assert.strictEqual(al.por_classe.length, 2); assert.strictEqual(Math.round(al.por_titulo.reduce((s, x) => s + x.peso_pct, 0)), 100); assert.deepStrictEqual(al.por_moeda.map(x => x.nome).sort(), ['EUR', 'USD']);
+  assert.strictEqual(al.dinheiro_na_conta, Math.round((al.por_classe.reduce((s, x) => s + x.valor, 0) - al.total) * 100) / 100); assert.deepStrictEqual(al.por_classe.map(x => x.nome).filter(x => x !== 'cash').sort(), ['crypto', 'etf', 'security']); assert.strictEqual(Math.round(al.por_titulo.reduce((s, x) => s + x.peso_pct, 0)), 100); assert.deepStrictEqual(al.por_moeda.map(x => x.nome).sort(), ['EUR', 'USD']);
 });

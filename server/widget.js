@@ -6,17 +6,24 @@ const Invest = require('../public/invest.js');
 
 const r2 = v => (v == null ? null : Math.round(v * 100) / 100), pc = v => (v == null ? null : Math.round(v * 1e4) / 100);
 
+// dinheiro parado em cada conta que vive de movimentos, na moeda base (null quando falta o câmbio)
+function accountCash(st, movs) {
+  const rows = {}, out = {}, base = R.baseCcy(st); for (const t of movs.slice().reverse()) if (t.acc) (rows[t.acc] || (rows[t.acc] = [])).push(t);
+  for (const a of st.accounts || []) {
+    if (['asset', 'debt'].includes(a.kind) && a.debt !== 'card') continue;
+    let cur = null;
+    for (const t of rows[a.id] || []) { if (t.noBal) continue; cur = t.balance != null ? t.balance : r2((cur == null ? +a.open || 0 : cur) + (t.amountOrig ?? t.amount)); }
+    out[a.id] = R.toBase(st, cur == null ? +a.open || 0 : cur, a.ccy || base);
+  }
+  return out;
+}
 // valor de cada conta na moeda base, ou null quando falta o câmbio
 function accountValues(st, movs, P) {
-  const rows = {}; for (const t of movs.slice().reverse()) if (t.acc) (rows[t.acc] || (rows[t.acc] = [])).push(t);
-  const base = R.baseCcy(st), B = (v, c) => R.toBase(st, v, c || base);
+  const cash = accountCash(st, movs), base = R.baseCcy(st), B = (v, c) => R.toBase(st, v, c || base);
   return (st.accounts || []).map(a => {
     const kind = ['cash', 'invest', 'asset', 'debt'].includes(a.kind) ? a.kind : 'cash', parts = [];
-    if (kind === 'cash' || kind === 'invest' || a.debt === 'card') {
-      let cur = null;
-      for (const t of rows[a.id] || []) { if (t.noBal) continue; cur = t.balance != null ? t.balance : r2((cur == null ? +a.open || 0 : cur) + (t.amountOrig ?? t.amount)); }
-      parts.push(B(cur == null ? +a.open || 0 : cur, a.ccy));
-    } else {
+    if (a.id in cash) parts.push(cash[a.id]);
+    else {
       const v = (st.vals || []).filter(x => x.acc === a.id).sort((x, y) => x.date.localeCompare(y.date)).at(-1);
       if (v) parts.push(B((kind === 'debt' ? -1 : 1) * v.value, a.ccy));
     }
@@ -56,4 +63,4 @@ function symbols(st, batches) {
   const P = Invest.portfolio(st || {}, R.mergedRows(batches).filter(x => x.src === 'degiro'));
   return [...new Set([...P.positions.filter(x => x.open && x.src === 'degiro' && x.symbol).map(x => x.symbol), ...((st && st.watchlist) || []).slice(0, 8).map(w => w.sym)])];
 }
-module.exports = { summary, symbols, accountValues };
+module.exports = { summary, symbols, accountValues, accountCash };
