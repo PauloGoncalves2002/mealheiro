@@ -184,6 +184,16 @@
     }
     return { qty: qty > 1e-9 ? qty : 0, open: qty > 1e-9, cost: qty > 1e-9 ? cost : 0, real, bought, known, ev };
   };
+  // Fundos e ETF de mercado monetário contam como dinheiro, não como ações. Só se sabe pelo nome (a corretora não
+  // diz o tipo), por isso «cash» sozinho não chega: Cash Cows, Free Cash Flow e FirstCash são ações.
+  const MONEY = /money ?market|geldmarkt|mon[eé]taire|(mercado|fundo|fundos|etf) monet[aá]ri|\bovernight (rate|return|swap|index|deposit)|€str\b|\bestr\b|\bfed funds\b|(\b(eur|euro|usd|dollar|gbp|sterling|chf|smart)|€|\$|£) cash\b(?! ?(cow|flow))/i;
+  I.isMoneyMarket = name => MONEY.test(String(name || ''));
+  // classe de uma posição: 'cash' para o mercado monetário, senão a que o ativo tem
+  I.classOf = (name, cls) => (!cls || cls === 'security') && I.isMoneyMarket(name) ? 'cash' : cls || 'security';
+  // ETF e fundos, também só pelo nome: a sigla, ou a marca de uma gestora que só tem fundos
+  const FUND = /\b(etfs?|etcs?|etns?|etps?|ucits|ppr|index fund|fundo)\b|\b(ishares|xtrackers|vanguard|spdr|lyxor|vaneck)\b/i;
+  // tipo de uma posição na divisão da carteira: 'etf' separa os fundos das ações, o resto é a classe
+  I.typeOf = x => x.cls === 'security' && FUND.test(String(x.name || '')) ? 'etf' : x.cls;
   const BASE = st => /^[A-Z]{3}$/.test(st.baseCcy || '') ? st.baseCcy : 'EUR';
   // valor na moeda base com os câmbios das definições (null sem câmbio)
   I.toBase = function (st, v, ccy) { if (v == null) return null; if (!ccy || ccy === BASE(st)) return v; const r = (st.fx || {})[ccy]; return r && r.rate > 0 ? v * r.rate : null; };
@@ -200,7 +210,7 @@
     for (const p of F.pos) {
       const open = p.qty > 1e-6, cost = open ? p.lots.reduce((x, l) => x + l.cost, 0) : 0, pr = open && prices[p.isin] != null ? +prices[p.isin] : null, pe = toEur(pr, p.ccy);
       let bought = 0; for (const t of dg || []) if (t.isin === p.isin && t.qty > 0) bought -= t.totalEur;
-      out.push({ key: p.isin, isin: p.isin, symbol: (quotes[p.isin] && quotes[p.isin].sym) || sym[p.isin] || '', name: p.name, cls: 'security', acc: dgAcc ? dgAcc.id : null, accName: dgAcc ? dgAcc.name : dgName,
+      out.push({ key: p.isin, isin: p.isin, symbol: (quotes[p.isin] && quotes[p.isin].sym) || sym[p.isin] || '', name: p.name, cls: I.classOf(p.name), acc: dgAcc ? dgAcc.id : null, accName: dgAcc ? dgAcc.name : dgName,
         open, qty: open ? p.qty : 0, ccy: p.ccy, price: pr, priceDate: open && quotes[p.isin] ? quotes[p.isin].date || null : null,
         cost: B(cost, 'EUR'), val: open ? (pe != null ? B(pe * p.qty, 'EUR') : null) : 0, real: B(p.realized, 'EUR'), bought: B(bought, 'EUR'), fees: B(p.fees, 'EUR'), src: 'degiro', incomplete: p.uncovered > 0 });
     }
@@ -209,7 +219,7 @@
       const [acc, aid] = k.split('|'), as = (st.assets || []).find(x => x.id === aid), a = accs.find(x => x.id === acc); if (!as) continue;
       trs.sort((x, y) => x.date.localeCompare(y.date));
       const m = I.avgCost(trs, td), pr = m.open ? I.priceAt(as, td, trs) : null, K = v => m.known ? B(v, as.ccy) : null;
-      out.push({ key: aid, asset: aid, symbol: as.sym || '', name: as.name, cls: as.cls || 'security', acc, accName: a ? a.name : acc, open: m.open, qty: m.qty, ccy: as.ccy, price: pr, priceDate: m.open ? (as.priceDate || null) : null,
+      out.push({ key: aid, asset: aid, symbol: as.sym || '', name: as.name, cls: I.classOf(as.name, as.cls), acc, accName: a ? a.name : acc, open: m.open, qty: m.qty, ccy: as.ccy, price: pr, priceDate: m.open ? (as.priceDate || null) : null,
         cost: K(m.cost), val: m.open ? (pr != null ? B(m.qty * pr, as.ccy) : null) : 0, real: K(m.real), bought: K(m.bought), fees: B(trs.reduce((s, t) => s + (+t.fee || 0), 0), as.ccy), src: 'manual', ev: m.ev });
     }
     for (const x of out) { x.unreal = !x.open ? 0 : x.val != null && x.cost != null ? x.val - x.cost : null; x.tot = x.real != null && x.unreal != null ? x.real + x.unreal : null; x.pct = x.tot != null && x.bought > 0 ? x.tot / x.bought : null; }
@@ -294,11 +304,13 @@
     return { base: P.base, value: val, unpriced: open.filter(x => x.val == null).length, cost: sumN(x => x.open ? x.cost : 0), bought: sumN(x => x.bought),
       real, unreal, dividends: D.net, divGross: D.gross, divTax: D.tax, fees, total: real + unreal + D.net, xirr: I.xirr(F), since: F.reduce((d, f) => (!d || f[0] < d ? f[0] : d), null), flows: F.length, positions: pos, div: D };
   };
-  // alocação das posições abertas: por título, classe, conta e moeda (valor e peso; sem preço conta pelo custo)
-  I.allocation = function (positions) {
+  // alocação das posições abertas: por título, tipo, conta e moeda (valor e peso; sem preço conta pelo custo).
+  // `cash` é o dinheiro parado nas contas: só entra na divisão por tipo, junto com o mercado monetário
+  I.allocation = function (positions, cash) {
     const open = (positions || []).filter(x => x.open), v = x => x.val != null ? x.val : (x.cost || 0), tot = open.reduce((s, x) => s + v(x), 0) || 0;
     const grp = f => { const o = {}; for (const x of open) { const k = f(x) || '—'; o[k] = (o[k] || 0) + v(x); } return Object.entries(o).map(([k, val]) => ({ k, val, w: tot > 0 ? val / tot : null })).sort((a, b) => b.val - a.val); };
-    return { total: tot, byTitle: open.map(x => ({ k: x.name, key: x.key, val: v(x), w: tot > 0 ? v(x) / tot : null })).sort((a, b) => b.val - a.val), byClass: grp(x => x.cls), byAccount: grp(x => x.accName), byCcy: grp(x => x.ccy) };
+    const withCash = L => { if (!(cash > 0)) return L; const t = tot + cash, c = L.find(x => x.k === 'cash'); if (c) c.val += cash; else L.push({ k: 'cash', val: cash }); for (const x of L) x.w = x.val / t; return L.sort((a, b) => b.val - a.val); };
+    return { total: tot, byTitle: open.map(x => ({ k: x.name, key: x.key, val: v(x), w: tot > 0 ? v(x) / tot : null })).sort((a, b) => b.val - a.val), byClass: withCash(grp(I.typeOf)), byAccount: grp(x => x.accName), byCcy: grp(x => x.ccy) };
   };
   root.Invest = I;
   if (typeof module !== 'undefined') module.exports = I;

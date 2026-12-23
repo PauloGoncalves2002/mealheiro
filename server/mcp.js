@@ -134,7 +134,7 @@ const TOOLS = [
     description: 'De onde vem o resultado da carteira: mais-valias realizadas e por realizar, dividendos líquidos (brutos e impostos retidos), comissões, o total e a TIR anual (XIRR, com compras, vendas, dividendos e o valor de hoje). Valores na moeda base.',
     inputSchema: S.obj({ conta: S.str('Só esta conta de investimento (nome ou id).') }) },
   { name: 'alocacao', ro: true, title: 'Alocação da carteira',
-    description: 'Como está distribuída a carteira (posições abertas): por título, por classe (security, crypto, metal), por conta e por moeda, com valor e peso em %. Sem preço, uma posição conta pelo custo.',
+    description: 'Como está distribuída a carteira (posições abertas): por título, por classe (security = ações, etf = ETF e fundos, cash = dinheiro, crypto, metal), por conta e por moeda, com valor e peso em %. O cash junta o dinheiro parado nas contas de investimento (dinheiro_na_conta) e os ETF de mercado monetário; esse dinheiro parado só entra em por_classe, não no total nem nas outras divisões. Sem preço, uma posição conta pelo custo.',
     inputSchema: S.obj({ conta: S.str('Só esta conta (nome ou id).') }) },
   { name: 'dividendos', ro: true, title: 'Dividendos recebidos',
     description: 'Dividendos (Investimentos › Dividendos) e impostos retidos (linhas da corretora com ISIN): totais, por ano, por título e os pagamentos, do mais recente para o mais antigo.',
@@ -628,8 +628,9 @@ function create(ctx) {
   };
   H.alocacao = async (u, a) => {
     const d = await load(u), st = d.st, ids = accIdsOf(st, a.conta); let P = Invest.portfolio(st, dgRows(d.batches)).positions; if (ids) P = P.filter(x => ids.includes(x.acc));
-    const A = Invest.allocation(P), o = L => L.map(x => ({ nome: x.k, valor: r2(x.val), peso_pct: pc(x.w) }));
-    return { moeda_base: R.baseCcy(st), total: r2(A.total), por_titulo: o(A.byTitle), por_classe: o(A.byClass), por_conta: o(A.byAccount), por_moeda: o(A.byCcy) };
+    const parado = Widget.accountCash(st, R.movements(st, d.batches)), dinheiro = (st.accounts || []).filter(x => x.kind === 'invest' && (!ids || ids.includes(x.id))).reduce((s, x) => s + (parado[x.id] || 0), 0);
+    const A = Invest.allocation(P, dinheiro), o = L => L.map(x => ({ nome: x.k, valor: r2(x.val), peso_pct: pc(x.w) }));
+    return { moeda_base: R.baseCcy(st), total: r2(A.total), dinheiro_na_conta: r2(dinheiro), por_titulo: o(A.byTitle), por_classe: o(A.byClass), por_conta: o(A.byAccount), por_moeda: o(A.byCcy) };
   };
   const FIRE_ARGS = { investido: 'inv', investe_por_mes: 'monthly', gasta_por_mes: 'spend', parar_aos: 'goal', outros_rendimentos_mes: 'other', pensao_mes: 'pension', idade_pensao: 'pensionAge', rentabilidade: 'ret', rentabilidade_depois: 'retAfter', custos: 'fee', inflacao: 'infl', taxa_levantamento: 'swr', imposto: 'tax', idade_final: 'endAge', ganho_tempo_parcial_mes: 'part' };
   const FIRE_BASE = ['inv', 'monthly', 'spend', 'ret', 'part'];

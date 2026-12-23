@@ -6,17 +6,24 @@ const Invest = require('../public/invest.js');
 
 const r2 = v => (v == null ? null : Math.round(v * 100) / 100), pc = v => (v == null ? null : Math.round(v * 1e4) / 100);
 
+// dinheiro parado em cada conta que vive de movimentos, na moeda base (null quando falta o câmbio)
+function accountCash(st, movs) {
+  const rows = {}, out = {}, base = R.baseCcy(st); for (const t of movs.slice().reverse()) if (t.acc) (rows[t.acc] || (rows[t.acc] = [])).push(t);
+  for (const a of st.accounts || []) {
+    if (['asset', 'debt'].includes(a.kind) && a.debt !== 'card') continue;
+    let cur = null;
+    for (const t of rows[a.id] || []) { if (t.noBal) continue; cur = t.balance != null ? t.balance : r2((cur == null ? +a.open || 0 : cur) + (t.amountOrig ?? t.amount)); }
+    out[a.id] = R.toBase(st, cur == null ? +a.open || 0 : cur, a.ccy || base);
+  }
+  return out;
+}
 // valor de cada conta na moeda base, ou null quando falta o câmbio
 function accountValues(st, movs, P) {
-  const rows = {}; for (const t of movs.slice().reverse()) if (t.acc) (rows[t.acc] || (rows[t.acc] = [])).push(t);
-  const base = R.baseCcy(st), B = (v, c) => R.toBase(st, v, c || base);
+  const cash = accountCash(st, movs), base = R.baseCcy(st), B = (v, c) => R.toBase(st, v, c || base);
   return (st.accounts || []).map(a => {
     const kind = ['cash', 'invest', 'asset', 'debt'].includes(a.kind) ? a.kind : 'cash', parts = [];
-    if (kind === 'cash' || kind === 'invest' || a.debt === 'card') {
-      let cur = null;
-      for (const t of rows[a.id] || []) { if (t.noBal) continue; cur = t.balance != null ? t.balance : r2((cur == null ? +a.open || 0 : cur) + (t.amountOrig ?? t.amount)); }
-      parts.push(B(cur == null ? +a.open || 0 : cur, a.ccy));
-    } else {
+    if (a.id in cash) parts.push(cash[a.id]);
+    else {
       const v = (st.vals || []).filter(x => x.acc === a.id).sort((x, y) => x.date.localeCompare(y.date)).at(-1);
       if (v) parts.push(B((kind === 'debt' ? -1 : 1) * v.value, a.ccy));
     }
@@ -35,7 +42,8 @@ function summary({ settings, batches, quotes = {}, avisos = [], today }) {
   for (const t of doMes) if (t.kind === 'expense') for (const p of t.parts || [t]) cat[p.category] = (cat[p.category] || 0) - p.amount;
   const day = s => { const w = s && quotes[s] && Invest.watchStats(quotes[s].prices); return w && w.day != null ? w : null; };
   // variação do dia: só das posições com cotação, em relação ao valor que tinham na véspera
-  const ids = new Set(contas.map(a => a.id)), abertas = P.positions.filter(x => x.open && (x.acc == null || ids.has(x.acc)));
+  // os ETF de mercado monetário contam como dinheiro, como no quadro «Investimentos» da página
+  const ids = new Set(contas.map(a => a.id)), abertas = P.positions.filter(x => x.open && x.cls !== 'cash' && (x.acc == null || ids.has(x.acc)));
   let ganho = 0, antes = 0; for (const x of abertas) { const w = day(x.symbol); if (w && x.val != null) { const y = x.val / (1 + w.day); ganho += x.val - y; antes += y; } }
   const W = Array.isArray(st.watchlist) ? st.watchlist : [];
   return {
@@ -55,4 +63,4 @@ function symbols(st, batches) {
   const P = Invest.portfolio(st || {}, R.mergedRows(batches).filter(x => x.src === 'degiro'));
   return [...new Set([...P.positions.filter(x => x.open && x.src === 'degiro' && x.symbol).map(x => x.symbol), ...((st && st.watchlist) || []).slice(0, 8).map(w => w.sym)])];
 }
-module.exports = { summary, symbols, accountValues };
+module.exports = { summary, symbols, accountValues, accountCash };
