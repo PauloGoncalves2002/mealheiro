@@ -17,6 +17,7 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
   aparecem numa tabela por baixo, e os gráficos ficam guardados.
 - **Fórmulas tuas.** Junta dados numa fórmula, como `cresc([Receitas]) + [Margem de fluxo livre]`, e usa-a em qualquer empresa e gráfico.
 - A calculadora FIRE continua em Ferramentas, agora numa página à parte dos gráficos.
+- Corrigido: o botão «Outro alvo», na janela dos preços-alvo, podia abrir também o painel de criar um grupo de etiquetas.
 
 ## 0.33.0 — 2026-12-23
 

@@ -2105,7 +2105,7 @@ function openWatch(sym,name,extra){
   const n2=v=>v==null||v===''?'':String(v).replace('.',','), T=Invest.targetsOf(w).map(t=>({side:t.side,m:t.m||'',x:t.m==='dcf'?n2(Math.abs(t.x)):n2(t.x),up:t.x>0,px:n2(t.px),g:n2(t.g),date:t.date||today(),px0:n2(t.px)})), canM=hasContas(sym)&&!!secSym(sym); if(extra) T.push({side:'buy',px:'',g:'',date:today(),...extra}); if(!T.length) T.push({side:'buy',px:'',g:'',date:today()});
   const {q,v,m}=modal(`<h2>${esc(old?w.name||sym:name||sym)}</h2>
    <b>Preços-alvo</b> <span class="mut">${esc(ccy?'em '+ccy:'na moeda do ativo')}</span><div id="tglist"></div>
-   <button type="button" class="b" id="tgadd" style="margin:0 0 14px">${ico('plus')} Outro alvo</button>
+   <button type="button" class="b" id="alvoadd" style="margin:0 0 14px">${ico('plus')} Outro alvo</button>
    <label class="mut" for="wn" style="display:block">Nome</label><input id="wn" value="${esc(w.name||'')}" style="width:100%;margin:2px 0 10px">
    <label class="mut" for="wnote">Nota</label><input id="wnote" value="${esc(w.note||'')}" maxlength="300" placeholder="Porque o segues, por exemplo" style="width:100%;margin:2px 0 10px">
    <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0 10px"><input type="checkbox" id="walert" ${w.mute?'':'checked'}> Avisar quando o preço entrar ou sair destes alvos${S.alerts&&S.alerts.cfg&&!S.alerts.cfg.on?' <span class="mut">(os avisos estão desligados em Definições › Avisos)</span>':''}</label>
@@ -2124,7 +2124,7 @@ function openWatch(sym,name,extra){
       el.querySelectorAll('[data-k]').forEach(f=>f.addEventListener('input',()=>{ const k=f.dataset.k; t[k]=f.value; if(k==='m') return draw(); if(k==='date') t.dset=true; if(k==='px'&&!t.dset&&t.px!==t.px0){ t.date=today(); el.querySelector('[data-k=date]').value=t.date; } hint(el,t); }));
       el.querySelector('.tgdel').addEventListener('click',()=>{ T.splice(+el.dataset.i,1); draw(); }); }); };
   draw();
-  q('#tgadd','click',()=>{ if(T.length>=10) return toast('No máximo 10 alvos por ativo'); T.push({side:T.some(t=>t.side==='buy')?'sell':'buy',px:'',g:'',date:today()}); draw(); const L=box.querySelectorAll('[data-k=px]'); L[L.length-1].focus(); });
+  q('#alvoadd','click',()=>{ if(T.length>=10) return toast('No máximo 10 alvos por ativo'); T.push({side:T.some(t=>t.side==='buy')?'sell':'buy',px:'',g:'',date:today()}); draw(); const L=box.querySelectorAll('[data-k=px]'); L[L.length-1].focus(); });
   q('#wcancel','click',closeModal);
   q('#wsave','click',async()=>{ if(T.some(t=>t.m?!Invest.cleanTargets([one(t)],today()).length:String(t.px).trim()&&!(num(t.px)>0))) return toast('Há um alvo com um valor que não é válido');
     w.name=(v('#wn')||'').trim().slice(0,80)||w.name; w.note=(v('#wnote')||'').trim().slice(0,300); if(!w.note) delete w.note;
@@ -3291,7 +3291,8 @@ function render(){
   try{ localStorage.setItem('fp_ui',JSON.stringify({ser:S.ser,sort:S.sort,gran:S.gran,det:S.det,by:S.by,hid:[...S.hid],segOpen:S.segOpen})); }catch(_){}
 }
 function bind(D){
-  const on=(s,ev,fn)=>document.querySelectorAll(s).forEach(e=>e.addEventListener(ev,fn));
+  // só a página: uma janela ou painel aberto tem os seus próprios botões, e a página pode voltar a desenhar-se por trás
+  const on=(s,ev,fn)=>document.querySelectorAll(s).forEach(e=>{ if(!e.closest('.modal,#panel')) e.addEventListener(ev,fn); });
   on('#side [data-t],#bnav [data-t],#pg [data-t]','click',e=>{ e.preventDefault(); go(e.currentTarget.dataset.t); });
   on('#side .ac','click',e=>{ e.preventDefault(); go(...accDest(e.currentTarget.dataset.acc)); });
   on('#bmore','click',openMore);
