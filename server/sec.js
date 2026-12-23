@@ -3,9 +3,11 @@
 // quem é, com um contacto, e no máximo 10 pedidos por segundo. A resposta tem vários MB: guarda-se só o que se usa
 // em DATA_DIR/cache/sec, partilhado por todos os utilizadores (são dados públicos).
 const path = require('node:path');
+const fsp = require('node:fs/promises');
 const Fund = require('../public/fund.js');
 
-const V = 2, DAY = 864e5, TICKER_RE = /^[A-Z0-9][A-Z0-9.-]{0,9}$/;
+const V = 2, DV = 1, MAX_FILE = 40e6, DAY = 864e5, TICKER_RE = /^[A-Z0-9][A-Z0-9.-]{0,9}$/;
+const FILE_RE = /^\w[\w.-]*\.(html?|txt|pdf|jpe?g|png|gif)$/i;
 class SecError extends Error { constructor(msg, status = 502, extra) { super(msg); this.status = status; Object.assign(this, extra); } }
 
 function create({ readJson, writeJson, dataDir, version = '', contact = '', base = '', now = Date.now, fetchFn = fetch }) {
@@ -17,15 +19,15 @@ function create({ readJson, writeJson, dataDir, version = '', contact = '', base
     await writeJson(cfgFile, { contact: v }); return { ok: true };
   }
   let chain = Promise.resolve();   // um pedido de cada vez, com um intervalo
-  function get(url, html) {
+  function get(url, as = 'json') {   // as: json, text ou bin
     const run = async () => {
       const c = await getContact(); if (!c) throw new SecError('Falta o contacto que a SEC pede', 409, { need: 'contact' });
-      let r; try { r = await fetchFn(url, { headers: { 'User-Agent': `Mealheiro/${version} ${c}`, Accept: html ? 'text/html' : 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(30e3) }); }
+      let r; try { r = await fetchFn(url, { headers: { 'User-Agent': `Mealheiro/${version} ${c}`, Accept: as === 'json' ? 'application/json' : '*/*' }, redirect: 'error', signal: AbortSignal.timeout(30e3) }); }
       catch (e) { throw new SecError(e.name === 'TimeoutError' ? 'A SEC não respondeu a tempo' : 'Não consegui ligar à SEC'); }
       if (r.status === 404) throw new SecError('A SEC não tem contas desta empresa', 404);
       if (r.status === 403 || r.status === 429) throw new SecError(`A SEC recusou o pedido (${r.status}). Espera uns minutos e confirma o contacto.`);
       if (!r.ok) throw new SecError('A SEC respondeu com o erro ' + r.status);
-      try { return html ? await r.text() : await r.json(); } catch (_) { throw new SecError('A SEC deu uma resposta que não percebi'); }
+      try { if (as === 'bin') { const b = Buffer.from(await r.arrayBuffer()); if (b.length > MAX_FILE) throw new SecError('Este documento é grande demais para guardar: abre-o no site da SEC'); return b; } return as === 'text' ? await r.text() : await r.json(); } catch (e) { if (e instanceof SecError) throw e; throw new SecError('A SEC deu uma resposta que não percebi'); }
     };
     const p = chain.then(run, run); chain = p.catch(() => {}).then(() => new Promise(r => setTimeout(r, base ? 0 : 150))); return p;
   }
@@ -62,20 +64,30 @@ function create({ readJson, writeJson, dataDir, version = '', contact = '', base
   async function results(ticker) {
     const { s, cik } = await find(ticker);
     return once('r' + cik, async () => {
-      const f = path.join(dir, cik + '-resultados.json'), c = await readJson(f, null), have = c && c.v === V; if (have && now() - c.at < 6 * 36e5) return { ...c.f, ticker: s, cik };
-      try { const n = Fund.earnings(await get(`${data}/submissions/CIK${String(cik).padStart(10, '0')}.json`)); await writeJson(f, { v: V, at: now(), f: n }); return { ...n, ticker: s, cik }; }
+      const f = path.join(dir, cik + '-resultados.json'), c = await readJson(f, null), have = c && c.v === DV; if (have && now() - c.at < 6 * 36e5) return { ...c.f, ticker: s, cik };
+      try { const n = Fund.earnings(await get(`${data}/submissions/CIK${String(cik).padStart(10, '0')}.json`)); await writeJson(f, { v: DV, at: now(), f: n }); return { ...n, ticker: s, cik }; }
       catch (e) { if (have) return { ...c.f, ticker: s, cik, stale: true }; throw e; }
     });
   }
   // documentos de uma entrega da lista acima. Uma entrega nunca muda: fica guardada para sempre
-  async function documents(ticker, acc) {
+  async function filing(ticker, acc) {
     const R = await results(ticker); if (!R.events.some(e => e.acc === acc)) throw new SecError('Entrega desconhecida', 404);
     return once('d' + acc, async () => {
-      const f = path.join(dir, 'entregas', acc + '.json'), c = await readJson(f, null); if (c && c.v === V) return c.docs;
-      const p = `/Archives/edgar/data/${R.cik}/${acc.replace(/-/g, '')}/`, docs = Fund.filingDocs(await get(www + p + acc + '-index.htm', true)).map(d => ({ ...d, url: 'https://www.sec.gov' + p + encodeURIComponent(d.file) }));
-      if (!docs.length) throw new SecError('Não encontrei documentos nesta entrega'); await writeJson(f, { v: V, docs }); return docs;
+      const f = path.join(dir, 'entregas', acc + '.json'), c = await readJson(f, null); if (c && c.v === DV) return c;
+      const p = `/Archives/edgar/data/${R.cik}/${acc.replace(/-/g, '')}/`, html = await get(www + p + acc + '-index.htm', 'text'), docs = Fund.filingDocs(html).map(d => ({ ...d, url: 'https://www.sec.gov' + p + encodeURIComponent(d.file) }));
+      if (!docs.length) throw new SecError('Não encontrei documentos nesta entrega'); const o = { v: DV, cik: R.cik, docs, files: Fund.filingFiles(html) }; await writeJson(f, o); return o;
     });
   }
-  return { company, results, documents, facts, setContact, getContact };
+  const documents = async (ticker, acc) => (await filing(ticker, acc)).docs;
+  // um ficheiro dessa entrega (o anexo ou uma imagem dele). Guarda-se da primeira vez que se abre e deixa de precisar da SEC
+  async function file(ticker, acc, name) {
+    const F = await filing(ticker, acc); if (!F.files.includes(name) || !FILE_RE.test(name)) throw new SecError('Ficheiro desconhecido', 404);
+    const f = path.join(dir, 'ficheiros', acc, name); try { return await fsp.readFile(f); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    return once('f' + acc + name, async () => {
+      const b = await get(`${www}/Archives/edgar/data/${F.cik}/${acc.replace(/-/g, '')}/${encodeURIComponent(name)}`, 'bin'), tmp = f + '.tmp';
+      await fsp.mkdir(path.dirname(f), { recursive: true }); await fsp.writeFile(tmp, b); await fsp.rename(tmp, f); return b;
+    });
+  }
+  return { company, results, documents, file, facts, setContact, getContact };
 }
 module.exports = { create, SecError };

@@ -106,10 +106,11 @@
   };
   // página de índice de uma entrega → os anexos que interessam: comunicado, carta, apresentação
   const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" }, plain = s => s.replace(/<[^>]*>/g, ' ').replace(/&(#39|\w+);/g, (m, k) => ENT[k] || ' ').replace(/\s+/g, ' ').trim();
+  const filingRows = html => [...String(html || '').matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)].map(m => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map(c => c[1])).filter(c => c.length >= 5)
+      .map(c => ({ desc: plain(c[1]), file: ((/href="[^"]*\/([^"\/?#]+)"/i.exec(c[2]) || [])[1] || ''), type: plain(c[3]).toUpperCase() })).filter(d => /^\w[\w.-]*$/.test(d.file));
+  F.filingFiles = html => [...new Set(filingRows(html).map(d => d.file))];
   F.filingDocs = function (html) {
-    const rows = [...String(html || '').matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)].map(m => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map(c => c[1])).filter(c => c.length >= 5)
-      .map(c => ({ desc: plain(c[1]), file: ((/href="[^"]*\/([^"\/?#]+)"/i.exec(c[2]) || [])[1] || ''), type: plain(c[3]).toUpperCase() })).filter(d => /^[\w.-]+$/.test(d.file));
-    const pics = rows.filter(d => d.type === 'GRAPHIC').map(d => d.file.toLowerCase());
+    const rows = filingRows(html), pics = rows.filter(d => d.type === 'GRAPHIC').map(d => d.file.toLowerCase());
     return rows.filter(d => /^EX-99/.test(d.type) && /\.(htm|html|pdf|txt)$/i.test(d.file)).map(d => {
       // os slides são entregues como uma imagem por página, com o nome do anexo e um número
       const stem = d.file.toLowerCase().replace(/\.\w+$/, ''), n = pics.filter(p => p.startsWith(stem) && /^[_-]?\d+\.\w+$/.test(p.slice(stem.length))).length, s = d.desc + ' ' + d.file;

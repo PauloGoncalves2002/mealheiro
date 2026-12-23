@@ -285,7 +285,7 @@ async function restoreUser(u, b) {
   for (const x of b.batches) { const bt = checkBatch(x, String(x && x.id || '')); if (!seen.has(bt.id)) { seen.add(bt.id); batches.push(bt); } }
   const settings = { ...(b.settings || {}) }; delete settings.id;
   const old = await readJson(path.join(userDir(u.id), 'settings.json'), {}) || {};
-  await wipeUser(u.id);
+  const keepCalls = await calls().keep(u.id); await wipeUser(u.id); await keepCalls();
   if (b.settings) await writeJson(path.join(userDir(u.id), 'settings.json'), { ...settings, avKey: old.avKey || settings.avKey || '' });
   for (const x of batches) await writeJson(path.join(userDir(u.id), 'batches', x.id + '.json'), x);
   return { batches: batches.length };
@@ -441,9 +441,25 @@ const sec = () => SEC || (SEC = Sec.create({ readJson, writeJson, dataDir: CFG.d
 let CALLS = null;
 const calls = () => CALLS || (CALLS = Calls.create({ readJson, writeJson, userDir, base: CFG.avBase }));
 const avKeyOf = async u => (((await readJson(path.join(userDir(u.id), 'settings.json'), {})) || {}).avKey || '').trim() || CFG.avKey;
+// Documento entregue à SEC, dentro da app. É HTML de fora: vai sem scripts, sem formulários e só com imagens deste servidor.
+// As imagens do documento têm endereços relativos, por isso o endereço acaba no nome do ficheiro.
+const DOC_MIME = { '.htm': MIME['.html'], '.html': MIME['.html'], '.txt': MIME['.txt'], '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif' };
+async function sendFiling(res, parts) {
+  if (parts.length !== 3) throw httpErr(404, 'Rota desconhecida');
+  let sym; try { sym = decodeURIComponent(parts[0]); } catch (_) { throw httpErr(400, 'Símbolo inválido'); }
+  let b; try { b = await sec().file(sym, parts[1], parts[2]); } catch (e) { throw httpErr(e.status || 502, e.message); }
+  const ext = path.extname(parts[2]).toLowerCase(), H = { ...SEC_HEADERS };
+  if (/^\.html?$/.test(ext)) {
+    // a SEC põe um cabeçalho próprio antes do <html>; as imagens têm larguras fixas que não cabem num telemóvel
+    const s = b.toString('utf8'), i = s.search(/<html[\s>]/i); b = Buffer.from((i > 0 ? s.slice(i) : s) + '<style>img{max-width:100%!important;height:auto!important}body{background:#fff}</style>');
+    H['Content-Security-Policy'] = "sandbox allow-same-origin allow-popups; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+  }
+  res.writeHead(200, { ...H, 'Content-Type': DOC_MIME[ext], 'Content-Length': b.length, 'Cache-Control': 'private, max-age=604800' }); res.end(b);
+}
 async function handleCompany(req, res, u, p, m, url) {
   if (!CFG.sec) throw httpErr(503, 'As contas das empresas estão desligadas neste servidor (SEC=off)');
   if (p === 'company/contact' && m === 'PUT') { if (!u.admin) throw httpErr(403, 'Só um administrador define o contacto'); return send(res, 200, await sec().setContact((await readBody(req, 1024)).contact)); }
+  if (p.startsWith('company/file/') && m === 'GET') return sendFiling(res, p.slice(13).split('/'));
   const G = k => url.searchParams.get(k) || '';
   if (!['company', 'company/results', 'company/documents', 'company/transcript'].includes(p) || m !== 'GET') throw httpErr(404, 'Rota desconhecida');
   try {

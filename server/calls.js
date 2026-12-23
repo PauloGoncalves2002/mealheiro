@@ -5,20 +5,27 @@ const path = require('node:path');
 const fsp = require('node:fs/promises');
 
 const SYM_RE = /^[A-Z0-9][A-Z0-9.-]{0,9}$/, Q_RE = /^(19|20)\d\dQ[1-4]$/;
+const NONE = 'A Alpha Vantage ainda não tem a transcrição deste trimestre. A app volta a perguntar daqui a 12 horas, para não gastar pedidos.';
 class CallError extends Error { constructor(msg, status = 502, extra) { super(msg); this.status = status; Object.assign(this, extra); } }
 
-function create({ readJson, writeJson, userDir, base = '', fetchFn = fetch }) {
+function create({ readJson, writeJson, userDir, base = '', now = Date.now, fetchFn = fetch }) {
   const dir = uid => path.join(userDir(uid), 'transcripts');
   async function saved(uid, sym) {
     let L = []; try { L = await fsp.readdir(dir(uid)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-    return L.filter(n => n.startsWith(sym + '_') && n.endsWith('.json')).map(n => n.slice(sym.length + 1, -5)).filter(q => Q_RE.test(q));
+    const out = []; for (const n of L) { const q = n.slice(sym.length + 1, -5); if (n === `${sym}_${q}.json` && Q_RE.test(q) && ((await readJson(path.join(dir(uid), n), null)) || {}).parts) out.push(q); }
+    return out;
   }
+  const flying = new Map();   // dois pedidos iguais ao mesmo tempo gastam só um
   // → { symbol, quarter, parts: [{ who, role, text }] }
   async function transcript(uid, key, symbol, quarter) {
     const sym = String(symbol || '').trim().toUpperCase(), q = String(quarter || '').trim().toUpperCase();
     if (!SYM_RE.test(sym)) throw new CallError('Símbolo inválido', 400);
     if (!Q_RE.test(q)) throw new CallError('Trimestre inválido', 400);
-    const f = path.join(dir(uid), `${sym}_${q}.json`), c = await readJson(f, null); if (c) return c;
+    const f = path.join(dir(uid), `${sym}_${q}.json`), c = await readJson(f, null), k = uid + f; if (c && c.parts) return c;
+    if (c && now() - c.none < 12 * 36e5) throw new CallError(NONE, 404);   // também se guarda o «não há», para não gastar outro pedido
+    if (!flying.has(k)) flying.set(k, ask(uid, key, sym, q, f).finally(() => flying.delete(k))); return flying.get(k);
+  }
+  async function ask(uid, key, sym, q, f) {
     if (!key) throw new CallError('Falta a chave da Alpha Vantage', 409, { need: 'avkey' });
     let j; try {
       const r = await fetchFn((base || 'https://www.alphavantage.co') + '/query?' + new URLSearchParams({ function: 'EARNINGS_CALL_TRANSCRIPT', symbol: sym, quarter: q, apikey: key }), { redirect: 'error', signal: AbortSignal.timeout(30e3) });
@@ -30,9 +37,15 @@ function create({ readJson, writeJson, userDir, base = '', fetchFn = fetch }) {
     if (/premium/i.test(warn)) throw new CallError('A Alpha Vantage só dá esta transcrição nos planos pagos', 402);
     if (warn) throw new CallError('A Alpha Vantage recusou o pedido. Confirma a chave em Definições › Cotações.');
     const parts = (Array.isArray(j && j.transcript) ? j.transcript : []).filter(p => p && p.content).map(p => ({ who: String(p.speaker || ''), role: String(p.title || ''), text: String(p.content) }));
-    if (!parts.length) throw new CallError('A Alpha Vantage não tem a transcrição deste trimestre. Se os resultados saíram há pouco, tenta daqui a uns dias.', 404);
-    const o = { symbol: sym, quarter: q, parts }; await fsp.mkdir(dir(uid), { recursive: true }); await writeJson(f, o); return o;
+    await fsp.mkdir(dir(uid), { recursive: true });
+    if (!parts.length) { await writeJson(f, { none: now() }); throw new CallError(NONE, 404); }
+    const o = { symbol: sym, quarter: q, parts }; await writeJson(f, o); return o;
   }
-  return { transcript, saved };
+  // restaurar uma cópia apaga a pasta do utilizador: as transcrições voltam ao sítio, porque custaram pedidos
+  async function keep(uid) {
+    const L = new Map(); try { for (const n of await fsp.readdir(dir(uid))) L.set(n, await fsp.readFile(path.join(dir(uid), n))); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    return async () => { if (!L.size) return; await fsp.mkdir(dir(uid), { recursive: true }); for (const [n, b] of L) await fsp.writeFile(path.join(dir(uid), n), b); };
+  }
+  return { transcript, saved, keep };
 }
 module.exports = { create, CallError };

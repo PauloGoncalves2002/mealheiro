@@ -1914,7 +1914,8 @@ function vResult(sym){
   const gate=us&&!R?'<div class="card">A pedir os resultados à SEC…</div>':contasGate(sym,R||{}); if(gate) return gate;
   if(!R.events.length) return '<div class="card">A SEC não tem apresentações de resultados desta empresa.</div>';
   const id=e=>e.y+'Q'+e.q, Q=[...new Set(R.events.map(id))], cur=Q.includes(S.resQ)?S.resQ:Q[0], ev=R.events.filter(e=>id(e)===cur), lab=q=>`${q.slice(5)}.º trimestre de ${q.slice(0,4)}`;
-  const docs=ev.map(e=>{ const D=(S.rdocs||{})[e.acc]; if(!D) setTimeout(()=>loadDocs(us,e.acc),0); return !D||D.busy?'<div class="mut">A pedir os documentos…</div>':D.err?`<div class="warn">${esc(D.err)}</div>`:D.docs.map(d=>`<a class="rdoc" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer"><b>${DOCK[d.kind]||'Anexo'}</b><span class="mut">${d.desc?esc(d.desc)+' · ':''}${fdate(e.date)}</span></a>`).join(''); }).join('');
+  const docs=ev.map(e=>{ const D=(S.rdocs||{})[e.acc]; if(!D) setTimeout(()=>loadDocs(us,e.acc),0); return !D||D.busy?'<div class="mut">A pedir os documentos…</div>':D.err?`<div class="warn">${esc(D.err)}</div>`:D.docs.map(d=>{ const k=e.acc+'/'+d.file, open=S.rdoc===k, src=`api/company/file/${encodeURIComponent(us)}/${k}`, t=DOCK[d.kind]||'Anexo';
+    return `<button type="button" class="rdoc" data-k="${esc(k)}" aria-expanded="${open}"><b>${t}</b><span class="mut">${d.desc?esc(d.desc)+' · ':''}${fdate(e.date)}</span></button>${open?`<div class="rview">${/\.pdf$/i.test(d.file)?'':`<iframe src="${esc(src)}" title="${t}" sandbox="allow-same-origin allow-popups"></iframe>`}<div class="row" style="margin:8px 0"><a class="lk" href="${esc(src)}" target="_blank" rel="noopener">Abrir em ecrã inteiro</a><a class="lk" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">Ver no site da SEC</a></div></div>`:''}`; }).join(''); }).join('');
   const slides=ev.some(e=>(((S.rdocs||{})[e.acc]||{}).docs||[]).some(d=>d.kind==='slides')), ir=(S.settings.ir||{})[us], irOk=/^https:\/\//i.test(ir||'');
   const find='https://www.google.com/search?q='+encodeURIComponent(`${R.name} Q${cur.slice(5)} ${cur.slice(0,4)} earnings presentation slides investor relations`);
   const site=`<div style="margin-top:12px"><div class="mut" style="margin-bottom:6px">${slides?'':'Muitas empresas não entregam os slides à SEC e só os põem no próprio site. '}${irOk?'':'Guarda aqui a página de investidores da empresa para a abrires com um toque.'}</div>
@@ -1929,6 +1930,7 @@ function vResult(sym){
   <div class="card"><h2>Transcrição da conferência</h2>${call}</div>`;
 }
 function bindResult(on){
+  on('.rdoc','click',e=>{ const k=e.currentTarget.dataset.k; S.rdoc=S.rdoc===k?'':k; render(); });
   on('#resq','change',e=>{ S.resQ=e.target.value; render(); }); on('#callgo','click',e=>{ const b=e.currentTarget; if(S.calls) delete S.calls[b.dataset.k+b.dataset.q]; loadCall(b.dataset.k,b.dataset.q); });
   on('#callkey','submit',async e=>{ e.preventDefault(); S.settings.avKey=$('#callk').value.trim(); await saveSettings(); S.res={}; S.calls={}; render(); });
   on('#iredit','click',()=>{ S.irEdit=true; render(); });

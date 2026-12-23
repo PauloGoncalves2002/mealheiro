@@ -14,6 +14,7 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 - **Resultados das empresas.** A página de cada empresa cotada nos EUA tem uma aba nova, «Resultados», com um trimestre de cada vez: o
   comunicado, a carta aos acionistas e os slides que a empresa entregou à SEC, e a transcrição da conferência com analistas.
+- Os documentos abrem dentro da app. Cada um fica guardado no servidor da primeira vez que se abre, e depois abre mesmo sem ligação à SEC.
 - As transcrições vêm da Alpha Vantage, com a tua chave (a grátis dá 25 pedidos por dia). Cada uma pede-se uma só vez e fica guardada no servidor.
 - Muitas empresas só publicam os slides no próprio site: podes guardar a página de investidores de cada uma.
 - O servidor MCP tem a ferramenta `resultados_empresa`, para um assistente ler e resumir os resultados e a conferência.
