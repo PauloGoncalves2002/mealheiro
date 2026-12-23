@@ -1,5 +1,15 @@
 # Versões da app Android
 
+## 0.2.0 — 2026-12-23
+
+Quatro widgets novos. Não precisa de uma versão nova no servidor.
+
+- Saldos das contas: o saldo de cada conta de dinheiro e o total. Tocar numa conta abre a página dela.
+- Uma conta: pequeno, com o saldo da conta que escolheres. Podes pôr um por conta; para trocar, carrega sem largar no
+  widget e abre as definições dele.
+- Balanço do mês: o que entrou, o que saiu e a taxa de poupança.
+- Por rever: quantos movimentos faltam categorizar e que ligações ao banco estão a expirar.
+
 ## 0.1.2 — 2026-12-22
 
 - Ícone novo: o Focinho, em preto, também no ecrã de abertura, nos avisos e nos ícones com tema do Android.

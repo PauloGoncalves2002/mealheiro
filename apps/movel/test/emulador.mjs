@@ -68,6 +68,16 @@ try {
     const antes = pontos(olho); console.log(desenho(antes)); sh('input', 'tap', String(olho.x), String(olho.y)); await acha('Esconder os valores', 30); await espera(2); foto('widget-valores');
     const a = antes.flat(), depois = pontos(olho), mudou = depois.flat().filter((v, i) => Math.abs(v - a[i]) > 60).length; console.log(desenho(depois)); console.log('  pontos que mudaram:', mudou); if (mudou < 40) throw new Error('os valores não apareceram no widget');
   });
+  await passo('widget «Uma conta»: escolher a conta', async () => {
+    abre('mealheiro://abrir?p=%2Fresumo'); await toca(/^Mais$/, 60); await toca('Definições da app'); await acha('Privacidade'); for (let i = 0; i < 5 && !ver().some(o => o.t === 'Uma conta' && o.visivel); i++) { sh('input', 'swipe', '500', '1800', '500', '900', '300'); await espera(1); }
+    foto('lista-de-widgets'); await toca('Uma conta'); await toca(/^(add to home screen|add automatically|add widget)$/i, 30); await espera(4);
+    // conforme o ecrã principal, a escolha abre logo ou só quando se configura o widget
+    if (!ver().some(o => o.t === 'Que conta queres ver?')) {
+      const id = [...sh('dumpsys', 'appwidget').matchAll(/id=(\d+)[\s\S]*?provider=(.*)/g)].filter(m => /mealheiro[^}]*\.Conta[}\s:]/.test(m[2])).at(-1)?.[1]; if (!id) throw new Error('o widget não ficou no ecrã');
+      sh('am', 'start', '-n', `${APP}/.WidgetConfigurationActivity`, '-a', 'android.appwidget.action.APPWIDGET_CONFIGURE', '--ei', 'appWidgetId', id);
+    }
+    await acha('Que conta queres ver?', 30); foto('escolher-conta'); await toca('Conta de ensaio'); await espera(2); sh('input', 'keyevent', '3'); await acha('Mealheiro: Conta de ensaio', 20); foto('widget-conta');
+  });
   await passo('bloqueio por PIN', async () => {
     sh('locksettings', 'set-pin', '1234'); sh('am', 'force-stop', APP); sh('monkey', '-p', APP, '-c', 'android.intent.category.LAUNCHER', '1'); await espera(8); ver();
     if (ecra.some(o => o.t === 'Resumo')) throw new Error('abriu sem pedir o PIN'); sh('input', 'text', '1234'); sh('input', 'keyevent', '66'); await acha(/^Resumo$/, 60);

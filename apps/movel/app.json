@@ -3,14 +3,14 @@
     "name": "Mealheiro",
     "slug": "mealheiro",
     "scheme": "mealheiro",
-    "version": "0.1.2",
+    "version": "0.2.0",
     "platforms": ["android"],
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "net.mealheiro.movel",
-      "versionCode": 102,
+      "versionCode": 200,
       "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#1F1B15",
@@ -31,9 +31,13 @@
       ["expo-share-intent", { "disableIOS": true, "androidIntentFilters": ["application/pdf", "text/csv", "text/comma-separated-values", "text/plain", "application/csv", "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream"], "androidMultiIntentFilters": ["application/pdf", "text/csv", "text/comma-separated-values", "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream"] }],
       ["react-native-android-widget", { "widgets": [
         { "name": "Patrimonio", "label": "Património", "description": "O teu património líquido e as contas maiores", "minWidth": "180dp", "minHeight": "80dp", "targetCellWidth": 3, "targetCellHeight": 2, "maxResizeWidth": "520dp", "maxResizeHeight": "420dp", "resizeMode": "horizontal|vertical", "updatePeriodMillis": 1800000, "previewImage": "./assets/widget-patrimonio.png" },
+        { "name": "Contas", "label": "Saldos das contas", "description": "O saldo de cada conta e o total", "minWidth": "180dp", "minHeight": "110dp", "targetCellWidth": 3, "targetCellHeight": 3, "maxResizeWidth": "520dp", "maxResizeHeight": "420dp", "resizeMode": "horizontal|vertical", "updatePeriodMillis": 1800000, "previewImage": "./assets/widget-contas.png" },
+        { "name": "Conta", "label": "Uma conta", "description": "O saldo de uma conta à tua escolha", "minWidth": "110dp", "minHeight": "50dp", "targetCellWidth": 2, "targetCellHeight": 1, "maxResizeWidth": "520dp", "maxResizeHeight": "420dp", "resizeMode": "horizontal|vertical", "widgetFeatures": "reconfigurable", "updatePeriodMillis": 1800000, "previewImage": "./assets/widget-conta.png" },
         { "name": "Gastos", "label": "Gastos do mês", "description": "Despesas e rendimentos deste mês, por categoria", "minWidth": "180dp", "minHeight": "80dp", "targetCellWidth": 3, "targetCellHeight": 2, "maxResizeWidth": "520dp", "maxResizeHeight": "420dp", "resizeMode": "horizontal|vertical", "updatePeriodMillis": 1800000, "previewImage": "./assets/widget-gastos.png" },
+        { "name": "Balanco", "label": "Balanço do mês", "description": "O que entrou, o que saiu e quanto poupaste este mês", "minWidth": "180dp", "minHeight": "80dp", "targetCellWidth": 3, "targetCellHeight": 2, "maxResizeWidth": "520dp", "maxResizeHeight": "420dp", "resizeMode": "horizontal|vertical", "updatePeriodMillis": 1800000, "previewImage": "./assets/widget-balanco.png" },
         { "name": "Investimentos", "label": "Investimentos", "description": "Valor da carteira e variação do dia", "minWidth": "180dp", "minHeight": "80dp", "targetCellWidth": 3, "targetCellHeight": 2, "maxResizeWidth": "520dp", "maxResizeHeight": "420dp", "resizeMode": "horizontal|vertical", "updatePeriodMillis": 1800000, "previewImage": "./assets/widget-investimentos.png" },
-        { "name": "Watchlist", "label": "Watchlist", "description": "Preço e variação do dia dos ativos que segues", "minWidth": "180dp", "minHeight": "110dp", "targetCellWidth": 3, "targetCellHeight": 3, "maxResizeWidth": "520dp", "maxResizeHeight": "520dp", "resizeMode": "horizontal|vertical", "updatePeriodMillis": 1800000, "previewImage": "./assets/widget-watchlist.png" }
+        { "name": "Watchlist", "label": "Watchlist", "description": "Preço e variação do dia dos ativos que segues", "minWidth": "180dp", "minHeight": "110dp", "targetCellWidth": 3, "targetCellHeight": 3, "maxResizeWidth": "520dp", "maxResizeHeight": "520dp", "resizeMode": "horizontal|vertical", "updatePeriodMillis": 1800000, "previewImage": "./assets/widget-watchlist.png" },
+        { "name": "PorRever", "label": "Por rever", "description": "Movimentos por categorizar e ligações ao banco a expirar", "minWidth": "110dp", "minHeight": "80dp", "targetCellWidth": 2, "targetCellHeight": 2, "maxResizeWidth": "520dp", "maxResizeHeight": "420dp", "resizeMode": "horizontal|vertical", "updatePeriodMillis": 1800000, "previewImage": "./assets/widget-porrever.png" }
       ] }],
       "./plugins/rede.js",
       "./plugins/assinatura.js"
