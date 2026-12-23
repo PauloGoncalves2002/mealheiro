@@ -12,12 +12,13 @@ const R = require('./rules.js');
 const Tags = require('../public/tags.js');
 const Subs = require('../public/subs.js');
 const Invest = require('../public/invest.js');
+const Fund = require('../public/fund.js');
 const Fire = require('../public/fire.js');
 const Widget = require('./widget.js');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MANUAL_BATCH = 'b_manual';
-const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs'];
+const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap'];
 
 class ToolError extends Error {}
 const fail = (msg) => { throw new ToolError(msg); };
@@ -107,6 +108,9 @@ const TOOLS = [
   { name: 'titulo', ro: true, title: 'Ver um título da carteira',
     description: 'Um título (ISIN, símbolo do Yahoo ou parte do nome): a posição, todas as operações (compras, vendas, comissões) e as vendas com o lucro de cada uma.',
     inputSchema: S.obj({ titulo: S.str('ISIN, símbolo ou parte do nome.') }, ['titulo']) },
+  { name: 'contas_empresa', ro: true, title: 'Ver as contas de uma empresa',
+    description: 'Contas entregues à SEC (o regulador americano) por uma empresa cotada nos EUA: receitas, resultados, fluxo de caixa, dívida, margens e lucro por ação, por ano ou por trimestre, os últimos 12 meses e os múltiplos com o preço atual. Valores na moeda das contas. Não há contas de ETF, cripto nem de empresas que só estão cotadas na Europa.',
+    inputSchema: S.obj({ simbolo: S.str('Símbolo nos EUA (ex.: AAPL, GOOG, BRK-B).'), periodo: { type: 'string', enum: ['anual', 'trimestral'], description: 'Por omissão, anual.' }, periodos: S.num('Quantos períodos mostrar, do mais recente para trás (por omissão 5, no máximo 40).') }, ['simbolo']) },
   { name: 'listar_operacoes', ro: true, title: 'Listar operações de investimento',
     description: 'Compras e vendas (da DEGIRO e registadas à mão), da mais recente para a mais antiga. Quantidade negativa = venda; valor em euros na DEGIRO, na moeda do ativo nas operações à mão.',
     inputSchema: S.obj({ conta: S.str('Só esta conta.'), titulo: S.str('Só este título (ISIN, símbolo ou parte do nome).'), desde: S.str('AAAA-MM-DD'), ate: S.str('AAAA-MM-DD'), limite: S.num('Máximo de operações (omissão 200).') }) },
@@ -461,6 +465,17 @@ function create(ctx) {
         alvos: T.list.map(t => ({ tipo: t.side === 'sell' ? 'venda' : 'compra', preco_hoje: r4(t.now), preco: t.px, data: t.date || null, cresce_pct_ano: t.g || 0, atingido: t.hit, distancia_pct: pc(t.dist) })),
         acrescentado: w.added || null, desde_que_acrescentado_pct: w.addedPx && px ? pc(px * Invest.splitsAfter(it.splits, w.added || '9999') / w.addedPx - 1) : null, nota: w.note || '', erro: it.error || (st ? undefined : 'sem preços') };
     }) };
+  };
+  H.contas_empresa = async (u, a) => {
+    const sym = String(a.simbolo || '').trim().toUpperCase(), C = ctx.sec && ctx.sec(); if (!C) fail('As contas das empresas estão desligadas neste servidor (SEC=off)');
+    let f; try { f = await C.company(sym); } catch (e) { fail(e.need ? 'Falta o contacto que a SEC pede: o administrador escreve-o na app, em Investimentos › Ativos › (uma empresa) › Contas' : e.message); }
+    const M = ctx.market && ctx.market(); let it = {}; if (M) { try { it = (await M.watch({ items: [{ symbol: sym }] })).items[sym] || {}; } catch (_) { /* sem preço */ } }
+    const st = Invest.watchStats(it.prices), n = Math.max(1, Math.min(40, Math.round(+a.periodos) || 5)), q = a.periodo === 'trimestral', pc = v => v == null ? null : Math.round(v * 1e4) / 100, d2 = v => v == null ? null : Math.round(v * 100) / 100;
+    const row = r => ({ fim: r.end, ...(r.y ? { ano: r.y } : {}), ...(r.q ? { trimestre: r.q } : {}), receitas: r.rev, lucro_bruto: r.gp, resultado_operacional: r.op, lucro_liquido: r.ni, lucro_por_acao: d2(r.eps), fluxo_operacional: r.ocf, investimento: r.cx, fluxo_livre: r.fcf, dividendos: r.div, recompra_acoes: r.buy, dinheiro: r.cash, divida: r.debt, capital_proprio: r.eq, acoes: r.sh == null ? null : Math.round(r.sh), margem_bruta_pct: pc(r.mg), margem_operacional_pct: pc(r.mo), margem_liquida_pct: pc(r.mn), roe_pct: pc(r.roe) });
+    const T = Fund.ttm(f, it.splits), same = st && it.currency === f.ccy, m = same ? Fund.multiples(T, st.last) : null;
+    return { empresa: f.name, simbolo: sym, moeda: f.ccy, tipo_de_contas: f.form, periodos: (q ? f.quarters : f.annual).slice(-n).map(r => row(Fund.derive(r, it.splits))), ultimos_12_meses: T.ttm ? row(T) : null,
+      multiplos: m ? { preco: st.last, data: st.date, capitalizacao: Math.round(m.cap), pe: d2(m.pe), preco_vendas: d2(m.ps), preco_fluxo_livre: d2(m.pfcf), ev_resultado_operacional: d2(m.evop), retorno_fluxo_livre_pct: pc(m.fcfy) } : null,
+      notas: (m ? '' : 'Sem múltiplos: falta o preço ou está noutra moeda. ') + (f.form !== '10-K' ? 'Empresa estrangeira: se o que se compra nos EUA for um ADR que vale mais ou menos do que uma ação, os múltiplos não batem certo. ' : '') + (f.stale ? 'A SEC não respondeu: são as últimas contas guardadas.' : '') };
   };
   H.gerir_watchlist = async (u, a) => {
     const act = String(a.acao || '').toLowerCase(), q = String(a.simbolo || '').trim();

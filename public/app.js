@@ -609,7 +609,7 @@ async function apiCall(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap'];
 async function initDb(){
   try{
     const st=await api('state');
@@ -1608,9 +1608,10 @@ function vTitulo(D,ws,secs,key){
   wLoad();
   const w=seguido(symOf(x)), wi=w&&(S.wMkt||{})[w.sym];   // também se segue: os alvos aparecem no gráfico e editam-se aqui
   const mi=x.dg&&S.mkt&&S.mkt.items&&S.mkt.items[x.dg.isin], it=mi&&mi.prices&&mi.prices.length?{...mi,prices:Invest.adjusted(mi.prices,mi.splits)}:wi, k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${c&&typeof c==='number'?cls(c):''}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
+  const tabs=assetTabs(symOf(x)); if(tabs&&S.aTab==='contas') return back+pageHead(esc(x.name),{sub:esc(symOf(x))})+tabs+vContas(symOf(x),it);
   const sells=x.dg?D.inv.realized.filter(r=>r.isin===x.key):(x.ev||[]).map(e=>({date:e.date,pl:e.pl}));
   return back+pageHead(esc(x.name),{sub:[esc(x.w.a.name),x.dg?esc(x.dg.isin):'',x.dg&&S.settings.quotes[x.dg.isin]?esc(S.settings.quotes[x.dg.isin].sym||''):x.asset&&x.asset.sym?esc(x.asset.sym):''].filter(Boolean).join(' · '),act:w?segActs(w):symOf(x)?`<span data-sym="${esc(symOf(x))}" data-name="${esc(x.name)}"><button type="button" class="b wedit">Definir preços-alvo</button></span>`:''})+
-  `<div class="grid">${k('Valor',x.open?(x.val!=null?eur(x.val):'sem preço'):'fechada',x.open?numFmt(x.qty,6)+' unidades':'')}${k('Preço',x.open&&x.price!=null?money(x.price,x.ccy):'–',x.open&&x.dg&&S.settings.quotes[x.dg.isin]?'a '+fdate(S.settings.quotes[x.dg.isin].date):'')}${k('Custo',x.open&&x.cost!=null?eur(x.cost):'–')}${k('L/P não realizado',x.unreal!=null?eur(x.unreal):'–',x.unreal!=null&&x.cost>0?pct(x.unreal/x.cost):'',x.unreal||0)}${k('L/P total',x.tot!=null?eur(x.tot):'–',x.pct!=null?pct(x.pct)+' do que compraste':'',x.tot||0)}</div>
+  (tabs||'')+`<div class="grid">${k('Valor',x.open?(x.val!=null?eur(x.val):'sem preço'):'fechada',x.open?numFmt(x.qty,6)+' unidades':'')}${k('Preço',x.open&&x.price!=null?money(x.price,x.ccy):'–',x.open&&x.dg&&S.settings.quotes[x.dg.isin]?'a '+fdate(S.settings.quotes[x.dg.isin].date):'')}${k('Custo',x.open&&x.cost!=null?eur(x.cost):'–')}${k('L/P não realizado',x.unreal!=null?eur(x.unreal):'–',x.unreal!=null&&x.cost>0?pct(x.unreal/x.cost):'',x.unreal||0)}${k('L/P total',x.tot!=null?eur(x.tot):'–',x.pct!=null?pct(x.pct)+' do que compraste':'',x.tot||0)}</div>
   ${it&&it.prices&&it.prices.length>1?`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Preço</h2><div class="row" style="gap:4px;margin:0">${WRANGES.map(([k,l])=>`<button class="b pp wrange ${(S.wRange||'1A')===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div></div>${watchChart({...(w||{}),sym:it.symbol||symOf(x),name:x.name,ccy:it.currency},it)}</div>`:''}
   ${w?targetCard(w,it):''}
   <div class="card"><h2>Operações</h2>${opsTable(invOps(D,[x.w],x.key))}</div>
@@ -1776,6 +1777,54 @@ function watchSearch(){
     ${rawOk&&!R.quotes.some(q=>q.symbol.toUpperCase()===R.q.toUpperCase())?`<div class="row" style="margin:8px 0 0"><span class="mut">Sabes o símbolo do Yahoo?</span><button class="b pp wadd" data-sym="${esc(R.q.trim())}" data-name="">Seguir «${esc(R.q.trim())}» tal como está</button></div>`:''}`;
   return `<form class="row" id="wform" style="margin-bottom:6px"><input id="wq" value="${esc(S.wQ||'')}" placeholder="Símbolo, ISIN ou nome (ex.: AAPL, VWCE.DE, BTC-EUR, IE00BK5BQT80)" aria-label="Ativo a procurar" style="flex:1;min-width:200px" autocomplete="off"><button class="b pri" type="submit">Procurar</button></form>${res}`;
 }
+// ---------- contas das empresas (SEC, o regulador americano; contas em public/fund.js) ----------
+// cripto, câmbios, índices e futuros não têm contas
+const hasContas=sym=>!!sym&&!/[=^]|-(EUR|USD|GBP|USDT)$/i.test(sym);
+// símbolo nos EUA: o próprio, ou o que se escreveu para um ativo comprado noutra bolsa
+const secSym=sym=>((S.settings.secMap||{})[sym]||(/\.[A-Z]{1,3}$/i.test(sym)?'':sym)).toUpperCase();
+const assetTabs=sym=>hasContas(sym)?`<div class="fbar">${seg('Página do ativo',[['geral','Resumo'],['contas','Contas']],S.aTab==='contas'?'contas':'geral','atab')}</div>`:'';
+async function loadCompany(k){ S.co=S.co||{}; if(S.co[k]) return; S.co[k]={busy:true}; try{ S.co[k]=await api('company?symbol='+encodeURIComponent(k)); }catch(e){ S.co[k]={err:e.message}; } if(S.tab==='invs'&&S.aTab==='contas') render(); }
+const bigN=v=>{ if(v==null) return '–'; const a=Math.abs(v), [d,u]=a>=1e9?[1e9,' mil M']:a>=1e6?[1e6,' M']:[1,'']; return numFmt(v/d,a/d>=100||d===1?0:a/d>=10?1:2)+u; };
+// barras com valores negativos para baixo da linha
+function finBars(title,rows,k,lab,ccy){
+  const L=rows.filter(r=>r[k]!=null); if(!L.length) return ''; const CG=rows.filter(r=>r.q===rows.at(-1).q), g=Fund.cagr(CG,k), W=300,H=140,T=6,B=18, mx=Math.max(0,...L.map(r=>r[k])), mn=Math.min(0,...L.map(r=>r[k])), rng=(mx-mn)||1, Y=v=>T+(H-T-B)*(mx-v)/rng, bw=W/rows.length;
+  const every=Math.ceil(rows.length/6);
+  return `<div class="card finb"><h2>${title}</h2><div><b>${bigN(L.at(-1)[k])}</b> <span class="mut" style="font-size:12px">${esc(lab(L.at(-1)))}${g==null?'':' · '+chg(g)+' por ano desde '+esc(lab(CG[0]))}</span></div><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${title}: ${esc(rows.map(r=>lab(r)+' '+bigN(r[k])).join(', '))}">
+   ${rows.map((r,i)=>{ const v=r[k], x=i*bw, last=i===rows.length-1; return `${v==null?'':`<rect x="${(x+bw*.14).toFixed(1)}" width="${(bw*.72).toFixed(1)}" y="${Math.min(Y(v),Y(0)).toFixed(1)}" height="${Math.max(1,Math.abs(Y(v)-Y(0))).toFixed(1)}" rx="2" fill="${v<0?'var(--bad)':'var(--s1)'}" pointer-events="none"/>`}${(rows.length-1-i)%every===0?`<text x="${(last&&bw<30?W:x+bw/2).toFixed(1)}" y="${H-4}" text-anchor="${last&&bw<30?'end':'middle'}">${esc(lab(r))}</text>`:''}<rect x="${x.toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" fill="transparent" data-tip="${esc(lab(r)+'\n'+(v==null?'sem dados':bigN(v)+' '+ccy))}"/>`; }).join('')}
+   <line class="gl" x1="0" x2="${W}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}"/></svg></div>`;
+}
+function vContas(sym,it){
+  const us=secSym(sym), C=us&&(S.co||{})[us]; if(us&&!C) setTimeout(()=>loadCompany(us),0);
+  const pick=(t)=>`<div class="card"><h2>Contas da empresa</h2><p class="mut" style="margin-top:0">${t}</p><form class="row" id="secform" data-sym="${esc(sym)}" style="margin:0"><input id="secsym" value="${esc(us)}" placeholder="Símbolo nos EUA (ex.: AAPL)" aria-label="Símbolo nos EUA" style="width:200px" autocomplete="off"><button class="b pri" type="submit">Ver contas</button></form></div>`;
+  if(!us) return pick(`As contas vêm da SEC, o regulador americano. Se esta empresa também está cotada nos EUA, escreve o símbolo que tem lá. ETF e empresas que só estão na Europa não têm contas aqui.`);
+  if(!C||C.busy) return '<div class="card">A pedir as contas à SEC…</div>';
+  if(C.need) return `<div class="card"><h2>Falta um contacto</h2><p class="mut" style="margin-top:0">A SEC dá as contas de graça, mas pede que cada programa diga quem é, com um email. O email fica neste servidor e segue só nos pedidos à SEC.</p>${C.admin?'<form class="row" id="secmail" style="margin:0"><input id="secct" type="email" placeholder="O teu email" aria-label="Email de contacto para a SEC" style="flex:1 1 220px" required><button class="b pri" type="submit">Guardar e ver contas</button></form>':'<p>Pede ao administrador deste servidor para o preencher nesta página.</p>'}</div>`;
+  if(C.none) return pick(esc(C.none)+'. Se tiver outro símbolo nos EUA, escreve-o aqui.');
+  if(C.err) return `<div class="card"><div class="warn">${esc(C.err)}</div><button type="button" class="b" id="secagain" data-k="${esc(us)}" style="margin-top:8px">Tentar outra vez</button></div>`;
+  const q=S.finP==='q'&&C.quarters.length>0, n=S.finN||5, sp=it&&it.splits, all=(q?C.quarters:C.annual).map(r=>Fund.derive(r,sp)), rows=n===99?all:all.slice(-n*(q?4:1)), lab=r=>q?`${r.q?r.q+'T ':''}${String(r.y).slice(2)}`:String(r.y);
+  const T=Fund.ttm(C,sp), st=it&&Invest.watchStats(it.prices,today()), same=st&&it.currency===C.ccy, m=same?Fund.multiples(T,st.last):null, X=v=>v==null?'–':numFmt(v,1)+'×', P=v=>v==null?'–':pct(v), k=(l,v,s)=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
+  const line=(l,f)=>{ const V=rows.map(f); return V.every(v=>v==null||v==='–')?'':`<tr><th scope="row">${l}</th>${V.map(v=>`<td class="n">${v==null?'–':v}</td>`).join('')}</tr>`; }, N=k=>r=>r[k]==null?null:bigN(r[k]), R=k=>r=>r[k]==null?null:pct(r[k]), E=k=>r=>r[k]==null?null:numFmt(r[k],2);
+  const back=q?4:1, grow=k=>r=>{ const i=all.indexOf(r), p=all[i-back]; return p&&p[k]>0&&r[k]!=null&&Math.abs((Date.parse(r.end)-Date.parse(p.end))/864e5-365)<20?chg(r[k]/p[k]-1):null; };
+  const table=(t,L)=>{ const b=L.join(''); return b?`<div class="card"><h2>${t}</h2><div class="tw fint"><table><thead><tr><th></th>${rows.map(r=>`<th class="n" data-tip="Até ${fdate(r.end)}">${esc(lab(r))}</th>`).join('')}</tr></thead><tbody>${b}</tbody></table></div></div>`:''; };
+  const why=!st?'Sem preço para calcular os múltiplos.':!same?`As contas estão em ${esc(C.ccy)} e o preço em ${esc(it.currency)}: os múltiplos só aparecem quando a moeda é a mesma.`:'';
+  return `${m?`<div class="grid">${k('P/E',X(m.pe),'preço / lucro por ação')}${k('Preço / fluxo livre',X(m.pfcf),m.fcfy==null?'':'retorno de '+pct(m.fcfy))}${k('Preço / vendas',X(m.ps))}${k('Capitalização',bigN(m.cap),esc(C.ccy))}${k('Dinheiro − dívida',T.net==null?'–':bigN(T.net),esc(C.ccy))}</div>`:`<div class="mut" style="margin-bottom:12px">${why}</div>`}
+  <div class="fbar" style="justify-content:space-between">${C.quarters.length?seg('Período',[['a','Anual'],['q','Trimestral']],q?'q':'a','finp'):'<span></span>'}${seg('Quanto mostrar',[['5','5 anos'],['10','10 anos'],['99','Tudo']],String(n),'finn')}</div>
+  <div class="fin3">${finBars('Receitas',rows,'rev',lab,C.ccy)}${finBars('Lucro líquido',rows,'ni',lab,C.ccy)}${finBars('Fluxo de caixa livre',rows,'fcf',lab,C.ccy)}</div>
+  ${table('Resultados',[line('Receitas',N('rev')),line('Crescimento',grow('rev')),line('Lucro bruto',N('gp')),line('Investigação',N('rd')),line('Resultado operacional',N('op')),line('Lucro líquido',N('ni')),line('Lucro por ação',E('eps')),line('Crescimento do lucro por ação',grow('eps'))])}
+  ${table('Margens e rentabilidade',[line('Margem bruta',R('mg')),line('Margem operacional',R('mo')),line('Margem líquida',R('mn')),line('Margem de fluxo livre',R('mf')),q?'':line('Rentabilidade do capital próprio',R('roe'))])}
+  ${table('Caixa',[line('Fluxo operacional',N('ocf')),line('Investimento',N('cx')),line('Fluxo de caixa livre',N('fcf')),line('Fluxo livre por ação',E('fcfps')),line('Pago em ações aos empregados',N('sbc')),line('Dividendos',N('div')),line('Compra de ações próprias',N('buy'))])}
+  ${table('Balanço',[line('Dinheiro e aplicações',N('cash')),line('Dívida',N('debt')),line('Capital próprio',N('eq')),line('Dívida / capital próprio',r=>r.de==null?null:X(r.de)),line('Ações (com diluição)',N('sh'))])}
+  <div class="mut" style="font-size:12px">${esc(C.name)}, em ${esc(C.ccy)}. Fonte: contas entregues à SEC (${esc(C.form)}).${m?` Múltiplos com o preço de ${fdate(st.date)} e ${T.ttm?'os últimos 12 meses, até '+fdate(T.end):'o último ano, até '+fdate(T.end)}.`:''}${C.form!=='10-K'?' Empresa estrangeira: se compras um ADR que não vale exatamente uma ação, os múltiplos não batem certo.':''}${C.stale?' A SEC não respondeu: são as últimas contas guardadas.':''} «–» quer dizer que a empresa não declarou esse valor com um nome conhecido. ${us!==sym.toUpperCase()?`Contas de ${esc(us)}. <button type="button" class="lk" id="secclear" data-sym="${esc(sym)}">Mudar</button>`:''}</div>`;
+}
+function bindContas(on){
+  on('.atab','click',e=>{ S.aTab=e.currentTarget.dataset.v==='contas'?'contas':''; history.pushState(null,'',hashOf()); render(); });
+  on('.finp','click',e=>{ S.finP=e.currentTarget.dataset.v; render(); }); on('.finn','click',e=>{ S.finN=+e.currentTarget.dataset.v; render(); });
+  on('#secagain','click',e=>{ delete S.co[e.currentTarget.dataset.k]; render(); });
+  on('#secform','submit',async e=>{ e.preventDefault(); const sym=e.currentTarget.dataset.sym, v=$('#secsym').value.trim().toUpperCase(); if(!/^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(v)) return toast('Escreve o símbolo que a empresa tem nos EUA'); const M={...(S.settings.secMap||{})}; if(v===sym.toUpperCase()) delete M[sym]; else M[sym]=v; S.settings.secMap=M; if(S.co) delete S.co[v]; await saveSettings(); render(); });
+  on('#secclear','click',async e=>{ const M={...(S.settings.secMap||{})}; delete M[e.currentTarget.dataset.sym]; S.settings.secMap=M; await saveSettings(); render(); });
+  on('#secmail','submit',async e=>{ e.preventDefault(); try{ await api('company/contact',{method:'PUT',body:{contact:$('#secct').value}}); S.co={}; }catch(x){ toast(x.message); } render(); });
+  document.querySelectorAll('.fint').forEach(el=>{ el.scrollLeft=el.scrollWidth; });   // os anos mais recentes à vista
+}
 // ---------- avisos dos preços-alvo (a verificação e o envio são do servidor: server/alerts.js) ----------
 const newAlerts=()=>((S.alerts&&S.alerts.log)||[]).filter(e=>!e.seen);
 const alertsShown=()=>S.tab==='resumo'||(S.tab==='invs'&&S.sec.invs==='ativos')||(S.tab==='def'&&S.sec.def==='avisos');
@@ -1823,8 +1872,9 @@ function vSeguido(sym){
   if(!w) return back+emptyBox('Já não segues este ativo','Podes voltar a procurá-lo em Ativos › Seguir outro.','');
   const it=(S.wMkt||{})[w.sym], st=it&&Invest.watchStats(it.prices,today()), ccy=(it&&it.currency)||w.ccy, since=w.addedPx>0&&st?st.last*Invest.splitsAfter(it.splits,w.added||today())/w.addedPx-1:null;
   const k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${sgn(c)}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
+  const tabs=assetTabs(w.sym); if(tabs&&S.aTab==='contas') return back+pageHead(esc(w.name||w.sym),{sub:esc(w.sym)})+tabs+vContas(w.sym,it);
   return back+pageHead(esc(w.name||w.sym),{sub:[esc(w.sym),'a seguir'+(w.added?' desde '+fdate(w.added):''),w.note?esc(w.note):''].filter(Boolean).join(' · '),act:segActs(w)})+
-  `<div class="grid">${k('Preço',st?money(st.last,ccy):S.wBusy?'…':'–',st?`${chg(st.day)} no dia · ${fdate(st.date)}`:'')}${k('Este ano',chg(st&&st.ytd),'',st&&st.ytd)}${k('5 anos',chg(st&&st.y5),'',st&&st.y5)}${k('Desde que segues',chg(since),'',since)}</div>
+  (tabs||'')+`<div class="grid">${k('Preço',st?money(st.last,ccy):S.wBusy?'…':'–',st?`${chg(st.day)} no dia · ${fdate(st.date)}`:'')}${k('Este ano',chg(st&&st.ytd),'',st&&st.ytd)}${k('5 anos',chg(st&&st.y5),'',st&&st.y5)}${k('Desde que segues',chg(since),'',since)}</div>
   <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Preço</h2><div class="row" style="gap:4px;margin:0">${WRANGES.map(([k,l])=>`<button class="b pp wrange ${(S.wRange||'1A')===k?'on':''}" data-r="${k}">${l}</button>`).join('')}</div></div>
    ${it&&it.prices&&it.prices.length?watchChart(w,it):`<div class="mut">${S.wBusy?'A obter cotações…':'Sem cotações. '+esc(S.wMsg||'')}</div>`}
    ${st?`<div class="mut" style="font-size:12px">Máximo de 52 semanas ${money(st.hi,ccy)} · mínimo ${money(st.lo,ccy)}${w.added?' · a linha vertical marca o dia em que o começaste a seguir':''}</div>`:''}</div>`+targetCard(w,it);
@@ -2915,7 +2965,7 @@ function subnav(tab){
   if(list.length<2) return '';
   return `<nav class="tabs" aria-label="Abas">${list.map(([k,l])=>`<button type="button" class="tab subsec${cur===k?' on':''}" data-t="${tab}" data-s="${k}" ${cur===k?'aria-current="page"':''}>${l}</button>`).join('')}</nav>`;
 }
-const hashOf=()=>{ const s=S.sec[S.tab]; if(S.tab==='invs') return '#/investimentos'+(s&&s.startsWith('t:')?'/titulo/'+encodeURIComponent(s.slice(2)):s&&s.startsWith('s:')?'/seguido/'+encodeURIComponent(s.slice(2)):s==='ativos'?'/'+(AF_PATH[S.aF]||'ativos'):s&&s!=='geral'?'/'+SUBPATH[s]:S.invAcc?'/'+S.invAcc:''); if(S.tab==='def') return '#/definicoes'+(s?'/'+SUBPATH[s]:''); return '#/'+PATH[S.tab]+(s&&s!=='geral'&&(subsOf(S.tab)||S.tab==='inv')?'/'+subPath(s):''); };
+const hashOf=()=>{ const s=S.sec[S.tab]; if(S.tab==='invs') return '#/investimentos'+(s&&s.startsWith('t:')?'/titulo/'+encodeURIComponent(s.slice(2))+(S.aTab==='contas'?'/contas':''):s&&s.startsWith('s:')?'/seguido/'+encodeURIComponent(s.slice(2))+(S.aTab==='contas'?'/contas':''):s==='ativos'?'/'+(AF_PATH[S.aF]||'ativos'):s&&s!=='geral'?'/'+SUBPATH[s]:S.invAcc?'/'+S.invAcc:''); if(S.tab==='def') return '#/definicoes'+(s?'/'+SUBPATH[s]:''); return '#/'+PATH[S.tab]+(s&&s!=='geral'&&(subsOf(S.tab)||S.tab==='inv')?'/'+subPath(s):''); };
 // uma conta de investimento abre nos Investimentos; as outras na sua página do Património
 function accDest(id){ const a=accById(id); return a&&accKind(a)==='invest'?['invs','a:'+id]:['inv','a:'+id]; }
 function fromHash(){
@@ -2926,7 +2976,7 @@ function fromHash(){
   const tab=Object.keys(PATH).find(k=>PATH[k]===a); if(!tab) return false; S.tab=tab;
   // as contas podem ainda não ter carregado: fica o id e decide-se ao mostrar (render)
   if(tab==='inv'){ S.sec.inv=b?'a:'+b:'geral'; return true; }
-  if(tab==='invs'){ const c=location.hash.split('/')[3], af=Object.keys(AF_PATH).find(k=>AF_PATH[k]===b);
+  if(tab==='invs'){ const c=location.hash.split('/')[3], af=Object.keys(AF_PATH).find(k=>AF_PATH[k]===b); S.aTab=location.hash.split('/')[4]==='contas'?'contas':'';
     if(af||b==='ativos'){ S.sec.invs='ativos'; S.aF=af||'all'; return true; }
     if(b==='seguido'&&c){ S.sec.invs='s:'+decodeURIComponent(c); return true; }
     if(b==='alocacao'){ S.sec.invs='geral'; fix(); return true; }   // a Alocação passou para o Resumo da Carteira
@@ -2945,6 +2995,7 @@ function go(tab,sec){
   if(S.tab!==tab) S.dr={m:null,cat:null,sub:null,kind:null,from:null};
   if(sec||(tab==='def'&&sec==='')) S.sec[tab]=sec; else if(tab==='inv') S.sec.inv='geral'; S.tab=tab;
   if(tab==='def'&&S.sec.def==='users') S.users=null;
+  S.aTab='';
   if(tab==='def'&&sec===undefined&&innerWidth<=720) S.sec.def='';
   closePanel();
   if(location.hash!==hashOf()) history.pushState(null,'',hashOf());
@@ -3019,7 +3070,7 @@ function bind(D){
   on('.subsec','click',e=>go(e.currentTarget.dataset.t,e.currentTarget.dataset.s));
   const goKpi=e=>go(e.currentTarget.dataset.go);
   on('.kpi[data-go]','click',goKpi); on('.kpi[data-go]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goKpi(e); } });
-  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindWatch(D,on); bindAlerts(on); bindFire(D,on);
+  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindFire(D,on);
   on('.kpi[data-gos]','click',e=>go('mov',e.currentTarget.dataset.gos)); on('.kpi[data-gos]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go('mov',e.currentTarget.dataset.gos); } });
   on('.gocontas','click',e=>{ e.preventDefault(); go('inv','geral'); });
   on('#accnew','click',()=>openAcc(null)); on('#accq','click',()=>refreshAccQuotes());

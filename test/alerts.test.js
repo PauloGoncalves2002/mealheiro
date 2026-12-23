@@ -76,5 +76,5 @@ test('rotas: ligar, definir, e apagar os dados mantém só as definições', asy
     assert.ok((await a('POST', 'alerts/check', {})).body.last);
     assert.strictEqual((await a('DELETE', 'data')).status, 200);
     r = await a('GET', 'alerts'); assert.strictEqual(r.body.cfg.ntfy.topic, 'xpto'); assert.strictEqual(r.body.last, null);
-  } finally { s.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { s.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });
