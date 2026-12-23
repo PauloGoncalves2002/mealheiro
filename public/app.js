@@ -609,7 +609,7 @@ async function apiCall(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','chart','dcf','grafs'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','chart','dcf','grafs'];
 async function initDb(){
   try{
     const st=await api('state');
@@ -1609,7 +1609,7 @@ function vTitulo(D,ws,secs,key){
   wLoad();
   const w=seguido(symOf(x)), wi=(S.wMkt||{})[w?w.sym:symOf(x)]; if(!x.dg&&!w&&symOf(x)) loadOne(symOf(x));   // também se segue: os alvos aparecem no gráfico e editam-se aqui
   const mi=x.dg&&S.mkt&&S.mkt.items&&S.mkt.items[x.dg.isin], it=mi&&mi.prices&&mi.prices.length?{...mi,prices:Invest.adjusted(mi.prices,mi.splits)}:wi, k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${c&&typeof c==='number'?cls(c):''}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
-  const tabs=assetTabs(symOf(x)); if(tabs&&ATAB_PATH[S.aTab]) return back+pageHead(esc(x.name),{sub:esc(symOf(x))})+tabs+(S.aTab==='valor'?vValor(symOf(x),x.name,it):vContas(symOf(x),it));
+  const tabs=assetTabs(symOf(x)); if(tabs&&ATAB_PATH[S.aTab]) return back+pageHead(esc(x.name),{sub:esc(symOf(x))})+tabs+(S.aTab==='valor'?vValor(symOf(x),x.name,it):S.aTab==='result'?vResult(symOf(x)):vContas(symOf(x),it));
   const ops=invOps(D,[x.w],x.key), sells=x.dg?D.inv.realized.filter(r=>r.isin===x.key):(x.ev||[]).map(e=>({date:e.date,pl:e.pl}));
   return back+pageHead(esc(x.name),{sub:[esc(x.w.a.name),x.dg?esc(x.dg.isin):'',x.dg&&S.settings.quotes[x.dg.isin]?esc(S.settings.quotes[x.dg.isin].sym||''):x.asset&&x.asset.sym?esc(x.asset.sym):''].filter(Boolean).join(' · '),act:w?segActs(w):symOf(x)?`<span data-sym="${esc(symOf(x))}" data-name="${esc(x.name)}"><button type="button" class="b wedit">Definir preços-alvo</button></span>`:''})+
   (tabs||'')+`<div class="grid">${k('Valor',x.open?(x.val!=null?eur(x.val):'sem preço'):'fechada',x.open?numFmt(x.qty,6)+' unidades':'')}${k('Preço',x.open&&x.price!=null?money(x.price,x.ccy):'–',x.open&&x.dg&&S.settings.quotes[x.dg.isin]?'a '+fdate(S.settings.quotes[x.dg.isin].date):'')}${k('Custo',x.open&&x.cost!=null?eur(x.cost):'–')}${k('L/P não realizado',x.unreal!=null?eur(x.unreal):'–',x.unreal!=null&&x.cost>0?pct(x.unreal/x.cost):'',x.unreal||0)}${k('L/P total',x.tot!=null?eur(x.tot):'–',x.pct!=null?pct(x.pct)+' do que compraste':'',x.tot||0)}</div>
@@ -1850,7 +1850,7 @@ function watchSearch(){
 const hasContas=Fund.hasAccounts;
 // símbolo nos EUA: o próprio, ou o que se escreveu para um ativo comprado noutra bolsa
 const secSym=sym=>Fund.symbol(sym,S.settings.secMap);
-const ATABS=[['geral','Resumo'],['contas','Contas'],['valor','Avaliação']], ATAB_PATH={contas:'/contas',valor:'/avaliacao'};
+const ATABS=[['geral','Resumo'],['contas','Contas'],['result','Resultados'],['valor','Avaliação']], ATAB_PATH={contas:'/contas',result:'/resultados',valor:'/avaliacao'};
 const assetTabs=sym=>hasContas(sym)?`<div class="fbar">${seg('Página do ativo',ATABS,ATAB_PATH[S.aTab]?S.aTab:'geral','atab')}</div>`:'';
 async function loadCompany(k){ S.co=S.co||{}; if(S.co[k]) return; S.co[k]={busy:true}; try{ S.co[k]=await api('company?symbol='+encodeURIComponent(k)); }catch(e){ S.co[k]={err:e.message}; } if(wShown()) render(); }
 // contas, últimos 12 meses e câmbio para a moeda da cotação; pede o que faltar. V: valores por ação para os alvos por métrica
@@ -1876,8 +1876,8 @@ function finBars(title,rows,k,lab,ccy){
    <line class="gl" x1="0" x2="${W}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}"/></svg></div>`;
 }
 // o que mostrar enquanto não há contas (ou null, se as houver)
-function contasGate(sym){
-  const us=secSym(sym), C=us&&(S.co||{})[us]; if(us&&!C) setTimeout(()=>loadCompany(us),0);
+function contasGate(sym,R){
+  const us=secSym(sym), C=R||us&&(S.co||{})[us]; if(us&&!C) setTimeout(()=>loadCompany(us),0);
   const pick=(t)=>`<div class="card"><h2>Contas da empresa</h2><p class="mut" style="margin-top:0">${t}</p><form class="row" id="secform" data-sym="${esc(sym)}" style="margin:0"><input id="secsym" value="${esc(us)}" placeholder="Símbolo nos EUA (ex.: AAPL)" aria-label="Símbolo nos EUA" style="width:200px" autocomplete="off"><button class="b pri" type="submit">Ver contas</button></form></div>`;
   if(!us) return pick(`As contas vêm da SEC, o regulador americano. Se esta empresa também está cotada nos EUA, escreve o símbolo que tem lá. ETF e empresas que só estão na Europa não têm contas aqui.`);
   if(!C||C.busy) return '<div class="card">A pedir as contas à SEC…</div>';
@@ -1904,13 +1904,43 @@ function vContas(sym,it){
   ${table('Balanço',[line('Dinheiro e aplicações',N('cash')),line('Dívida',N('debt')),line('Capital próprio',N('eq')),line('Dívida / capital próprio',r=>r.de==null?null:X(r.de)),line('Ações (com diluição)',N('sh'))])}
   <div class="mut" style="font-size:12px">${esc(C.name)}, em ${esc(C.ccy)}. Fonte: contas entregues à SEC (${esc(C.form)}).${m?` Múltiplos com o preço de ${fdate(st.date)} e ${T.ttm?'os últimos 12 meses, até '+fdate(T.end):'o último ano, até '+fdate(T.end)}.`:''}${C.form!=='10-K'?' Empresa estrangeira: se compras um ADR que não vale exatamente uma ação, os múltiplos não batem certo.':''}${C.stale?' A SEC não respondeu: são as últimas contas guardadas.':''} «–» quer dizer que a empresa não declarou esse valor com um nome conhecido. ${us!==sym.toUpperCase()?`Contas de ${esc(us)}. <button type="button" class="lk" id="secclear" data-sym="${esc(sym)}">Mudar</button>`:''}</div>`;
 }
+// ---------- resultados: documentos da SEC, slides e transcrição da conferência ----------
+async function loadRes(k){ S.res=S.res||{}; if(S.res[k]) return; S.res[k]={busy:true}; try{ S.res[k]=await api('company/results?symbol='+encodeURIComponent(k)); }catch(e){ S.res[k]={err:e.message}; } if(wShown()) render(); }
+async function loadDocs(k,acc){ S.rdocs=S.rdocs||{}; if(S.rdocs[acc]) return; S.rdocs[acc]={busy:true}; try{ S.rdocs[acc]=await api(`company/documents?symbol=${encodeURIComponent(k)}&acc=${acc}`); }catch(e){ S.rdocs[acc]={err:e.message}; } if(wShown()) render(); }
+async function loadCall(k,q){ const T=S.calls=S.calls||{}, id=k+q; if(T[id]&&!T[id].err) return; T[id]={busy:true}; render(); try{ T[id]=await api(`company/transcript?symbol=${encodeURIComponent(k)}&quarter=${q}`); }catch(e){ T[id]={err:e.message}; } if(wShown()) render(); }
+const DOCK={slides:'Slides',letter:'Carta aos acionistas',release:'Comunicado de resultados',other:'Anexo'};
+function vResult(sym){
+  const us=secSym(sym), R=us&&(S.res||{})[us]; if(us&&!R) setTimeout(()=>loadRes(us),0);
+  const gate=us&&!R?'<div class="card">A pedir os resultados à SEC…</div>':contasGate(sym,R||{}); if(gate) return gate;
+  if(!R.events.length) return '<div class="card">A SEC não tem apresentações de resultados desta empresa.</div>';
+  const id=e=>e.y+'Q'+e.q, Q=[...new Set(R.events.map(id))], cur=Q.includes(S.resQ)?S.resQ:Q[0], ev=R.events.filter(e=>id(e)===cur), lab=q=>`${q.slice(5)}.º trimestre de ${q.slice(0,4)}`;
+  const docs=ev.map(e=>{ const D=(S.rdocs||{})[e.acc]; if(!D) setTimeout(()=>loadDocs(us,e.acc),0); return !D||D.busy?'<div class="mut">A pedir os documentos…</div>':D.err?`<div class="warn">${esc(D.err)}</div>`:D.docs.map(d=>`<a class="rdoc" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer"><b>${DOCK[d.kind]||'Anexo'}</b><span class="mut">${d.desc?esc(d.desc)+' · ':''}${fdate(e.date)}</span></a>`).join(''); }).join('');
+  const slides=ev.some(e=>(((S.rdocs||{})[e.acc]||{}).docs||[]).some(d=>d.kind==='slides')), ir=(S.settings.ir||{})[us], irOk=/^https:\/\//i.test(ir||'');
+  const find='https://www.google.com/search?q='+encodeURIComponent(`${R.name} Q${cur.slice(5)} ${cur.slice(0,4)} earnings presentation slides investor relations`);
+  const site=`<div style="margin-top:12px"><div class="mut" style="margin-bottom:6px">${slides?'':'Muitas empresas não entregam os slides à SEC e só os põem no próprio site. '}${irOk?'':'Guarda aqui a página de investidores da empresa para a abrires com um toque.'}</div>
+   ${irOk&&!S.irEdit?`<div class="row" style="margin:0"><a class="lk" href="${esc(ir)}" target="_blank" rel="noopener noreferrer">Abrir a página de investidores</a><button type="button" class="b" id="iredit">Mudar</button><a class="lk" href="${esc(find)}" target="_blank" rel="noopener noreferrer">Procurar os slides</a></div>`
+   :`<form class="row" id="irform" data-k="${esc(us)}" style="margin:0"><input id="irurl" type="url" value="${esc(ir||'')}" placeholder="https://" aria-label="Página de investidores" style="flex:1 1 220px"><button class="b pri" type="submit">Guardar</button><a class="lk" href="${esc(find)}" target="_blank" rel="noopener noreferrer">Procurar os slides</a></form>`}</div>`;
+  const T=(S.calls||{})[us+cur], kept=R.saved.includes(cur); if(kept&&!T) setTimeout(()=>loadCall(us,cur),0);
+  const call=T&&T.busy||kept&&!T?'<div class="mut">A abrir a transcrição…</div>':T&&T.parts?`<div class="call">${T.parts.map(p=>`<p><b>${esc(p.who)}</b>${p.role?` <span class="mut">${esc(p.role)}</span>`:''}<br>${esc(p.text)}</p>`).join('')}</div><div class="mut" style="font-size:12px">Fonte: Alpha Vantage. Fica guardada no teu servidor.</div>`
+   :!R.key||T&&T.need?`<p class="mut" style="margin-top:0">As transcrições vêm da Alpha Vantage. A chave é grátis, pede-se em <a href="https://www.alphavantage.co/support/#api-key" target="_blank" rel="noopener noreferrer">alphavantage.co</a> e dá 25 pedidos por dia.</p><form class="row" id="callkey" style="margin:0"><input type="password" id="callk" placeholder="Chave da Alpha Vantage" aria-label="Chave da Alpha Vantage" autocomplete="off" style="flex:1 1 220px" required><button class="b pri" type="submit">Guardar</button></form>`
+   :`${T&&(T.err||T.none)?`<div class="warn" style="margin-bottom:8px">${esc(T.err||T.none)}</div>`:''}<div class="row" style="margin:0"><button type="button" class="b pri" id="callgo" data-k="${esc(us)}" data-q="${cur}">${T?'Tentar outra vez':'Ler a transcrição'}</button><span class="mut">Gasta 1 dos pedidos diários da Alpha Vantage. Depois fica guardada.</span></div>`;
+  return `<div class="fbar"><select id="resq" aria-label="Trimestre">${Q.map(q=>`<option value="${q}" ${q===cur?'selected':''}>${lab(q)}</option>`).join('')}</select><span class="mut">Ano fiscal da empresa. Apresentados a ${ev.map(e=>fdate(e.date)).join(' e ')}.</span></div>
+  <div class="card"><h2>Documentos e slides</h2>${docs}${site}</div>
+  <div class="card"><h2>Transcrição da conferência</h2>${call}</div>`;
+}
+function bindResult(on){
+  on('#resq','change',e=>{ S.resQ=e.target.value; render(); }); on('#callgo','click',e=>{ const b=e.currentTarget; if(S.calls) delete S.calls[b.dataset.k+b.dataset.q]; loadCall(b.dataset.k,b.dataset.q); });
+  on('#callkey','submit',async e=>{ e.preventDefault(); S.settings.avKey=$('#callk').value.trim(); await saveSettings(); S.res={}; S.calls={}; render(); });
+  on('#iredit','click',()=>{ S.irEdit=true; render(); });
+  on('#irform','submit',async e=>{ e.preventDefault(); const k=e.currentTarget.dataset.k, v=$('#irurl').value.trim(), M={...(S.settings.ir||{})}; if(v&&!/^https:\/\/[^\s]+$/i.test(v)) return toast('O endereço tem de começar por https://'); if(v) M[k]=v; else delete M[k]; S.settings.ir=M; S.irEdit=false; await saveSettings(); render(); });
+}
 function bindContas(on){
   on('.atab','click',e=>{ S.aTab=ATAB_PATH[e.currentTarget.dataset.v]?e.currentTarget.dataset.v:''; history.pushState(null,'',hashOf()); render(); });
   on('.finp','click',e=>{ S.finP=e.currentTarget.dataset.v; render(); }); on('.finn','click',e=>{ S.finN=+e.currentTarget.dataset.v; render(); });
-  on('#secagain','click',e=>{ delete S.co[e.currentTarget.dataset.k]; render(); });
-  on('#secform','submit',async e=>{ e.preventDefault(); const sym=e.currentTarget.dataset.sym, v=$('#secsym').value.trim().toUpperCase(); if(!/^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(v)) return toast('Escreve o símbolo que a empresa tem nos EUA'); const M={...(S.settings.secMap||{})}; if(v===sym.toUpperCase()) delete M[sym]; else M[sym]=v; S.settings.secMap=M; if(S.co) delete S.co[v]; await saveSettings(); render(); });
+  on('#secagain','click',e=>{ const k=e.currentTarget.dataset.k; if(S.co) delete S.co[k]; if(S.res) delete S.res[k]; render(); });
+  on('#secform','submit',async e=>{ e.preventDefault(); const sym=e.currentTarget.dataset.sym, v=$('#secsym').value.trim().toUpperCase(); if(!/^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(v)) return toast('Escreve o símbolo que a empresa tem nos EUA'); const M={...(S.settings.secMap||{})}; if(v===sym.toUpperCase()) delete M[sym]; else M[sym]=v; S.settings.secMap=M; if(S.co) delete S.co[v]; if(S.res) delete S.res[v]; await saveSettings(); render(); });
   on('#secclear','click',async e=>{ const M={...(S.settings.secMap||{})}; delete M[e.currentTarget.dataset.sym]; S.settings.secMap=M; await saveSettings(); render(); });
-  on('#secmail','submit',async e=>{ e.preventDefault(); try{ await api('company/contact',{method:'PUT',body:{contact:$('#secct').value}}); S.co={}; }catch(x){ toast(x.message); } render(); });
+  on('#secmail','submit',async e=>{ e.preventDefault(); try{ await api('company/contact',{method:'PUT',body:{contact:$('#secct').value}}); S.co={}; S.res={}; }catch(x){ toast(x.message); } render(); });
   document.querySelectorAll('.fint').forEach(el=>{ el.scrollLeft=el.scrollWidth; });   // os anos mais recentes à vista
 }
 // ---------- avaliação: múltiplos ao longo do tempo e DCF ----------
@@ -2109,7 +2139,7 @@ function vSeguido(sym){
   if(!w) return back+emptyBox('Já não segues este ativo','Podes voltar a procurá-lo em Ativos › Seguir outro.','');
   const it=(S.wMkt||{})[w.sym], st=it&&Invest.watchStats(it.prices,today()), ccy=(it&&it.currency)||w.ccy, since=w.addedPx>0&&st?st.last*Invest.splitsAfter(it.splits,w.added||today())/w.addedPx-1:null;
   const k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${sgn(c)}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
-  const tabs=assetTabs(w.sym); if(tabs&&ATAB_PATH[S.aTab]) return back+pageHead(esc(w.name||w.sym),{sub:esc(w.sym)})+tabs+(S.aTab==='valor'?vValor(w.sym,w.name,it):vContas(w.sym,it));
+  const tabs=assetTabs(w.sym); if(tabs&&ATAB_PATH[S.aTab]) return back+pageHead(esc(w.name||w.sym),{sub:esc(w.sym)})+tabs+(S.aTab==='valor'?vValor(w.sym,w.name,it):S.aTab==='result'?vResult(w.sym):vContas(w.sym,it));
   return back+pageHead(esc(w.name||w.sym),{sub:[esc(w.sym),'a seguir'+(w.added?' desde '+fdate(w.added):''),w.note?esc(w.note):''].filter(Boolean).join(' · '),act:segActs(w)})+
   (tabs||'')+`<div class="grid">${k('Preço',st?money(st.last,ccy):S.wBusy?'…':'–',st?`${chg(st.day)} no dia · ${fdate(st.date)}`:'')}${k('Este ano',chg(st&&st.ytd),'',st&&st.ytd)}${k('5 anos',chg(st&&st.y5),'',st&&st.y5)}${k('Desde que segues',chg(since),'',since)}</div>
 ${priceCard(w,it,null,st?`<div class="mut" style="font-size:12px">Máximo de 52 semanas ${money(st.hi,ccy)} · mínimo ${money(st.lo,ccy)}${w.added?' · a linha vertical marca o dia em que o começaste a seguir':''}</div>`:'')}`+targetCard(w,it);
@@ -3312,7 +3342,7 @@ function bind(D){
   on('.subsec','click',e=>go(e.currentTarget.dataset.t,e.currentTarget.dataset.s));
   const goKpi=e=>go(e.currentTarget.dataset.go);
   on('.kpi[data-go]','click',goKpi); on('.kpi[data-go]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goKpi(e); } });
-  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindValor(on); bindGraf(D,on); bindFire(D,on);
+  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindResult(on); bindValor(on); bindGraf(D,on); bindFire(D,on);
   on('.kpi[data-gos]','click',e=>go('mov',e.currentTarget.dataset.gos)); on('.kpi[data-gos]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go('mov',e.currentTarget.dataset.gos); } });
   on('.gocontas','click',e=>{ e.preventDefault(); go('inv','geral'); });
   on('#accnew','click',()=>openAcc(null)); on('#accq','click',()=>refreshAccQuotes());

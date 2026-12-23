@@ -10,6 +10,14 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.38.0 — 2026-12-23
+
+- **Resultados das empresas.** A página de cada empresa cotada nos EUA tem uma aba nova, «Resultados», com um trimestre de cada vez: o
+  comunicado, a carta aos acionistas e os slides que a empresa entregou à SEC, e a transcrição da conferência com analistas.
+- As transcrições vêm da Alpha Vantage, com a tua chave (a grátis dá 25 pedidos por dia). Cada uma pede-se uma só vez e fica guardada no servidor.
+- Muitas empresas só publicam os slides no próprio site: podes guardar a página de investidores de cada uma.
+- O servidor MCP tem a ferramenta `resultados_empresa`, para um assistente ler e resumir os resultados e a conferência.
+
 ## 0.37.0 — 2026-12-23
 
 - **Resultados, dividendos e desdobramentos no gráfico.** Aparecem em baixo, com as letras R, D e S. Ao passar por cima vês o lucro por ação

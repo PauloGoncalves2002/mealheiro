@@ -13,6 +13,7 @@ const Banks = require('./banks.js');
 const Widget = require('./widget.js');
 const Alerts = require('./alerts.js');
 const Sec = require('./sec.js');
+const Calls = require('./calls.js');
 
 const ROOT = path.resolve(__dirname, '..');
 // versão da app (fonte única: package.json; antes da 1.0 é 0.MENOR.CORREÇÃO)
@@ -42,6 +43,7 @@ const CFG = {
   sec: !/^(0|off|false|no)$/i.test(process.env.SEC || ''),
   secContact: String(process.env.SEC_CONTACT || '').trim(),
   secBase: process.env.SEC_BASE || '',
+  avBase: process.env.ALPHA_VANTAGE_BASE || '',
   adminUser: process.env.ADMIN_USERNAME || '',
   adminPass: process.env.ADMIN_PASSWORD || '',
   // servidor MCP em /mcp (assistentes de IA): MCP=off desliga
@@ -311,7 +313,7 @@ function mcpUser(tok) {
 }
 let MCPS = null;
 const loadXlsx = () => { try { return require('xlsx'); } catch (_) { try { return require(path.join(CFG.vendorDirs.xlsx, 'xlsx.full.min.js')); } catch (__) { return null; } } };
-const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx, market: () => (CFG.yahoo ? market() : null), sec: () => (CFG.sec ? sec() : null) }));
+const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx, market: () => (CFG.yahoo ? market() : null), sec: () => (CFG.sec ? sec() : null), calls, avKeyOf }));
 // POST /mcp (chave em «Authorization: Bearer …») ou POST /mcp/<chave> (para clientes que só aceitam um URL)
 async function handleMcp(req, res, pth) {
   const mh = { 'Cache-Control': 'no-store' };
@@ -436,12 +438,20 @@ async function handleAlerts(req, res, u, p, m) {
 // contas das empresas
 let SEC = null;
 const sec = () => SEC || (SEC = Sec.create({ readJson, writeJson, dataDir: CFG.dataDir, version: VERSION, contact: CFG.secContact, base: CFG.secBase }));
+let CALLS = null;
+const calls = () => CALLS || (CALLS = Calls.create({ readJson, writeJson, userDir, base: CFG.avBase }));
+const avKeyOf = async u => (((await readJson(path.join(userDir(u.id), 'settings.json'), {})) || {}).avKey || '').trim() || CFG.avKey;
 async function handleCompany(req, res, u, p, m, url) {
   if (!CFG.sec) throw httpErr(503, 'As contas das empresas estão desligadas neste servidor (SEC=off)');
   if (p === 'company/contact' && m === 'PUT') { if (!u.admin) throw httpErr(403, 'Só um administrador define o contacto'); return send(res, 200, await sec().setContact((await readBody(req, 1024)).contact)); }
-  if (p !== 'company' || m !== 'GET') throw httpErr(404, 'Rota desconhecida');
-  try { return send(res, 200, await sec().company(url.searchParams.get('symbol'))); }
-  catch (e) { if (e.need) return send(res, 200, { need: e.need, admin: !!u.admin }); if (e.status === 404) return send(res, 200, { none: e.message }); throw httpErr(e.status || 502, e.message); }
+  const G = k => url.searchParams.get(k) || '';
+  if (!['company', 'company/results', 'company/documents', 'company/transcript'].includes(p) || m !== 'GET') throw httpErr(404, 'Rota desconhecida');
+  try {
+    if (p === 'company/results') { const R = await sec().results(G('symbol')); return send(res, 200, { ...R, saved: await calls().saved(u.id, R.ticker), key: !!(await avKeyOf(u)) }); }
+    if (p === 'company/documents') return send(res, 200, { docs: await sec().documents(G('symbol'), G('acc')) });
+    if (p === 'company/transcript') return send(res, 200, await calls().transcript(u.id, await avKeyOf(u), G('symbol'), G('quarter')));
+    return send(res, 200, await sec().company(G('symbol')));
+  } catch (e) { if (e.need) return send(res, 200, { need: e.need, admin: !!u.admin }); if (e.status === 404) return send(res, 200, { none: e.message }); throw httpErr(e.status || 502, e.message); }
 }
 
 // ---------- rotas ----------

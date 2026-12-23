@@ -17,15 +17,15 @@ function create({ readJson, writeJson, dataDir, version = '', contact = '', base
     await writeJson(cfgFile, { contact: v }); return { ok: true };
   }
   let chain = Promise.resolve();   // um pedido de cada vez, com um intervalo
-  function get(url) {
+  function get(url, html) {
     const run = async () => {
       const c = await getContact(); if (!c) throw new SecError('Falta o contacto que a SEC pede', 409, { need: 'contact' });
-      let r; try { r = await fetchFn(url, { headers: { 'User-Agent': `Mealheiro/${version} ${c}`, Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(30e3) }); }
+      let r; try { r = await fetchFn(url, { headers: { 'User-Agent': `Mealheiro/${version} ${c}`, Accept: html ? 'text/html' : 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(30e3) }); }
       catch (e) { throw new SecError(e.name === 'TimeoutError' ? 'A SEC não respondeu a tempo' : 'Não consegui ligar à SEC'); }
       if (r.status === 404) throw new SecError('A SEC não tem contas desta empresa', 404);
       if (r.status === 403 || r.status === 429) throw new SecError(`A SEC recusou o pedido (${r.status}). Espera uns minutos e confirma o contacto.`);
       if (!r.ok) throw new SecError('A SEC respondeu com o erro ' + r.status);
-      try { return await r.json(); } catch (_) { throw new SecError('A SEC deu uma resposta que não percebi'); }
+      try { return html ? await r.text() : await r.json(); } catch (_) { throw new SecError('A SEC deu uma resposta que não percebi'); }
     };
     const p = chain.then(run, run); chain = p.catch(() => {}).then(() => new Promise(r => setTimeout(r, base ? 0 : 150))); return p;
   }
@@ -36,9 +36,13 @@ function create({ readJson, writeJson, dataDir, version = '', contact = '', base
     try { const j = await get(www + '/files/company_tickers.json'), map = {}; for (const x of Object.values(j)) if (x && x.ticker && x.cik_str) map[String(x.ticker).toUpperCase()] = +x.cik_str; if (!Object.keys(map).length) throw new SecError('A SEC deu uma lista de empresas vazia'); await writeJson(f, { at: now(), map }); return map; }
     catch (e) { if (c) return c.map; throw e; }
   });
-  async function company(ticker) {
+  async function find(ticker) {
     const s = String(ticker || '').trim().toUpperCase(); if (!TICKER_RE.test(s)) throw new SecError('Símbolo inválido', 400);
     const map = await tickers(), cik = map[s] || map[s.replace(/\./g, '-')]; if (!cik) throw new SecError('Esta empresa não está na lista da SEC', 404);
+    return { s, cik };
+  }
+  async function company(ticker) {
+    const { s, cik } = await find(ticker);
     return once('c' + cik, async () => {
       const f = path.join(dir, cik + '.json'), c = await readJson(f, null), have = c && c.v === V; if (have && now() - c.at < DAY) return { ...c.f, ticker: s, cik, at: c.at };
       try { const n = Fund.normalize(await get(`${data}/api/xbrl/companyfacts/CIK${String(cik).padStart(10, '0')}.json`)); if (!n) throw new SecError('A SEC não tem contas anuais desta empresa', 404); await writeJson(f, { v: V, at: now(), f: n }); return { ...n, ticker: s, cik, at: now() }; }
@@ -53,6 +57,25 @@ function create({ readJson, writeJson, dataDir, version = '', contact = '', base
     if (!rate) throw new SecError('Sem câmbio de ' + f.ccy + ' para a moeda da cotação');
     return { f, us, rate, fx: L, own: (st.dcf || {})[us], V: Fund.perShare(f, it.splits, rate, (st.dcf || {})[us]) };
   }
-  return { company, facts, setContact, getContact };
+  // apresentações de resultados: as entregas 8-K com o ponto 2.02 ou, nas empresas estrangeiras, as 6-K feitas pouco depois do
+  // fim de um trimestre. Do mais recente para o mais antigo: [{ acc, date, form, y, q, end }]
+  async function results(ticker) {
+    const { s, cik } = await find(ticker);
+    return once('r' + cik, async () => {
+      const f = path.join(dir, cik + '-resultados.json'), c = await readJson(f, null), have = c && c.v === V; if (have && now() - c.at < 6 * 36e5) return { ...c.f, ticker: s, cik };
+      try { const n = Fund.earnings(await get(`${data}/submissions/CIK${String(cik).padStart(10, '0')}.json`)); await writeJson(f, { v: V, at: now(), f: n }); return { ...n, ticker: s, cik }; }
+      catch (e) { if (have) return { ...c.f, ticker: s, cik, stale: true }; throw e; }
+    });
+  }
+  // documentos de uma entrega da lista acima. Uma entrega nunca muda: fica guardada para sempre
+  async function documents(ticker, acc) {
+    const R = await results(ticker); if (!R.events.some(e => e.acc === acc)) throw new SecError('Entrega desconhecida', 404);
+    return once('d' + acc, async () => {
+      const f = path.join(dir, 'entregas', acc + '.json'), c = await readJson(f, null); if (c && c.v === V) return c.docs;
+      const p = `/Archives/edgar/data/${R.cik}/${acc.replace(/-/g, '')}/`, docs = Fund.filingDocs(await get(www + p + acc + '-index.htm', true)).map(d => ({ ...d, url: 'https://www.sec.gov' + p + encodeURIComponent(d.file) }));
+      if (!docs.length) throw new SecError('Não encontrei documentos nesta entrega'); await writeJson(f, { v: V, docs }); return docs;
+    });
+  }
+  return { company, results, documents, facts, setContact, getContact };
 }
 module.exports = { create, SecError };
