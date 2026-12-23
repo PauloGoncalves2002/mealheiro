@@ -10,6 +10,12 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.47.0 — 2026-12-23
+
+- **Marcos do património.** Na página Património, um cartão mostra o último marco a que chegaste (5 mil, 10 mil, 25 mil, 50 mil… até 30 milhões),
+  desde quando, e quanto falta para o seguinte. Ao tocar, abre a lista de todos os marcos com o dia em que chegaste a cada um pela primeira vez.
+  Conta o património líquido, na moeda base. Quando um marco só foi atingido porque uma conta começou a contar nesse dia, a lista diz qual.
+
 ## 0.46.0 — 2026-12-23
 
 - **Escolhe onde conta o dinheiro das contas de investimento.** Em Definições › Investimentos, o dinheiro parado na corretora e os ETF de mercado

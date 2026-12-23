@@ -269,6 +269,8 @@ const UI_IC={
  dots:'<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
  cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
  plus:'<path d="M12 5v14M5 12h14"/>',
+ trophy:'<path d="M7 4h10v6a5 5 0 0 1-10 0z"/><path d="M7 6H4v1a4 4 0 0 0 3.5 4M17 6h3v1a4 4 0 0 1-3.5 4"/><path d="M12 15v5M8 20h8"/>',
+ check:'<path d="m6 12.5 4 4 8-9"/>',
  dl:'<path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>',
  // Super Tabela
  stl:'<path d="m3 17 5-6 4 4 9-10"/>', stb:'<path d="M4 20v-6h4v6zM10 20V4h4v16zM16 20V10h4v10z"/>', sts:'<path d="M5 20V4h5v16zM14 20V9h5v11zM5 12h5M14 15h5"/>',
@@ -819,7 +821,7 @@ async function loadMarket(D,force){
     const open=D.inv.pos.filter(p=>p.qty>1e-6).length;
     S.qmsg=`Cotações do Yahoo Finance: ${n} de ${open} posições com preço.`+(stale.size?' O Yahoo não respondeu, a usar as últimas guardadas para '+[...stale].join(', ')+'.':'')+(fail.length?' Sem preço: '+Object.entries(fail.reduce((o,[e,n])=>((o[e]=o[e]||[]).push(n),o),{})).map(([e,ns])=>(ns.length>3?ns.length+' posições':ns.join(', '))+' ('+e+')').join('; ').slice(0,400)+'.':'')+(fail.length&&S.me&&S.me.admin?' Detalhes em Definições › Cotações.':'');
   }catch(e){ S.qmsg='Não consegui obter cotações do Yahoo: '+e.message+'. Podes escrever os preços à mão.'; }
-  S.mktBusy=false; render();
+  S.mktBusy=false; render(); if(document.querySelector('.mkm')) openMarcos();   // as datas dos marcos dependem das cotações
 }
 // ---------- desempenho (estilo corretora) ----------
 const RANGES=[['1M','1 M'],['3M','3 M'],['6M','6 M'],['YTD','YTD'],['1A','1 A'],['3A','3 A'],['ALL','Tudo']];
@@ -1656,10 +1658,33 @@ function vPatGeral(D){
   <div class="card phero"><div class="ph1"><div><div class="l">Património líquido</div><div class="big"><b class="${cls(tot)}">${eur(tot,0)}</b><span class="${cls(dv)}">${dv>=0?'+':''}${eur(dv,0)}${v0>0?' · '+(dv>=0?'+':'')+pct(dv/v0):''} ${R==='all'?'desde o início':R==='5A'?'em 5 anos':'num ano'}</span></div></div>
    ${seg('Período do gráfico',[['1A','1 ano'],['5A','5 anos'],['all','Tudo']],R,'patr')}</div>
    ${patrimonyChart(D)}${comp}</div>
+  ${marcosCard(D)}
   ${ACC_GROUPS.map(group).join('')}
   ${hid.length?`<details class="card alist"><summary class="mut">Arquivadas (fora do património): ${hid.length}</summary>${hid.map(w=>accRow(w)).join('')}</details>`:''}
   <details class="card help"><summary>Como funcionam os tipos de conta</summary><div class="mut">Cada conta tem um tipo: <b>Dinheiro</b> (o saldo dos movimentos), <b>Investimento</b> (as posições compradas e vendidas × cotação, mais o dinheiro parado, que podes passar para a liquidez em <a href="#/definicoes/investimentos">Definições › Investimentos</a>), <b>Bem</b> (o valor que registas em datas) ou <b>Dívida</b> (o cartão de crédito vive de movimentos; os empréstimos do capital em dívida que registas). As dívidas contam como património negativo. O gráfico mostra o valor de todas as contas no fim de cada mês, na moeda base com os câmbios atuais.</div></details>`;
 }
+// marcos do património (contas em marcos.js): o cartão mostra o atual e o caminho até ao seguinte; ao tocar, abre a lista com as datas
+const longDate=d=>pD(d).toLocaleDateString('pt-PT',{day:'numeric',month:'long',year:'numeric'});
+function marcos(D){ if(D.marcos) return D.marcos; const vis=D.wallet.filter(w=>!w.a.hidden);
+  return D.marcos=Marcos.calc(vis.map(w=>({name:w.a.name,at:d=>{ const x=w.at(d); return x.liq+x.inv+x.bens+x.div; }})),walletFirst(D),today(),r2(sum(vis,w=>w.val||0))); }
+const marcoWhen=l=>l.start?(l.value?'Já lá estavas a ':'Desde ')+longDate(l.date):'Atingido a '+longDate(l.date);
+const marcoTitle=m=>m.cur<0?'Abaixo de zero':m.levels[m.cur].name;
+const marcoPct=m=>Math.floor(m.progress*100+1e-9)+'%';
+function marcosCard(D){ const m=marcos(D); if(!m.first) return ''; const c=m.levels[m.cur], n=m.levels[m.next];
+  return `<button type="button" class="card mkc" id="marcos" aria-haspopup="dialog"><span class="mkt">${ico('trophy')}</span><span class="mki"><b class="mks">${esc(marcoTitle(m))}</b><small class="mks">${c&&c.date?marcoWhen(c):'Marcos do património'}</small></span>
+   ${n?`<span class="mkp"><small><span class="mks">Próximo: ${eur(n.value,0)}</span><b class="mks">${marcoPct(m)}</b></small><span class="mkb"><i class="mks" style="width:${(m.progress*100).toFixed(1)}%"></i></span></span>`:''}${ico('right')}</button>`; }
+function openMarcos(){ const D=derive(), m=marcos(D), n=m.levels[m.next];
+  const row=(l,i)=>{ const on=!!l.date, last=i===m.levels.length-1;
+    return `<li class="${on?l.below?'on low':'on':''}"><span class="mkd">${on?ico('check'):''}</span><div><b>${esc(l.name)}</b><small>${eur(l.value,0)}</small>${on?`<small class="mkw">${marcoWhen(l)}${l.below?' · agora estás abaixo':''}</small>`:''}${l.joined.length?`<small>Nesse dia ${l.joined.length>1?'começaram':'começou'} a contar ${l.joined.map(esc).join(', ')}</small>`:''}</div>${last?'':`<span class="mkl"><i style="height:${(l.fill*100).toFixed(1)}%"></i></span>`}</li>`; };
+  // sem o histórico de cotações, os investimentos da DEGIRO contam no passado pelo que custaram
+  const noMkt=D.dg.length&&!S.mkt;
+  const {m:box,q}=modal(`<div class="mkh"><span class="mkt">${ico('trophy')}</span><div><h2 class="mks">${esc(marcoTitle(m))}</h2><div class="mut mks">Património: ${eur(m.now,0)}</div></div></div>
+   ${n?`<p class="mks">${m.cur<0?`Faltam ${eur(-m.now,0)} para chegares a zero.`:`Faltam ${eur(n.value-m.now,0)} para o próximo marco, ${esc(n.name)}.`}</p>
+   <div class="mkg"><span class="mks">${esc(n.name)}</span><b class="mks">${marcoPct(m)}</b><span class="mkb"><i class="mks" style="width:${(m.progress*100).toFixed(1)}%"></i></span></div>`:'<p>Chegaste ao último marco.</p>'}
+   <ol class="mkol mks">${m.levels.map(row).join('')}</ol>
+   <p class="mut">Cada data é a do primeiro dia em que o património líquido chegou ao valor, segundo o que tens na app${m.first?`, que começa a ${longDate(m.first)}`:''}. Os câmbios são os atuais.${noMkt?(S.mktBusy?' As cotações ainda estão a chegar, e as datas podem mudar.':' Sem o histórico de cotações, os investimentos da DEGIRO contam no passado pelo que custaram.'):''}</p>
+   <div class="row" style="justify-content:flex-end;margin:0"><button type="button" class="b" id="mkx">Fechar</button></div>`);
+  box.classList.add('mkm'); const c=box.querySelector('.card'); c.setAttribute('role','dialog'); c.setAttribute('aria-modal','true'); c.setAttribute('aria-label','Marcos do património'); q('#mkx','click',closeModal); }
 // uma linha por conta: abre a página da conta
 function accRow(w,v=w.val,part){ const a=w.a, info=[part?'Dinheiro da conta de investimento':kindLabel(a)]; if(movBased(a)&&w.kind!=='invest') info.push(w.n+' movimentos'); if(a.ccy&&a.ccy!==BASE()) info.push(esc(a.ccy));
   return `<div class="arow patgo" data-acc="${esc(a.id)}" role="link" tabindex="0">${accChip(a)}<div class="an"><b>${esc(a.name)}</b><small>${info.join(' · ')}</small></div><b class="av ${cls(v)}">${w.noRate?'<span class="neg" title="Falta o câmbio">sem câmbio</span>':eur(v)}</b>${ico('right')}</div>`; }
@@ -3303,6 +3328,7 @@ function bind(D){
   on('.accmov','click',e=>openManual(accOf(e))); on('.acctrade','click',e=>openTrade(accOf(e))); on('.accval','click',e=>openVal(accOf(e)));
   on('.hedit','click',e=>openAsset(accOf(e),e.currentTarget.closest('tr').dataset.asset));
   on('.goinv','click',e=>{ e.preventDefault(); go('inv',e.currentTarget.dataset.accGo?'a:'+e.currentTarget.dataset.accGo:'geral'); });
+  on('#marcos','click',openMarcos);
   on('.patr','click',e=>{ S.patR=e.currentTarget.dataset.v; render(); });
   on('.acctab','click',e=>{ S.accTab=e.currentTarget.dataset.v; render(); });
   on('[data-hist]','click',()=>go('imp','hist'));
