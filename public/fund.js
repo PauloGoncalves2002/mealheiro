@@ -89,6 +89,35 @@
     return annual.length ? { name: j.entityName || '', ccy, form, annual, quarters } : null;
   };
 
+  // trimestre fiscal que acabou antes de uma data. fye: último dia do ano fiscal, «MMDD», como a SEC o dá
+  F.quarterBefore = function (date, fye) {
+    const mm = +String(fye || '').slice(0, 2) || 12, dd = +String(fye || '').slice(2) || 31, y0 = +date.slice(0, 4), lim = new Date(t(date) - 5 * DAY).toISOString().slice(0, 10); let best = null;
+    for (let y = y0 - 1; y <= y0 + 1; y++) for (let q = 1; q <= 4; q++) {
+      const m = mm - 1 - (4 - q) * 3, last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(), at = (yy, mo, d) => new Date(Date.UTC(yy, mo, d)).toISOString().slice(0, 10), end = at(y, m, Math.min(dd, last));
+      if (end <= lim && (!best || end > best.end)) best = { y: fyOf(at(y, mm - 1, Math.min(dd, new Date(Date.UTC(y, mm, 0)).getUTCDate()))), q, end };
+    }
+    return best;
+  };
+  // resposta de /submissions da SEC → entregas com resultados, das mais recentes para as mais antigas (cerca de 5 anos)
+  F.earnings = function (j) {
+    const r = (j && j.filings && j.filings.recent) || {}, L = (r.form || []).map((form, i) => ({ form, acc: r.accessionNumber[i], date: r.filingDate[i], rep: r.reportDate[i] || '', items: (r.items && r.items[i]) || '' })), fye = j && j.fiscalYearEnd;
+    let E = L.filter(x => x.form === '8-K' && /\b2\.02\b/.test(x.items)); if (!E.length) E = L.filter(x => x.form === '6-K' && x.rep && days(x.rep, x.date) >= 5 && days(x.rep, x.date) <= 100);
+    return { name: (j && j.name) || '', events: E.filter(x => /^\d{10}-\d\d-\d{6}$/.test(x.acc)).slice(0, 40).map(x => ({ acc: x.acc, date: x.date, form: x.form, ...F.quarterBefore(x.date, fye) })) };
+  };
+  // página de índice de uma entrega → os anexos que interessam: comunicado, carta, apresentação
+  const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" }, plain = s => s.replace(/<[^>]*>/g, ' ').replace(/&(#39|\w+);/g, (m, k) => ENT[k] || ' ').replace(/\s+/g, ' ').trim();
+  const filingRows = html => [...String(html || '').matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)].map(m => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map(c => c[1])).filter(c => c.length >= 5)
+      .map(c => ({ desc: plain(c[1]), file: ((/href="[^"]*\/([^"\/?#]+)"/i.exec(c[2]) || [])[1] || ''), type: plain(c[3]).toUpperCase() })).filter(d => /^\w[\w.-]*$/.test(d.file));
+  F.filingFiles = html => [...new Set(filingRows(html).map(d => d.file))];
+  F.filingDocs = function (html) {
+    const rows = filingRows(html), pics = rows.filter(d => d.type === 'GRAPHIC').map(d => d.file.toLowerCase());
+    return rows.filter(d => /^EX-99/.test(d.type) && /\.(htm|html|pdf|txt)$/i.test(d.file)).map(d => {
+      // os slides são entregues como uma imagem por página, com o nome do anexo e um número
+      const stem = d.file.toLowerCase().replace(/\.\w+$/, ''), n = pics.filter(p => p.startsWith(stem) && /^[_-]?\d+\.\w+$/.test(p.slice(stem.length))).length, s = d.desc + ' ' + d.file;
+      const kind = n >= 4 || /present|slide|deck/i.test(s) ? 'slides' : /letter|shareholder/i.test(s) ? 'letter' : /^EX-99(\.0?1)?$/.test(d.type) ? 'release' : 'other';
+      return { file: d.file, type: d.type, desc: /^EX-/i.test(d.desc) ? '' : d.desc, kind }; });
+  };
+
   // acerta o lucro por ação e as ações aos desdobramentos feitos depois da entrega, e junta o que se calcula
   const split = (S, d) => { let k = 1; for (const [sd, r] of S || []) if (d && sd > d && r > 0) k *= r; return k; };
   const div = (a, b) => (a == null || b == null || !b ? null : a / b), sub = (a, b) => (a == null || b == null ? null : a - b);

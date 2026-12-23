@@ -18,7 +18,7 @@ const Widget = require('./widget.js');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MANUAL_BATCH = 'b_manual';
-const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'chart', 'dcf', 'grafs'];
+const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'chart', 'dcf', 'grafs'];
 
 class ToolError extends Error {}
 const fail = (msg) => { throw new ToolError(msg); };
@@ -111,6 +111,9 @@ const TOOLS = [
   { name: 'contas_empresa', ro: true, title: 'Ver as contas de uma empresa',
     description: 'Contas entregues à SEC (o regulador americano) por uma empresa cotada nos EUA: receitas, resultados, fluxo de caixa, dívida, margens e lucro por ação, por ano ou por trimestre, os últimos 12 meses, os múltiplos com o preço atual e uma avaliação (medianas dos múltiplos em 5 anos e DCF com os pressupostos do utilizador). Valores na moeda das contas. Não há contas de ETF, cripto nem de empresas que só estão cotadas na Europa.',
     inputSchema: S.obj({ simbolo: S.str('Símbolo nos EUA (ex.: AAPL, GOOG, BRK-B).'), periodo: { type: 'string', enum: ['anual', 'trimestral'], description: 'Por omissão, anual.' }, periodos: S.num('Quantos períodos mostrar, do mais recente para trás (por omissão 5, no máximo 40).') }, ['simbolo']) },
+  { name: 'resultados_empresa', ro: true, title: 'Ver os resultados e a transcrição de um trimestre',
+    description: 'Documentos que uma empresa cotada nos EUA entregou à SEC quando apresentou resultados (comunicado, carta aos acionistas, slides, quando os entrega) e a transcrição da conferência com analistas. Sem trimestre, lista os trimestres disponíveis. A transcrição vem da Alpha Vantage com a chave do utilizador (25 pedidos por dia no plano grátis); as já lidas ficam guardadas e não gastam pedidos.',
+    inputSchema: S.obj({ simbolo: S.str('Símbolo nos EUA (ex.: AAPL, GOOG).'), trimestre: S.str('Ano fiscal e trimestre, ex.: "2026Q3". Vazio = lista dos trimestres.'), transcricao: S.bool('Incluir o texto da conferência, que é longo (por omissão não).') }, ['simbolo']) },
   { name: 'listar_operacoes', ro: true, title: 'Listar operações de investimento',
     description: 'Compras e vendas (da DEGIRO e registadas à mão), da mais recente para a mais antiga. Quantidade negativa = venda; valor em euros na DEGIRO, na moeda do ativo nas operações à mão.',
     inputSchema: S.obj({ conta: S.str('Só esta conta.'), titulo: S.str('Só este título (ISIN, símbolo ou parte do nome).'), desde: S.str('AAAA-MM-DD'), ate: S.str('AAAA-MM-DD'), limite: S.num('Máximo de operações (omissão 200).') }) },
@@ -479,6 +482,18 @@ function create(ctx) {
       avaliacao: { dcf: X ? { valor_por_acao: d2(X.share), diferenca_para_o_preco_pct: same ? pc(X.share / st.last - 1) : null, crescimento_que_o_preco_pressupoe_pct: same ? d2(Fund.impliedGrowth(T, A, st.last)) : null, pressupostos: { crescimento_5_anos_pct: A.g, retorno_exigido_pct: A.r, crescimento_perpetuo_pct: A.gt, fluxo_livre_de_partida: A.start } } : null,
         medianas_5_anos: same ? Object.fromEntries(Object.keys(Fund.PER).map(k => [k, d2(Fund.multipleHistory(f, it.splits, it.prices, k, null).median)])) : null },
       notas: (m ? '' : 'Sem múltiplos: falta o preço ou está noutra moeda. ') + (f.form !== '10-K' ? 'Empresa estrangeira: se o que se compra nos EUA for um ADR que vale mais ou menos do que uma ação, os múltiplos não batem certo. ' : '') + (f.stale ? 'A SEC não respondeu: são as últimas contas guardadas.' : '') };
+  };
+  H.resultados_empresa = async (u, a) => {
+    const C = ctx.sec && ctx.sec(); if (!C) fail('As contas das empresas estão desligadas neste servidor (SEC=off)');
+    const q = String(a.trimestre || '').trim().toUpperCase().replace('T', 'Q');
+    try {
+      const R = await C.results(a.simbolo), name = e => `${e.y}Q${e.q}`, saved = await ctx.calls().saved(u.id, R.ticker), head = { empresa: R.name, simbolo: R.ticker };
+      if (!q) return { ...head, trimestres: [...new Set(R.events.map(name))].map(k => ({ trimestre: k, apresentados: R.events.filter(e => name(e) === k).map(e => e.date), transcricao_guardada: saved.includes(k) })) };
+      const docs = []; for (const e of R.events.filter(e => name(e) === q)) for (const d of await C.documents(R.ticker, e.acc)) docs.push({ tipo: { slides: 'slides', letter: 'carta aos acionistas', release: 'comunicado', other: 'anexo' }[d.kind], descricao: d.desc || d.type, data: e.date, endereco: d.url });
+      const o = { ...head, trimestre: q, documentos: docs };
+      if (a.transcricao) { try { o.transcricao = (await ctx.calls().transcript(u.id, await ctx.avKeyOf(u), R.ticker, q)).parts.map(p => `${p.who}${p.role ? ` (${p.role})` : ''}: ${p.text}`).join('\n\n'); } catch (e) { if (!e.status) throw e; o.transcricao = null; o.nota = e.need ? 'Falta a chave da Alpha Vantage: o utilizador escreve-a na app, em Definições › Cotações.' : e.message; } }
+      return o;
+    } catch (e) { if (!e.status) throw e; fail(e.need ? 'Falta o contacto que a SEC pede: o administrador escreve-o na app, em Investimentos › Ativos › (uma empresa) › Resultados' : e.message); }
   };
   H.gerir_watchlist = async (u, a) => {
     const act = String(a.acao || '').toLowerCase(), q = String(a.simbolo || '').trim();
