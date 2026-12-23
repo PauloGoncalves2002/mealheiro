@@ -36,6 +36,8 @@ test('anual, mensal que passa a anual, terminada e totais', () => {
   assert.deepStrictEqual([by('Dominio').period, by('Dominio').monthly, by('Dominio').next], ['y', 1, '2027-03-11']);
   assert.deepStrictEqual([by('Editor').period, by('Editor').monthly, by('Editor').next, by('Editor').ended], ['y', 8, '2027-09-20', '']);
   assert.strictEqual(by('Revista').ended, 'late');
+  // total gasto: todos os pagamentos, também com mudança de valor e nas terminadas
+  assert.deepStrictEqual([by('Dominio').paid, by('Editor').paid, by('Revista').paid], [24, 136, 15]);
   assert.deepStrictEqual(Subs.totals(L), { month: 17, year: 204, monthly: 8, other: 9, otherYear: 108, n: 3, nMonthly: 1, nOther: 2 });
   // correções: nome, período, terminar (volta com um pagamento novo), juntar
   Subs.setFix(st, 'filmaria@8', { name: 'Filmes', ended: '2026-12-15' }); let x = Subs.list(st, m, none, TODAY)[0]; assert.strictEqual(x.name, 'Filmes'); assert.strictEqual(x.ended, 'hand');
@@ -92,7 +94,7 @@ test('MCP: ligar, sugestões, aceitar e corrigir', async (T) => {
   r = await tool('subscricoes'); assert.deepStrictEqual([r.subscricoes.length, r.sugestoes.length], [0, 1], JSON.stringify(r));
   const id = r.sugestoes[0].id; await tool('gerir_subscricoes', { acao: 'ignorar', id }); assert.strictEqual((await tool('subscricoes')).sugestoes.length, 0);
   await tool('gerir_subscricoes', { acao: 'voltar_a_sugerir', nome: 'Filmaria' }); assert.strictEqual((await tool('gerir_subscricoes', { acao: 'aceitar', id })).movimentos, 4);
-  r = await tool('subscricoes'); assert.strictEqual(r.totais.por_mes, 9.99); assert.strictEqual(r.sugestoes.length, 0); assert.strictEqual((await tool('listar_movimentos', { categoria: 'Lazer' })).total, 4);
+  r = await tool('subscricoes'); assert.strictEqual(r.totais.por_mes, 9.99); assert.strictEqual(r.subscricoes[0].total_gasto, 39.96); assert.strictEqual(r.sugestoes.length, 0); assert.strictEqual((await tool('listar_movimentos', { categoria: 'Lazer' })).total, 4);
   await tool('gerir_subscricoes', { acao: 'mudar', id, nome: 'Filmes', periodo: 'anual' }); r = await tool('subscricoes'); assert.deepStrictEqual([r.subscricoes[0].nome, r.subscricoes[0].periodo, r.totais.por_mes], ['Filmes', 'anual', 0.83]);
   await tool('gerir_subscricoes', { acao: 'terminar', id }); assert.strictEqual((await tool('subscricoes')).totais.por_mes, 0);
   // apagar a etiqueta deixa as subscrições ligadas mas a avisar

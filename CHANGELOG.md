@@ -10,6 +10,11 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.44.0 — 2026-12-23
+
+- **Total gasto em cada subscrição.** Na página das subscrições, cada uma mostra quanto já pagaste ao todo, também as terminadas. Conta os
+  pagamentos que estão na app. A ferramenta MCP `subscricoes` passa a dar o mesmo total e a data do primeiro pagamento.
+
 ## 0.43.0 — 2026-12-23
 
 - **Comparar ativos no gráfico de preço.** O botão + ao lado do símbolo junta índices, os teus ativos ou qualquer outro do Yahoo, até oito.
