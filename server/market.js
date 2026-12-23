@@ -114,7 +114,7 @@ function create(opts) {
         const a = await attempt(host, pathq, params, PROFILES[pi], kind);
         if (a.r) { prof = pi; return a.r.json(); }
         last = a.status ? new Error('Yahoo respondeu ' + a.status + (a.status === 429 ? ' (demasiados pedidos)' : '')) : new Error('Yahoo inacessível: ' + a.why);
-        if (a.status === 404 || a.status === 400) throw last;
+        if (a.status === 404 || a.status === 400 || a.status === 422) throw last;
         if (a.status === 401 || a.status === 403) sess = null;
       }
       if (/ 429/.test(last.message)) { blockedAt = Date.now(); blockedUntil = blockedAt + (opts.blockMs != null ? opts.blockMs : 5 * 60e3); note({ kind: 'pausa', status: 429, note: 'sem pedidos ao Yahoo até ' + new Date(blockedUntil).toISOString() }); }
@@ -324,12 +324,59 @@ function create(opts) {
     });
     return { symbol: sym, currency: s.currency, rows, has: rows.some(([d]) => (h.bars || {})[d]), stale: !!h.stale };
   }
+  // ---------- velas de minutos e horas ----------
+  // Quanto passado o Yahoo dá em cada tamanho; se recusar o máximo, pede-se menos.
+  const INTRA = { '1m': ['1m', '7d', '5d'], '5m': ['5m', '60d', '1mo'], '15m': ['15m', '60d', '1mo'], '30m': ['30m', '60d', '1mo'], '1h': ['60m', '730d', '6mo'] };
+  const MINUTES = { '1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60 };
+  // res: um resultado do Yahoo → [[segundos, dia na bolsa, abertura, máximo, mínimo, fecho, volume, fase], ...]
+  // fase: 0 na sessão, 1 na pré-abertura, 2 no pós-fecho
+  function intraRows(res, iv) {
+    const meta = res.meta || {}, off = +meta.gmtoffset || 0, step = MINUTES[iv] * 60, div = (MINOR[meta.currency] || [0, 1])[1];
+    let local; try { const f = new Intl.DateTimeFormat('en-CA', { timeZone: meta.exchangeTimezoneName || 'x', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }); local = t => { const p = {}; for (const x of f.formatToParts(t * 1000)) p[x.type] = x.value; return [`${p.year}-${p.month}-${p.day}`, +p.hour * 60 + +p.minute]; }; f.format(0); }
+    catch (_) { local = t => { const s = new Date((t + off) * 1000).toISOString(); return [s.slice(0, 10), +s.slice(11, 13) * 60 + +s.slice(14, 16)]; }; }
+    // a sessão de cada dia; nos dias que o Yahoo não traz, a hora da sessão atual
+    const days = new Map(), P = meta.tradingPeriods, now = (meta.currentTradingPeriod || {}).regular;
+    for (const s of [P && !Array.isArray(P) ? P.regular : P].flat(3)) if (s && s.start && s.end) days.set(local(s.start)[0], s);
+    const open = now && now.end > now.start ? local(now.start)[1] : 0, len = now && now.end > now.start ? (now.end - now.start) / 60 : 1440;
+    const Q = ((res.indicators || {}).quote || [])[0] || {}, ok = v => v != null && isFinite(v) && v > 0, val = v => +(v / div).toPrecision(10), out = [];
+    (res.timestamp || []).forEach((t, i) => {
+      const b = ['open', 'high', 'low', 'close'].map(k => (Q[k] || [])[i]); if (!b.every(ok)) return;
+      const [d, m] = local(t), s = days.get(d), ph = s ? (t < s.start ? 1 : t >= s.end ? 2 : 0) : m < open ? 1 : m >= open + len ? 2 : 0, [o, h, l, c] = b.map(val), v = +(Q.volume || [])[i] || 0, z = out[out.length - 1];
+      if (z && t <= z[0]) return;
+      // o último ponto pode ser o preço de agora, a meio de uma vela: entra nela
+      if (z && t - z[0] < step && z[7] === ph && z[1] === d) { z[3] = Math.max(z[3], h); z[4] = Math.min(z[4], l); z[5] = c; z[6] += v; return; }
+      out.push([t, d, o, Math.max(h, o, c), Math.min(l, o, c), c, v, ph]);
+    });
+    return out;
+  }
+  // velas de um símbolo num tamanho de INTRA, com a pré-abertura e o pós-fecho quando o Yahoo os tem
+  async function intraday(sym, iv) {
+    sym = String(sym || '').trim(); if (!SYM_RE.test(sym)) throw new Error('Símbolo inválido');
+    if (!Object.prototype.hasOwnProperty.call(INTRA, iv)) throw new Error('Tamanho de vela inválido');
+    return once('i:' + iv + ':' + sym, async () => {
+      const f = symFile(sym).replace(/chart-(?=[^/\\]*$)/, `velas-${iv}-`), c = await readJson(f), now = Date.now();
+      if (c && now < c.until) return c;
+      try {
+        const [interval, ...ranges] = INTRA[iv]; let j;
+        for (const range of ranges) {
+          try { j = await getJson(`/v8/finance/chart/${encodeURIComponent(sym)}`, { range, interval, includePrePost: 'true' }); break; }
+          catch (e) { if (range === ranges[ranges.length - 1] || !/respondeu (400|422)/.test(e.message)) throw e; }
+        }
+        const res = j && j.chart && j.chart.result && j.chart.result[0]; if (!res) throw new Error('sem dados');
+        const meta = res.meta || {}, T = meta.currentTradingPeriod || {}, a = ((T.pre || T.regular || {}).start || 0) * 1000, b = ((T.post || T.regular || {}).end || 0) * 1000;
+        // com a bolsa fechada não há velas novas: basta voltar a pedir de vez em quando, e assim que ela abrir
+        const live = !b || (now >= a && now < b + 120e3), wait = live ? (iv === '1m' ? 50e3 : iv === '5m' ? 110e3 : 230e3) : a > now ? Math.min(15 * 60e3, a - now) : 15 * 60e3;
+        const out = { symbol: sym, iv, currency: (MINOR[meta.currency] || [String(meta.currency || '')])[0], tz: String(meta.exchangeTimezoneName || ''), rows: intraRows(res, iv), fetched: now, until: now + wait };
+        await writeJson(f, out); return out;
+      } catch (e) { if (c) return { ...c, stale: true, error: e.message }; throw e; }
+    });
+  }
   // câmbio diário de uma moeda para outra, [[data, câmbio], ...] nos últimos 5 anos
   async function fx(a, b) {
     if (!CCY_RE.test(a) || !CCY_RE.test(b)) throw new Error('Moeda inválida');
     return series(await history(a + b + '=X', new Date(Date.now() - 5 * 366 * DAY).toISOString().slice(0, 10)), true).prices;
   }
-  return { load, watch, candles, fx, find, search, history, series, pick, diagnose, status };
+  return { load, watch, candles, intraday, fx, find, search, history, series, pick, diagnose, status };
 }
 
 module.exports = { create, ISIN_RE, SYM_RE };

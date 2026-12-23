@@ -535,6 +535,11 @@ async function handleApi(req, res, url) {
     try { return send(res, 200, await market().candles(url.searchParams.get('symbol'))); }
     catch (e) { throw httpErr(/inválido/.test(e.message) ? 400 : 502, e.message); }
   }
+  if (p === 'market/intraday' && m === 'GET') {
+    if (!CFG.yahoo) throw httpErr(503, 'As cotações do Yahoo estão desligadas neste servidor (YAHOO=off)');
+    try { return send(res, 200, await market().intraday(url.searchParams.get('symbol'), url.searchParams.get('interval'))); }
+    catch (e) { throw httpErr(/inválido/.test(e.message) ? 400 : 502, e.message); }
+  }
   if (p === 'market/fx' && m === 'GET') {
     if (!CFG.yahoo) throw httpErr(503, 'As cotações do Yahoo estão desligadas neste servidor (YAHOO=off)');
     try { return send(res, 200, { prices: await market().fx(url.searchParams.get('from') || '', url.searchParams.get('to') || '') }); }

@@ -52,3 +52,25 @@ test('juntar, encontrar, bloquear e arrumar camadas', () => {
   const c = Velas.fresh(L[0]); assert.notStrictEqual(c.c[0].id, id);
   L[0].c = []; L.push(Velas.group('Meu', [], { user: true })); Velas.prune(T); assert.deepStrictEqual([Velas.first(T, n => n.n === Velas.OPS), !!Velas.first(T, n => n.n === 'Meu')], [null, true]);
 });
+
+// 2 dias: uma vela antes da abertura, seis de sessão e uma depois do fecho, de hora a hora
+const hours = ['2026-01-05', '2026-01-06'].flatMap((d, k) => Array.from({ length: 8 }, (_, i) => { const p = 100 + k * 10 + i; return [Date.parse(d + 'T13:00:00Z') / 1000 + i * 3600, d, p, p + 1, p - 1, p + 0.5, 10, i === 0 ? 1 : i === 7 ? 2 : 0]; }));
+test('velas de horas, com e sem a pré-abertura e o pós-fecho', () => {
+  assert.strictEqual(Velas.intra(hours, '1h', true).length, 16); assert.ok(Velas.intra(hours, '1h', false).every(b => !b.ph));
+  const f = Velas.intra(hours, '4h', true); assert.deepStrictEqual(f.map(b => [b.d0, b.ph, b.volume]).slice(0, 4), [['2026-01-05', 1, 10], ['2026-01-05', 0, 40], ['2026-01-05', 0, 20], ['2026-01-05', 2, 10]]);
+  assert.deepStrictEqual([f[1].open, f[1].high, f[1].low, f[1].close], [101, 105, 100, 104.5]); assert.deepStrictEqual(Velas.intra(null, '1h', true), []);
+});
+test('uma operação fica na vela do dia que passou pelo preço', () => {
+  const B = Velas.intra(hours, '1h', true);
+  assert.strictEqual(Velas.trade(B, '2026-01-06', 113.4), 11); assert.strictEqual(Velas.trade(B, '2026-01-06', 500), 9); assert.strictEqual(Velas.trade(B, '2026-01-06', null), 9);
+  assert.strictEqual(Velas.trade(B, '2026-01-02', 100), null); assert.strictEqual(Velas.trade(Velas.bars(days(30), 'S'), '2024-01-10', 5), 1);
+});
+test('variação de agora: na sessão face ao dia anterior, fora dela face ao fecho', () => {
+  const B = Velas.intra(hours, '1h', true), daily = [['2026-01-05', 0, 0, 0, 100, 0], ['2026-01-06', 0, 0, 0, 110, 0]];
+  assert.strictEqual(Velas.change(B, daily), 117.5 / 116.5 - 1); assert.ok(Math.abs(Velas.change(B.slice(0, -1), daily) - 0.165) < 1e-9); assert.strictEqual(Velas.change([], daily), 0);
+});
+test('os gráficos já guardados ganham a camada da pré-abertura e do pós-fecho, uma só vez', () => {
+  const t = Velas.TPL.Completo(); Velas.walk(t, n => { if (n.c) n.c = n.c.filter(c => c.k !== 'sess'); }); const n = o => { let c = 0; Velas.walk(o.tree, q => { if (q.k === 'sess') c++; }); return c; };
+  const a = Velas.clean({ tree: t, view: { log: true } }); assert.strictEqual(n(a), 1); assert.strictEqual(n(Velas.clean(JSON.parse(JSON.stringify(a)))), 1);
+  assert.strictEqual(n(Velas.clean({ tree: t, view: a.view })), 0);   // quem a apagou não a volta a ver
+});

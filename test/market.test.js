@@ -33,6 +33,13 @@ const yahoo = http.createServer((req, res) => {
       timestamp: [ts('2026-01-02'), ts('2026-01-05')], indicators: { quote: [{ close: [0.9, 0.8] }] } }] } }));
     if (sym === 'XMPL.L') return res.end(JSON.stringify({ chart: { result: [{ meta: { currency: 'GBp', gmtoffset: 0 },
       timestamp: [ts('2026-01-02')], indicators: { quote: [{ close: [1234] }] } }] } }));
+    if (u.searchParams.get('interval') !== '1d') {
+      if (sym === 'POUCO' && u.searchParams.get('range') !== '1mo') { res.writeHead(422); return res.end('{}'); }
+      // sessão em Nova Iorque das 9:30 às 16:00: 14:30 UTC no inverno, 13:30 no verão
+      const t = s => Date.parse(s + 'Z') / 1000, T = ['2026-01-05T14:00', '2026-01-05T14:30', '2026-01-05T15:00', '2026-01-05T20:30', '2026-01-05T21:00', '2026-07-06T13:30', '2026-07-06T13:42'].map(t);
+      return res.end(JSON.stringify({ chart: { result: [{ meta: { currency: sym === 'PENCE.L' ? 'GBp' : 'USD', gmtoffset: -18000, exchangeTimezoneName: 'America/New_York', currentTradingPeriod: { pre: { start: t('2026-01-05T09:00'), end: t('2026-01-05T14:30') }, regular: { start: t('2026-01-05T14:30'), end: t('2026-01-05T21:00') }, post: { start: t('2026-01-05T21:00'), end: t('2026-01-06T01:00') } } },
+        timestamp: T, indicators: { quote: [{ open: [10, 11, null, 12, 13, 14, 15], high: [11, 12, 13, 13, 14, 15, 17], low: [9, 10, 11, 11, 12, 13, 14], close: [10, 11, 12, 12, 13, 14, 16], volume: [0, 5, 5, 5, 0, 7, 1] }] } }] } }));
+    }
     if (sym === 'VELA.L') { const d = n => Math.floor(Date.now() / 1000) - n * 86400; return res.end(JSON.stringify({ chart: { result: [{ meta: { currency: 'GBp', gmtoffset: 0 },
       timestamp: [d(3), d(2)], indicators: { quote: [{ open: [1000, null], high: [1200, 1300], low: [900, 1000], close: [1100, 1150], volume: [5000, 7000] }] } }] } })); }
     // desdobramento 2:1 a 2026-01-05: o Yahoo dá o fecho anterior já dividido por 2
@@ -172,4 +179,15 @@ test('compras e vendas no gráfico: marcas e preços médios', () => {
   // duas compras no mesmo dia são uma marca; sem um dos preços não há média
   t = Invest.tradeMarks([{ date: '2026-01-01', qty: 1, price: 10 }, { date: '2026-01-01', qty: 3, price: 20 }], []); assert.deepStrictEqual([t.marks.length, t.marks[0].price, t.marks[0].n], [1, 17.5, 2]);
   assert.strictEqual(Invest.tradeMarks([{ date: '2026-01-01', qty: 1, price: 10 }, { date: '2026-01-02', qty: 1, price: null }], []).buy, null);
+});
+
+test('velas de minutos: fase da sessão com hora de verão, vela a meio, centésimos e cache', async () => {
+  const r = await M.intraday('NOVA', '30m');
+  assert.strictEqual(r.tz, 'America/New_York');
+  assert.deepStrictEqual(r.rows.map(x => [x[1], x[5], x[6], x[7]]), [['2026-01-05', 10, 0, 1], ['2026-01-05', 11, 5, 0], ['2026-01-05', 12, 5, 0], ['2026-01-05', 13, 0, 2], ['2026-07-06', 16, 8, 0]]);
+  assert.deepStrictEqual(r.rows[4].slice(2, 6), [14, 17, 13, 16]);   // o preço das 9:42 entra na vela das 9:30
+  const n = calls.length; await M.intraday('NOVA', '30m'); assert.strictEqual(calls.length, n);
+  assert.strictEqual((await M.intraday('PENCE.L', '5m')).rows[0][2], 0.1);
+  assert.strictEqual((await M.intraday('POUCO', '15m')).rows.length, 5);   // recusado o máximo, pede menos
+  await assert.rejects(M.intraday('NOVA', '2m'), /inválido/); await assert.rejects(M.intraday('a/b', '1m'), /inválido/);
 });

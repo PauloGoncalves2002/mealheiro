@@ -10,6 +10,18 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.36.0 — 2026-12-23
+
+- **Super Gráfico.** Em Investimentos › Ferramentas, o gráfico de preço ocupa a página toda e tem ao lado a lista do que tens, segues e já
+  vendeste, com o preço e a variação do dia. Também se procura qualquer outro ativo do Yahoo, sem o seguir.
+- **Super Tabela** é o novo nome dos «Gráficos de empresas». Os gráficos e as fórmulas guardados continuam lá.
+- **Velas de minutos e horas.** O gráfico de cada ativo tem velas de 1, 5, 15 e 30 minutos e de 1 e 4 horas, e os períodos 1D e 5D. Com
+  o gráfico aberto, as velas novas entram de minuto a minuto. O Yahoo dá 7 dias nas de 1 minuto, 60 dias nas de 5 a 30 minutos e cerca
+  de 2 anos nas de horas.
+- **Pré-abertura e pós-fecho.** Aparecem nessas velas com o fundo mais escuro, quando o Yahoo os tem. Escondem-se no botão «Pré/pós» ou em
+  Definições do gráfico › Sessão, onde também se escolhe ver as horas da bolsa em vez das de cá.
+- As compras e vendas ficam na vela do dia que passou pelo preço da operação, porque a hora não está guardada.
+
 ## 0.35.0 — 2026-12-23
 
 - **Gráfico de preço novo.** O gráfico de cada ativo tem agora uma barra em cima (velas de dia, semana ou mês, tipo de gráfico,

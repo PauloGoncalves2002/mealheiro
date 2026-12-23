@@ -17,14 +17,29 @@
     ohlc: '<path d="M8 4v15M5 8h3M8 16h3M16 5v15M13 17h3M16 9h3"/>', line: '<path d="M3 17l5-6 4 4 8-10"/>', area: '<path d="M3 17l5-6 4 4 8-10v15H3z"/>',
   }, svg = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
   const LOCAL = 'mealheiro_grafico', FT = 'Inter,system-ui,sans-serif', NONE = 'rgba(0,0,0,0)', DASH = { solid: [], dashed: [6, 4], dotted: [1.5, 4] }, MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-  const RANGES = { '1M': 31, '3M': 92, '6M': 183, YTD: 0, '1A': 366, '5A': 1827, Tudo: 1e5 }, narrow = () => root.clientWidth < 700;
+  const RANGES = { '1D': 1, '5D': 5, '1M': 31, '3M': 92, '6M': 183, YTD: 0, '1A': 366, '5A': 1827, Tudo: 1e5 }, narrow = () => root.clientWidth < 700;
 
   let root, dlg, chart, K, H = null;            // H: o que a app dá em cada desenho (ver show)
   let St = null, saved = '', timer = 0;         // camadas, vista, favoritos e modelos; o que está guardado na conta
-  let C = [], memo = new Map(), sel = null, hist = [], fut = [], hover = null, side = false, rev = 0, view = { tf: 'D', rg: '1A' }, legOpen = null, sig = '';
+  let C = [], memo = new Map(), sel = null, hist = [], fut = [], hover = null, side = false, rev = 0, view = { tf: 'D', rg: '1A' }, legOpen = null, sig = '', push = null, want = null;
   const live = new Map();
-  try { const v = JSON.parse(localStorage.getItem(LOCAL) || '{}'); if (X.TF[v.tf]) view.tf = v.tf; if (v.rg === '' || v.rg in RANGES) view.rg = v.rg; if (typeof v.leg === 'boolean') legOpen = v.leg; } catch (_) {}
-  const keepLocal = () => { try { localStorage.setItem(LOCAL, JSON.stringify({ ...view, leg: legOpen })); } catch (_) {} };
+  try { const v = JSON.parse(localStorage.getItem(LOCAL) || '{}'); if (X.TF[v.tf]) view.tf = v.tf; if (v.rg === '' || v.rg in RANGES) view.rg = v.rg; if (X.INTRA[view.tf]) { want = { ...view }; view = { tf: 'D', rg: '1A' }; } if (typeof v.leg === 'boolean') legOpen = v.leg; } catch (_) {}
+  const keepLocal = () => { try { localStorage.setItem(LOCAL, JSON.stringify({ ...(want || view), leg: legOpen })); } catch (_) {} };
+
+  // ---------- velas de minutos e horas ----------
+  // Pedem-se quando se escolhem. raw: o que o servidor deu para o ativo H.sym, por tamanho
+  const raw = new Map(), intra = tf => !!X.INTRA[tf || view.tf], rawOf = tf => (tf === '4h' ? '1h' : tf), ohlc = () => H.candles || intra(), PH = ['', 'pré-abertura', 'pós-fecho'];
+  const outside = () => intra() && (raw.get(rawOf(view.tf)) || { rows: [] }).rows.some(r => r[7]);
+  const get = async tf => { const iv = rawOf(tf), sym = H.sym, v = await H.intraday(iv); if (sym !== H.sym) return null; if (!v.rows.length) throw new Error('o Yahoo não as tem para este ativo'); raw.set(iv, v); return v; };
+  // com o gráfico à vista, as velas novas entram de minuto a minuto, sem mexer no zoom
+  setInterval(async () => {
+    if (!H || !intra() || document.hidden || !root.isConnected || !push || !C.length) return; const tf = view.tf, sym = H.sym;
+    try { if (!await get(tf)) return; } catch (_) { return; } if (tf !== view.tf || sym !== H.sym || !push) return;
+    const last = C[C.length - 1].timestamp, L = X.intra(raw.get(rawOf(tf)).rows, tf, St.view.ext).filter(b => b.timestamp >= last); if (!L.length) return;
+    C = [...C.filter(b => b.timestamp < last), ...L]; memo = new Map(); for (const b of L) push(feed(b)); draw();
+  }, 60e3);
+  const feed = ({ d0, d1, ph, ...b }) => b, zone = () => (St.view.exch && (raw.get(rawOf(view.tf)) || {}).tz) || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const Z = new Map(), parts = t => { const z = zone(); if (!Z.has(z)) Z.set(z, new Intl.DateTimeFormat('en-GB', { timeZone: z, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })); const p = {}; for (const x of Z.get(z).formatToParts(t)) p[x.type] = x.value; return p; };
 
   // ---------- números e cores ----------
   const num = (v, d) => v.toLocaleString('pt-PT', { minimumFractionDigits: d, maximumFractionDigits: d }), dec = () => { const p = C.length ? C[C.length - 1].close : 1; return p < 0.01 ? 8 : p < 1 ? 4 : 2; };
@@ -43,15 +58,15 @@
   const hasVol = () => C.some(b => b.volume), drawn = P => P.fam === 'price' || (vis(P) && hasVol());
   const flat = P => { const out = [], rec = (L, op) => { for (const n of L) if (vis(n)) { if (n.c) rec(n.c, op * n.op); else out.push({ n, op: op * n.op }); } }; if (P && vis(P)) rec(P.c, P.op); return out; };
   const once = (k, f) => { if (!memo.has(k)) memo.set(k, f()); return memo.get(k); }, closes = () => once('c', () => C.map(b => b.close));
-  const targets = sd => once('t' + sd, () => (H.targets || []).filter(t => t.side === sd).map(t => ({ name: t.name, step: t.step, v: C.map((b, i) => t.at(b.d1, i === C.length - 1)) })).filter(t => t.v.some(v => v != null)));
+  const targets = sd => once('t' + sd, () => (H.targets || []).filter(t => t.side === sd).map(t => ({ name: t.name, step: t.step, v: C.reduce((A, b, i) => { const now = i === C.length - 1; A.push(i && !now && C[i - 1].d1 === b.d1 ? A[i - 1] : t.at(b.d1, now)); return A; }, []) })).filter(t => t.v.some(v => v != null)));
   const series = n => ({ ma: () => once(n.t + n.per, () => (n.t === 'ema' ? X.ema : X.sma)(closes(), n.per)), line: closes, vol: () => once('v', () => C.map(b => b.volume)), volma: () => once('vm' + n.per, () => X.sma(C.map(b => b.volume), n.per)) }[n.k] || (() => null))();
-  const avgOf = n => (H.trades ? H.trades[n.side] : null), marks = sd => once('m' + sd, () => ((H.trades && H.trades.marks) || []).filter(m => m.side === sd).map(m => ({ ...m, i: X.at(C, m.date) })).filter(m => m.i != null));
+  const avgOf = n => (H.trades ? H.trades[n.side] : null), marks = sd => once('m' + sd, () => ((H.trades && H.trades.marks) || []).filter(m => m.side === sd).map(m => ({ ...m, i: X.trade(C, m.date, m.price) })).filter(m => m.i != null));
 
   // ---------- pintura ----------
   function paint({ ctx: x, chart: ch, bounding: B, xAxis, yAxis }, P) {
     const R = ch.getVisibleRange(), a = Math.max(0, R.from - 1), b = Math.min(C.length, R.to + 1), v0 = Math.min(C.length - 1, Math.max(0, Math.ceil(R.realFrom ?? a))), W = B.width, Ht = B.height, top = P.fam === 'price', tags = [];
     const PX = i => xAxis.convertToPixel(i), hb = Math.max(0.5, ch.getBarSpace().halfGapBar || 1), list = flat(P).reverse();
-    if (!top) list.unshift(...flat(main()).filter(({ n }) => n.k === 'grid').reverse());   // a grelha continua nos painéis de baixo
+    if (!top) list.unshift(...flat(main()).filter(({ n }) => n.k === 'grid' || n.k === 'sess').reverse());   // a grelha continua nos painéis de baixo
     for (const { n, op } of list) {
       x.save(); x.globalAlpha = op;
       let Y = v => yAxis.convertToPixel(v); const S = series(n), pen = c => { x.strokeStyle = hex(c || n.color); x.lineWidth = n.w || 1; x.setLineDash(DASH[n.dash] || []); };
@@ -61,10 +76,11 @@
       const trace = V => { x.beginPath(); let up = true; for (let i = a; i < b; i++) { if (V[i] == null) { up = true; continue; } x[up ? 'moveTo' : 'lineTo'](PX(i), Y(V[i])); up = false; } x.stroke(); };
       const kind = {
         bg() {}, cross() {}, ax() {},
+        sess() { if (!intra()) return; x.fillStyle = hex(n.color); const w = ch.getBarSpace().bar; for (let i = a; i < b; i++) if (C[i].ph) { let j = i; while (j + 1 < b && C[j + 1].ph) j++; x.fillRect(PX(i) - w / 2, 0, (j - i + 1) * w, Ht); i = j; } },
         grid() { pen(); for (const t of (n.dir === 'h' ? yAxis : xAxis).getTicks()) (n.dir === 'h' ? hline : vline)(Math.round(t.coord) + 0.5); },
         candle() {
           // sem abertura, máximo e mínimo não há velas: fica a linha dos fechos
-          if (!H.candles) { x.strokeStyle = hex('s1'); x.lineWidth = 2; return trace(closes()); }
+          if (!ohlc()) { x.strokeStyle = hex('s1'); x.lineWidth = 2; return trace(closes()); }
           for (let i = a; i < b; i++) { const d = C[i], u = d.close >= d.open, q = Math.round(PX(i)) + 0.5; x.strokeStyle = x.fillStyle = hex(u ? n.up : n.down);
             if (n.t === 'ohlc') { x.beginPath(); x.moveTo(q, Y(d.high)); x.lineTo(q, Y(d.low)); x.moveTo(q - hb, Y(d.open)); x.lineTo(q, Y(d.open)); x.moveTo(q, Y(d.close)); x.lineTo(q + hb, Y(d.close)); x.stroke(); continue; }
             const o = Y(Math.max(d.open, d.close)), h = Math.max(1, Y(Math.min(d.open, d.close)) - o); x.beginPath(); x.moveTo(q, Y(d.high)); x.lineTo(q, o); x.moveTo(q, o + h); x.lineTo(q, Y(d.low)); x.stroke();
@@ -80,20 +96,20 @@
           // os alvos pelas contas mudam em degraus; os outros são uma reta
           x.beginPath(); let o = null; for (let i = a; i < b; i++) { const v = t.v[i]; if (v == null) { o = null; continue; } const y = Y(v), q = PX(i); if (o == null) x.moveTo(q, y); else if (t.step) { x.lineTo(q, o); x.lineTo(q, y); } else x.lineTo(q, y); o = y; }
           if (o != null && b >= C.length) x.lineTo(W, o); x.stroke(); tag(t.v[C.length - 1], t.name); } },
-        added() { const i = H.added ? X.at(C, H.added) : null; if (i == null) return; pen(); vline(Math.round(PX(i)) + 0.5); },
+        added() { let i = H.added ? X.at(C, H.added) : null; if (i == null) return; i = X.dayOf(C, i); pen(); vline(Math.round(PX(i)) + 0.5); },
         last() { pen(dayUp() ? n.up : n.down); hline(Y(C[C.length - 1].close)); },
         hilo() { let h = v0, l = v0; for (let i = v0; i < b; i++) { if (C[i].high > C[h].high) h = i; if (C[i].low < C[l].low) l = i; } if (!C[h]) return; pen(); hline(Y(C[h].high)); hline(Y(C[l].low)); tag(C[h].high, 'Máximo'); tag(C[l].low, 'Mínimo'); },
       }; kind[n.k](); x.restore();
     }
-    // etiquetas à direita, sem se taparem; as que estão fora da escala ficam na ponta, com uma seta (no telemóvel só na legenda)
-    x.save(); x.font = '600 11px ' + FT; x.textBaseline = 'middle'; const L = tags.filter(t => W >= 500 || (t.y >= 0 && t.y <= Ht)).sort((p, q) => p.y - q.y); let y0 = 2, m = Ht - 16;
+    // etiquetas à direita, sem se taparem; as que estão fora da escala ficam na ponta, com uma seta (no telemóvel e nas velas de minutos e horas ficam só na legenda, para não taparem o preço)
+    x.save(); x.font = '600 11px ' + FT; x.textBaseline = 'middle'; const L = tags.filter(t => (W >= 500 && !intra()) || (t.y >= 0 && t.y <= Ht)).sort((p, q) => p.y - q.y); let y0 = 2, m = Ht - 16;
     for (const t of L) { t.z = Math.max(y0, Math.min(Ht - 34, t.y - 9)); y0 = t.z + 19; t.s = (narrow() ? [t.secret && H.hidden() ? t.t : price(t.v)] : t.secret && H.hidden() ? [t.t] : [t.t, price(t.v)]).join('  ') + (t.y < 0 ? ' ↑' : t.y > Ht ? ' ↓' : ''); }
     for (const t of L.slice().reverse()) { t.z = Math.min(t.z, m - 18); m = t.z - 1; }
     for (const t of L) { const w = x.measureText(t.s).width + 12; x.globalAlpha = 0.92; x.fillStyle = hex('surface'); x.fillRect(W - w - 3, t.z, w, 17); x.globalAlpha = 1; x.fillStyle = t.c; x.fillRect(W - 3, t.z, 3, 17); x.fillText(t.s, W - w + 3, t.z + 9); }
     x.restore(); return true;
   }
   // variação do último dia, e não da última vela, para bater certo com o resto da página
-  const dayChg = () => { const R = H.rows, n = R.length; return n > 1 ? R[n - 1][4] / R[n - 2][4] - 1 : 0; }, dayUp = () => dayChg() >= 0;
+  const dayChg = () => { if (intra()) return X.change(C, H.rows); const R = H.rows, n = R.length; return n > 1 ? R[n - 1][4] / R[n - 2][4] - 1 : 0; }, dayUp = () => dayChg() >= 0;
 
   // ---------- KLineChart ----------
   const scene = P => ({
@@ -123,14 +139,15 @@
       indicator: { tooltip: { showRule: 'none' }, lastValueMark: { show: false } }, xAxis: axis(ax), yAxis: axis(ay), separator: { color: l, activeBackgroundColor: hex('s1') + '33' }, crosshair: { show: !!cr, horizontal: { line: cl, text: tx }, vertical: { line: cl, text: tx } } });
   }
   function formatDate({ timestamp: t, template, type }) {
+    if (intra()) { const p = parts(t), day = +p.day + ' ' + MES[p.month - 1], hm = p.hour + ':' + p.minute; return type !== 'xAxis' ? `${day} ${p.year} ${hm}` : template === 'YYYY' ? p.year : /DD/.test(template) ? day : /HH/.test(template) ? hm : MES[p.month - 1] + ' ' + p.year.slice(2); }
     const d = new Date(t), D = d.getUTCDate(), m = MES[d.getUTCMonth()], y = d.getUTCFullYear();
     if (type === 'xAxis') return template === 'YYYY' ? String(y) : /DD/.test(template) ? D + ' ' + m : m + ' ' + String(y).slice(2);
     return view.tf === 'M' ? m + ' ' + y : `${view.tf === 'S' ? 'semana de ' : ''}${D} ${m} ${y}`;
   }
   function init() {
     K = window.klinecharts; K.registerLocale('pt-PT', { time: '', open: '', high: '', low: '', close: '', volume: '', turnover: '', change: '', second: '', minute: '', hour: '', day: '', week: '', month: '', year: '' });
-    chart = K.init($('k'), { locale: 'pt-PT', timezone: 'UTC', formatter: { formatDate, formatExtendText: () => (H ? pct(dayChg()) : '') }, thousandsSeparator: { sign: ' ', format: v => { const n = +v, d = (String(v).split('.')[1] || '').length; return !isFinite(n) ? String(v) : Math.abs(n) >= 1e6 ? num(n / 1e6, 1) + ' M' : Math.abs(n) >= 1e5 ? num(n / 1e3, 0) + ' mil' : num(n, d); } } });
-    chart.setDataLoader({ getBars: ({ type, callback }) => callback(type === 'init' ? C.map(({ d0, d1, ...b }) => b) : [], false) });
+    chart = K.init($('k'), { locale: 'pt-PT', timezone: 'UTC', formatter: { formatDate, formatExtendText: () => (H ? (intra() && C.length ? ['', 'Pré ', 'Pós '][C[C.length - 1].ph] : '') + pct(dayChg()) : '') }, thousandsSeparator: { sign: ' ', format: v => { const n = +v, d = (String(v).split('.')[1] || '').length; return !isFinite(n) ? String(v) : Math.abs(n) >= 1e6 ? num(n / 1e6, 1) + ' M' : Math.abs(n) >= 1e5 ? num(n / 1e3, 0) + ' mil' : num(n, d); } } });
+    chart.setDataLoader({ getBars: ({ type, callback }) => callback(type === 'init' ? C.map(feed) : [], false), subscribeBar: ({ callback }) => { push = callback; }, unsubscribeBar: () => { push = null; } });
     chart.subscribeAction('onCrosshairChange', e => { const p = e && e.x != null ? chart.convertFromPixel([{ x: e.x, y: 0 }], { paneId: 'candle_pane' })[0] : null, i = p ? p.dataIndex : null, h = i != null && i >= 0 && i < C.length ? i : null; if (h === hover) return; hover = h; legend(); tip(e.x); });
     chart.subscribeAction('onPaneDrag', () => legend()); chart.subscribeAction('onVisibleRangeChange', () => { if (gone || !$('k').clientWidth) return; where(); legend(); });
     // no telemóvel, um dedo a deslizar na vertical por cima do gráfico desce a página (a biblioteca ficava com o gesto). Os eixos,
@@ -151,13 +168,24 @@
   // põe o período escolhido a ocupar a largura toda
   function fit() {
     const s = chart.getSize('candle_pane', 'main'), w = s && s.width; if (!w || !C.length) return; const off = Math.min(90, w * 0.1); chart.setOffsetRightDistance(off); let n = 0;
-    if (view.rg) { const e = C[C.length - 1].d1, from = view.rg === 'YTD' ? e.slice(0, 4) + '-01-01' : new Date(Date.parse(e) - RANGES[view.rg] * 864e5).toISOString().slice(0, 10); n = C.filter(b => b.d1 >= from).length; }
+    if (view.rg === '1D' || view.rg === '5D') { const d = [...new Set(C.map(b => b.d1))].slice(-RANGES[view.rg])[0]; n = C.filter(b => b.d1 >= d).length; }
+    else if (view.rg) { const e = C[C.length - 1].d1, from = view.rg === 'YTD' ? e.slice(0, 4) + '-01-01' : new Date(Date.parse(e) - RANGES[view.rg] * 864e5).toISOString().slice(0, 10); n = C.filter(b => b.d1 >= from).length; }
     chart.setBarSpace(n ? Math.max(1, Math.min(50, (w - off) / n)) : 8); chart.scrollToRealTime(); setTimeout(legend, 30);
   }
-  const load = () => { C = X.bars(H.rows, view.tf); memo = new Map(); hover = null; chart.setSymbol({ ticker: H.sym, pricePrecision: dec(), volumePrecision: 0 }); chart.setPeriod({ type: { D: 'day', S: 'week', M: 'month' }[view.tf], span: 1 }); chart.resetData(); };
-  const setTf = (tf, rg) => { view = { tf, rg: rg || '' }; keepLocal(); load(); all(); setTimeout(fit, 0); };
+  const load = () => { C = intra() ? X.intra(raw.get(rawOf(view.tf)).rows, view.tf, St.view.ext) : X.bars(H.rows, view.tf); chart.setTimezone(intra() ? zone() : 'UTC'); memo = new Map(); hover = null; chart.setSymbol({ ticker: H.sym, pricePrecision: dec(), volumePrecision: 0 }); chart.setPeriod(intra() ? { type: /h/.test(view.tf) ? 'hour' : 'minute', span: parseInt(view.tf, 10) } : { type: { D: 'day', S: 'week', M: 'month' }[view.tf], span: 1 }); chart.resetData(); };
+  let ask = 0;
+  async function setTf(tf, rg) {
+    const me = ++ask, sym = H.sym; want = null;
+    // enquanto as velas não chegam fica o que lá estava
+    if (intra(tf)) {
+      const old = raw.get(rawOf(tf)); if (!old || Date.now() - old.fetched > 60e3) { say(`A pedir as velas de ${X.TF[tf]}…`);
+        try { await get(tf); } catch (e) { if (me === ask && sym === H.sym) say(`Não há velas de ${X.TF[tf]}: ${e.message}.`); return; } if (me !== ask || sym !== H.sym) return; $('say').hidden = true; if (raw.get(rawOf(tf)).stale) say('O Yahoo não respondeu: estas são as últimas velas guardadas.'); }
+    }
+    view = { tf, rg: rg || '' }; keepLocal(); load(); all(); setTimeout(fit, 0);
+  }
   function setRange(rg) {
     // o tamanho da vela acompanha o período, para caberem todas no ecrã
+    if (rg === '1D') return setTf(narrow() ? '5m' : '1m', rg); if (rg === '5D') return setTf(narrow() ? '30m' : '5m', rg);
     const e = Date.parse(H.rows[H.rows.length - 1][0]), days = Math.min(RANGES[rg] || (e - Date.parse(new Date(e).getUTCFullYear() + '-01-01')) / 864e5, (e - Date.parse(H.rows[0][0])) / 864e5), w = $('k').clientWidth || 800, room = w / 2.2;
     setTf(days * 5 / 7 <= room ? 'D' : days / 7 <= room ? 'S' : 'M', rg);
   }
@@ -176,7 +204,7 @@
     if (!C.length || !chart || !root.isConnected) return; const i = Math.min(hover ?? C.length - 1, C.length - 1), d = C[i], box = $('wrap').getBoundingClientRect(), open = legOpen ?? !narrow(), out = [];
     for (const P of T()) {
       if (!drawn(P)) continue; const dom = chart.getDom(paneId(P), 'main'); if (!dom) continue; const pr = P.fam === 'price', U = units(P.c, !vis(P), []), one = view.tf === 'D' && i === C.length - 1, ch = one ? dayChg() : i ? d.close / C[i - 1].close - 1 : null, cc = ch < 0 ? 'bad' : 'good', V = St.view, q = v => `<span style="color:var(--${cc})">${price(v)}</span>`, r = chart.getVisibleRange(), f = C[Math.min(C.length - 1, Math.max(0, Math.ceil(r.realFrom ?? r.from)))];
-      const head = pr ? `<div class="h"><b>${esc(H.name)}</b><span class="xw">${X.TF[view.tf]}</span>${V.ohlc ? (H.candles ? `<span class="xw">A ${q(d.open)}</span><span class="xw">Máx ${q(d.high)}</span><span class="xw">Mín ${q(d.low)}</span>` : '') + `<span>F ${q(d.close)}</span>` : ''}${V.chg && ch != null ? `<span style="color:var(--${cc})">${pct(ch)}</span>` : ''}${V.chg && f && f !== d ? `<span class="xw" title="Desde a primeira vela que se vê">no período ${pct(d.close / f.close - 1)}</span>` : ''}</div>` : '';
+      const head = pr ? `<div class="h"><b>${esc(H.name)}</b><span class="xw">${X.TF[view.tf]}${d.ph ? ', ' + PH[d.ph] : ''}</span>${V.ohlc ? (ohlc() ? `<span class="xw">A ${q(d.open)}</span><span class="xw">Máx ${q(d.high)}</span><span class="xw">Mín ${q(d.low)}</span>` : '') + `<span>F ${q(d.close)}</span>` : ''}${V.chg && ch != null ? `<span style="color:var(--${cc})">${pct(ch)}</span>` : ''}${V.chg && f && f !== d ? `<span class="xw" title="Desde a primeira vela que se vê">no período ${pct(d.close / f.close - 1)}</span>` : ''}</div>` : '';
       const rows = pr && !open ? '' : U.map(([n, off]) => `<div class="pli${off ? ' off' : ''}${sel === n.id ? ' sel' : ''}" data-id="${n.id}"><span>${esc(n.n)}</span>${off ? '' : values(n, i)}<div class="a">${iconBtn('eye', n.on ? 'eye' : 'no', (n.on ? 'Ocultar ' : 'Mostrar ') + n.n)}${iconBtn('edit', 'gear', 'Definições de ' + n.n)}${iconBtn('del', 'x', 'Tirar ' + n.n)}</div></div>`).join('');
       out.push(`<div class="pleg" style="top:${(dom.getBoundingClientRect().top - box.top + 4).toFixed(0)}px">${head}${rows}${pr && U.length ? `<button type="button" class="cl" data-a="leg" aria-expanded="${open}" aria-label="${open ? 'Encolher' : 'Abrir'} a legenda">${svg(open ? 'up' : 'open')}${open ? '' : U.length}</button>` : ''}</div>`);
     }
@@ -255,7 +283,7 @@
   const LIB = [
     ['Média simples', 'Técnicos', 'Média dos fechos, com o período que quiseres', addTo(() => M.ma(50, 'amber')), has(n => n.k === 'ma' && n.t === 'sma')], ['Média exponencial', 'Técnicos', 'Dá mais peso às velas recentes', addTo(() => M.ma(21, 'teal', 'ema')), has(n => n.k === 'ma' && n.t === 'ema')],
     ['Volume', 'Técnicos', 'Num painel por baixo, com a média de 20', () => change(() => { const p = T().find(q => q.fam === 'vol'); if (p) { p.on = true; p.c.unshift(M.volma(), M.vol()); } else T().push(X.pane('Volume', 'vol', [M.volma(), M.vol()])); }), () => T().some(p => p.fam === 'vol')], ['Volume por cima do preço', 'Técnicos', 'No fundo do gráfico do preço', addTo(() => ({ ...M.vol(), op: 0.35 })), () => !!X.first(main().c, n => n.k === 'vol')],
-    ['Máximo e mínimo', 'Técnicos', 'Do período que se vê', addTo(M.hilo), has(n => n.k === 'hilo')],
+    ['Máximo e mínimo', 'Técnicos', 'Do período que se vê', addTo(M.hilo), has(n => n.k === 'hilo')], ['Pré-abertura e pós-fecho', 'Técnicos', 'Fundo mais escuro fora da sessão, nas velas de minutos e horas', addTo(M.sess, X.BG), has(n => n.k === 'sess')],
     ...[['Compras', 'As tuas compras deste ativo', 'ops', 'buy'], ['Vendas', 'As tuas vendas deste ativo', 'ops', 'sell'], ['Preço médio de compra', 'Das unidades que ainda tens', 'avg', 'buy'], ['Preço médio de venda', 'De todas as vendas', 'avg', 'sell']].map(([n, t, k, s]) => [n, 'A minha carteira', t, addTo(() => M[k](s), X.OPS), has(q => q.k === k && q.side === s)]),
     ['Dia em que o começaste a seguir', 'A minha carteira', 'Linha vertical, nos ativos da watchlist', addTo(M.added, X.OPS), has(n => n.k === 'added')], ['Alvos de compra', 'A minha carteira', 'Os preços-alvo de compra que definiste', addTo(() => M.tgt('buy'), X.TGT), has(n => n.k === 'tgt' && n.side === 'buy')], ['Alvos de venda', 'A minha carteira', 'Os preços-alvo de venda que definiste', addTo(() => M.tgt('sell'), X.TGT), has(n => n.k === 'tgt' && n.side === 'sell')],
   ];
@@ -269,10 +297,10 @@
   const PARTS = [['Linha do preço atual', M.last, '', n => n.k === 'last'], ['Máximo e mínimo do que se vê', M.hilo, '', n => n.k === 'hilo'], ['Eixo do preço', () => M.ax('y'), X.BG, n => n.ax === 'y'], ['Eixo do tempo', () => M.ax('x'), X.BG, n => n.ax === 'x'], ['Linhas horizontais', () => M.grid('h'), X.BG, n => n.dir === 'h'], ['Linhas verticais', () => M.grid('v'), X.BG, n => n.dir === 'v'], ['Mira', M.cross, X.BG, n => n.k === 'cross']];
   function config(tab) {
     tab = tab || 'Preço'; const sw = (k, t) => `<label><span>${t}</span><input type="checkbox" data-v="${k}" ${St.view[k] ? 'checked' : ''}></label>`, part = t => { const i = PARTS.findIndex(p => p[0] === t), f = first(PARTS[i][3]); return `<label><span>${t}</span><input type="checkbox" data-part="${i}" ${f && f.n.on ? 'checked' : ''}></label>`; }, of = (q, L) => { const f = first(q); return f ? L.map(z => field(f.n, z, locked(f.n.id) ? 'disabled' : '')).join('') : ''; }, m = first(isPrice);
-    const S = { Preço: () => of(isPrice, [...(DATA[m.n.k] || []), ...STYLE[m.n.k]]), Legenda: () => sw('ohlc', 'Abertura, máximo, mínimo e fecho') + sw('chg', 'Variação') + sw('tags', 'Etiquetas à direita'), Escalas: () => sw('log', 'Escala logarítmica') + sw('all', 'Ajustar a escala também às médias e aos alvos') + ['Linha do preço atual', 'Máximo e mínimo do que se vê', 'Eixo do preço', 'Eixo do tempo'].map(part).join(''), Fundo: () => of(n => n.k === 'bg', STYLE.bg) + '<h2>Grelha e mira</h2>' + part('Linhas horizontais') + of(n => n.dir === 'h', [['color', 'Cor das horizontais', 'color']]) + part('Linhas verticais') + of(n => n.dir === 'v', [['color', 'Cor das verticais', 'color']]) + part('Mira') };
+    const S = { Preço: () => of(isPrice, [...(DATA[m.n.k] || []), ...STYLE[m.n.k]]), Sessão: () => sw('ext', 'Mostrar a pré-abertura e o pós-fecho') + sw('exch', 'Horas da bolsa, em vez das de cá') + of(n => n.k === 'sess', [['color', 'Cor do fundo fora da sessão', 'color'], ['op', 'Opacidade', 'range', 0.05, 1, 0.05]]) + '<p class="mut">Só nas velas de minutos e horas. Nem todos os ativos têm preços fora da sessão.</p>', Legenda: () => sw('ohlc', 'Abertura, máximo, mínimo e fecho') + sw('chg', 'Variação') + sw('tags', 'Etiquetas à direita'), Escalas: () => sw('log', 'Escala logarítmica') + sw('all', 'Ajustar a escala também às médias e aos alvos') + ['Linha do preço atual', 'Máximo e mínimo do que se vê', 'Eixo do preço', 'Eixo do tempo'].map(part).join(''), Fundo: () => of(n => n.k === 'bg', STYLE.bg) + '<h2>Grelha e mira</h2>' + part('Linhas horizontais') + of(n => n.dir === 'h', [['color', 'Cor das horizontais', 'color']]) + part('Linhas verticais') + of(n => n.dir === 'v', [['color', 'Cor das verticais', 'color']]) + part('Mira') };
     win = { cfg: tab }; show('', head('Definições do gráfico') + `<div class="two"><div class="cats">${tabs(Object.keys(S).map(k => [k, k]), tab, 'cfg')}</div><div class="fm">${S[tab]()}</div></div>`);
   }
-  const setView = (k, v) => { St.view[k] = v; if (k === 'log') chart.overrideYAxis({ paneId: 'candle_pane', name: v ? 'logarithm' : 'normal' }); all(); store(); };
+  const setView = (k, v) => { St.view[k] = v; if (k === 'log') chart.overrideYAxis({ paneId: 'candle_pane', name: v ? 'logarithm' : 'normal' }); if ((k === 'ext' || k === 'exch') && intra()) { load(); setTimeout(fit, 0); } all(); store(); };
   function dialogEvents() {
     dlg = document.createElement('dialog'); document.body.append(dlg); dlg.addEventListener('close', () => { win = null; if (H) all(); }); addEventListener('hashchange', () => dlg.close());
     dlg.addEventListener('input', e => { if (e.target.matches('.psrch')) { find0 = e.target.value.trim(); list(); } else onField(e); });
@@ -300,8 +328,8 @@
   const models = b => pop(b, [{ t: 'Prontos' }, ...Object.keys(X.TPL).map(k => ({ t: k, act: () => apply(k, X.TPL[k]) })), ...(Object.keys(St.mine).length ? [{ t: 'Os teus' }] : []), ...Object.keys(St.mine).map(k => ({ t: k, act: () => apply(k, () => St.mine[k].map(X.fresh)), del: () => { if (!confirm(`Apagar o modelo «${k}»?`)) return; delete St.mine[k]; store(); } })), { t: 'Guardar' }, { t: 'Guardar este gráfico como modelo', act: () => { win = { mod: true }; show('sm', head('Guardar modelo') + '<form class="fm"><label><span>Nome</span><input type="text" name="nome" maxlength="60" required></label><p class="mut">Guarda as camadas, as cores e os indicadores. Um nome que já existe é substituído.</p><button type="submit" class="b pri">Guardar</button></form>'); dlg.querySelector('[name=nome]').focus(); } }]);
   function bars() {
     if (!H || !St) return; const n = narrow(), b = (id, ic, t, x, l) => `<button type="button" data-t="${id}" title="${t}" aria-label="${t}" ${x || ''}>${svg(ic)}${l && !n ? `<span>${l}</span>` : ''}</button>`;
-    const top = `<b class="sym">${esc(H.sym)}</b><i></i>${Object.entries(X.TF).map(([k, t]) => `<button type="button" data-tf="${k}" aria-pressed="${k === view.tf}" aria-label="Velas de ${t}">${k}</button>`).join('')}<i></i>${b('type', typeNow(), 'Tipo de gráfico', 'aria-haspopup="menu"')}<i></i>${b('ind', 'fx', 'Indicadores', '', 'Indicadores')}${b('tpl', 'tpl', 'Modelos', 'aria-haspopup="menu"')}${b('tgt', 'alvo', 'Preços-alvo', '', 'Preços-alvo')}<i></i>${b('undo', 'undo', 'Desfazer', hist.length ? '' : 'disabled')}${b('redo', 'redo', 'Refazer', fut.length ? '' : 'disabled')}<span class="sp"></span>${b('lay', 'lay', 'Camadas', `aria-pressed="${side}"`)}${b('cfg', 'gear', 'Definições do gráfico')}${b('full', 'full', root.classList.contains('cheio') ? 'Sair do ecrã inteiro' : 'Ecrã inteiro', `aria-pressed="${root.classList.contains('cheio')}"`)}`;
-    const bot = Object.keys(RANGES).map(k => `<button type="button" data-rg="${k}" aria-pressed="${k === view.rg}">${k}</button>`).join('') + `<span class="sp"></span><button type="button" data-v="all" aria-pressed="${!St.view.all}" title="A escala segue só o preço, e não as médias e os alvos">Só preço</button><button type="button" data-v="log" aria-pressed="${St.view.log}" title="Escala logarítmica">log</button>`;
+    const top = `<b class="sym">${esc(H.sym)}</b><i></i><button type="button" data-t="tf" class="car" title="Velas de minutos e horas" aria-label="Velas de minutos e horas${intra() ? ': ' + X.TF[view.tf] : ''}" aria-haspopup="menu" aria-pressed="${intra()}">${intra() ? view.tf : 'min'}${svg('open')}</button>${['D', 'S', 'M'].map(k => `<button type="button" data-tf="${k}" aria-pressed="${k === view.tf}" aria-label="Velas de ${X.TF[k]}">${k}</button>`).join('')}<i></i>${b('type', typeNow(), 'Tipo de gráfico', 'aria-haspopup="menu"')}<i></i>${b('ind', 'fx', 'Indicadores', '', 'Indicadores')}${b('tpl', 'tpl', 'Modelos', 'aria-haspopup="menu"')}${b('tgt', 'alvo', 'Preços-alvo', '', 'Preços-alvo')}<i></i>${b('undo', 'undo', 'Desfazer', hist.length ? '' : 'disabled')}${b('redo', 'redo', 'Refazer', fut.length ? '' : 'disabled')}<span class="sp"></span>${b('lay', 'lay', 'Camadas', `aria-pressed="${side}"`)}${b('cfg', 'gear', 'Definições do gráfico')}${b('full', 'full', root.classList.contains('cheio') ? 'Sair do ecrã inteiro' : 'Ecrã inteiro', `aria-pressed="${root.classList.contains('cheio')}"`)}`;
+    const bot = Object.keys(RANGES).map(k => `<button type="button" data-rg="${k}" aria-pressed="${k === view.rg}">${k}</button>`).join('') + `<span class="sp"></span>${outside() ? `<button type="button" data-v="ext" aria-pressed="${St.view.ext}" title="Mostrar a pré-abertura e o pós-fecho">Pré/pós</button>` : ''}<button type="button" data-v="all" aria-pressed="${!St.view.all}" title="A escala segue só o preço, e não as médias e os alvos">Só preço</button><button type="button" data-v="log" aria-pressed="${St.view.log}" title="Escala logarítmica">log</button>`;
     for (const [k, h] of [['top', top], ['bot', bot]]) { const q = $(k); if (q.h === h) continue; q.h = h; const x = q.scrollLeft, f = q.contains(document.activeElement) && Object.entries(document.activeElement.dataset)[0]; q.innerHTML = h; q.scrollLeft = x; if (f) { const e = q.querySelector(`[data-${f[0]}="${f[1]}"]`); if (e) e.focus(); } }
   }
   const full = v => { root.classList.toggle('cheio', v); bars(); };
@@ -310,7 +338,7 @@
     root.innerHTML = `<div class="pbar" data-p="top" role="toolbar" aria-label="Gráfico"></div><div class="pwrap" data-p="wrap"><div class="pk" data-p="k"></div><div data-p="legs"></div><div class="ptip" data-p="tip" hidden></div><div class="psay" data-p="say" role="status" hidden></div></div>
       <div class="pside" data-p="side" hidden><header><b>Camadas</b>${[['grp', 'Agrupar'], ['dup', 'Duplicar'], ['del', 'Apagar'], ['x', 'Fechar']].map(([k, t]) => `<button type="button" data-l="${k}" title="${t}" aria-label="${t}">${svg(k)}</button>`).join('')}</header><div class="ptree" data-p="tree" role="tree" aria-label="Camadas"></div></div><div class="pbar bot" data-p="bot" role="toolbar" aria-label="Período e escala"></div><div class="ppop" data-p="pop" role="menu" hidden></div>`;
     $('top').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.tf) return setTf(b.dataset.tf);
-      ({ type: () => pop(b, TYPES.map(([t, k]) => ({ t, ic: k, act: () => setType(k) }))), ind: indicators, tpl: () => models(b), tgt: () => H.editTargets(), undo: () => back(hist, fut), redo: () => back(fut, hist), lay: () => { side = !side; all(); }, cfg: () => config(), full: () => full(!root.classList.contains('cheio')) })[b.dataset.t](); };
+      ({ tf: () => pop(b, Object.entries(X.INTRA).map(([k, t]) => ({ t, act: () => setTf(k) }))), type: () => pop(b, TYPES.map(([t, k]) => ({ t, ic: k, act: () => setType(k) }))), ind: indicators, tpl: () => models(b), tgt: () => H.editTargets(), undo: () => back(hist, fut), redo: () => back(fut, hist), lay: () => { side = !side; all(); }, cfg: () => config(), full: () => full(!root.classList.contains('cheio')) })[b.dataset.t](); };
     $('bot').onclick = e => { const d = e.target.dataset; if (d.rg) setRange(d.rg); if (d.v) setView(d.v, !St.view[d.v]); };
     $('legs').onclick = e => { const b = e.target.closest('[data-a]'), r = e.target.closest('.pli'); if (b && b.dataset.a === 'leg') { legOpen = !(legOpen ?? !narrow()); keepLocal(); return legend(); } if (!r) return; if (b) return act(b.dataset.a, r.dataset.id); sel = sel === r.dataset.id ? null : r.dataset.id; layers(); legend(); };
     $('legs').ondblclick = e => { const r = e.target.closest('.pli'); if (r && !e.target.closest('button')) edit(r.dataset.id); };
@@ -326,15 +354,18 @@
   window.Grafico = {
     // Põe o gráfico no elemento host. o: { sym, name, rows (por dia, ver Velas.bars), candles (há abertura, máximo e mínimo),
     // trades (Invest.tradeMarks), trade(m) → texto, targets: [{ side, name, step, at(dia, último) }], added,
-    // saved (settings.chart), save(o), editTargets(), hidden() }
+    // intraday(tamanho) → promessa com { rows, tz, fetched }, saved (settings.chart), save(o), editTargets(), hidden() }
     show(host, o) {
       if (!root) build(); const other = !H || H.sym !== o.sym, was = H; H = o; const s = JSON.stringify(o.saved || null);
       // as definições mudaram noutra página (ou é a primeira vez)
       if (!St || (!timer && s !== saved)) { St = X.clean(o.saved); saved = s; hist = []; fut = []; sel = null; if (chart) chart.overrideYAxis({ paneId: 'candle_pane', name: St.view.log ? 'logarithm' : 'normal' }); }
+      if (other) { raw.clear(); ask++; if (intra()) { want = { ...view }; view = { tf: 'D', rg: '1A' }; } }
       if (other && was) { full(false); shut(); hover = null; $('tip').hidden = true; } host.replaceChildren(root); if (!chart) { init(); if (St.view.log) chart.overrideYAxis({ paneId: 'candle_pane', name: 'logarithm' }); }
       // só volta a carregar as velas se mudaram, para não perder o zoom
-      const z = o.rows[o.rows.length - 1], k = JSON.stringify([o.sym, o.rows.length, o.rows[0], z, o.candles]), first0 = !was;
-      if (k !== sig) { sig = k; if (first0 && view.rg) setRange(view.rg); else { load(); all(); if (other || view.rg) setTimeout(fit, 0); } } else { memo = new Map(); all(); }
+      const z = o.rows[o.rows.length - 1], k = JSON.stringify([o.sym, o.rows.length, o.rows[0], z, o.candles]), first0 = !was, w = want;
+      if (k !== sig) { sig = k; if (first0 && view.rg) setRange(view.rg); else if (other || !intra()) { load(); all(); if (other || view.rg) setTimeout(fit, 0); } else { memo = new Map(); all(); } } else { memo = new Map(); all(); }
+      // as últimas velas usadas eram de minutos ou horas
+      if (w && other) setTf(w.tf, w.rg);
     },
     // botão «voltar» da app de telemóvel: fecha o que estiver aberto por cima
     back() { if (dlg && dlg.open) { dlg.close(); return true; } if (!root || !root.isConnected) return false; if (popBtn) { shut(); return true; } if (side && narrow()) { side = false; all(); return true; } if (root.classList.contains('cheio')) { full(false); return true; } return false; },
