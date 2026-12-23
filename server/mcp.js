@@ -18,7 +18,7 @@ const Widget = require('./widget.js');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MANUAL_BATCH = 'b_manual';
-const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'chart', 'dcf', 'grafs'];
+const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs'];
 
 class ToolError extends Error {}
 const fail = (msg) => { throw new ToolError(msg); };
@@ -114,6 +114,9 @@ const TOOLS = [
   { name: 'resultados_empresa', ro: true, title: 'Ver os resultados e a transcrição de um trimestre',
     description: 'Documentos que uma empresa cotada nos EUA entregou à SEC quando apresentou resultados (comunicado, carta aos acionistas, slides, quando os entrega) e a transcrição da conferência com analistas. Sem trimestre, lista os trimestres disponíveis. A transcrição vem da Alpha Vantage com a chave do utilizador (25 pedidos por dia no plano grátis); as já lidas ficam guardadas e não gastam pedidos.',
     inputSchema: S.obj({ simbolo: S.str('Símbolo nos EUA (ex.: AAPL, GOOG).'), trimestre: S.str('Ano fiscal e trimestre, ex.: "2026Q3". Vazio = lista dos trimestres.'), transcricao: S.bool('Incluir o texto da conferência, que é longo (por omissão não).') }, ['simbolo']) },
+  { name: 'juntar_pdf_resultados', title: 'Juntar um PDF oficial aos resultados de uma empresa',
+    description: 'Guarda no servidor um PDF oficial de um trimestre (transcrição da conferência, slides, carta aos acionistas ou comunicado), que passa a abrir na aba Resultados da empresa. Procura primeiro a ligação direta para o PDF no site de investidores da própria empresa e confirma que é do trimestre certo; não uses cópias de sites de terceiros. Com remover, tira da lista o documento com esse id (os ids vêm em resultados_empresa).',
+    inputSchema: S.obj({ simbolo: S.str('Símbolo nos EUA (ex.: META).'), trimestre: S.str('Ano fiscal e trimestre, ex.: "2026Q3".'), tipo: { type: 'string', enum: ['transcricao', 'slides', 'carta', 'comunicado', 'outro'] }, endereco: S.str('Ligação https direta para o PDF.'), remover: S.str('Id do documento a tirar.') }, ['simbolo']) },
   { name: 'listar_operacoes', ro: true, title: 'Listar operações de investimento',
     description: 'Compras e vendas (da DEGIRO e registadas à mão), da mais recente para a mais antiga. Quantidade negativa = venda; valor em euros na DEGIRO, na moeda do ativo nas operações à mão.',
     inputSchema: S.obj({ conta: S.str('Só esta conta.'), titulo: S.str('Só este título (ISIN, símbolo ou parte do nome).'), desde: S.str('AAAA-MM-DD'), ate: S.str('AAAA-MM-DD'), limite: S.num('Máximo de operações (omissão 200).') }) },
@@ -490,10 +493,23 @@ function create(ctx) {
       const R = await C.results(a.simbolo), name = e => `${e.y}Q${e.q}`, saved = await ctx.calls().saved(u.id, R.ticker), head = { empresa: R.name, simbolo: R.ticker };
       if (!q) return { ...head, trimestres: [...new Set(R.events.map(name))].map(k => ({ trimestre: k, apresentados: R.events.filter(e => name(e) === k).map(e => e.date), transcricao_guardada: saved.includes(k) })) };
       const docs = []; for (const e of R.events.filter(e => name(e) === q)) for (const d of await C.documents(R.ticker, e.acc)) docs.push({ tipo: { slides: 'slides', letter: 'carta aos acionistas', release: 'comunicado', other: 'anexo' }[d.kind], descricao: d.desc || d.type, data: e.date, endereco: d.url });
+      for (const x of Fund.irDocs(((await load(u)).st || {}).irDocs, R.ticker, q)) docs.push({ tipo: PDF_KIND[x.kind], descricao: x.name || 'PDF junto pelo utilizador', data: x.at, endereco: x.url || null, id: x.id });
       const o = { ...head, trimestre: q, documentos: docs };
       if (a.transcricao) { try { o.transcricao = (await ctx.calls().transcript(u.id, await ctx.avKeyOf(u), R.ticker, q)).parts.map(p => `${p.who}${p.role ? ` (${p.role})` : ''}: ${p.text}`).join('\n\n'); } catch (e) { if (!e.status) throw e; o.transcricao = null; o.nota = e.need ? 'Falta a chave da Alpha Vantage: o utilizador escreve-a na app, em Definições › Cotações.' : e.message; } }
       return o;
     } catch (e) { if (!e.status) throw e; fail(e.need ? 'Falta o contacto que a SEC pede: o administrador escreve-o na app, em Investimentos › Ativos › (uma empresa) › Resultados' : e.message); }
+  };
+  const PDF_KIND = { call: 'transcricao', slides: 'slides', letter: 'carta', release: 'comunicado', other: 'outro' };
+  H.juntar_pdf_resultados = async (u, a) => {
+    const s0 = String(a.simbolo || '').trim().toUpperCase(), q = String(a.trimestre || '').trim().toUpperCase().replace('T', 'Q'); if (!/^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(s0)) fail('Símbolo inválido');
+    let d = await load(u); need(d); const sym = Fund.symbol(s0, d.raw.secMap) || s0;
+    const change = async fn => { d = await load(u); need(d); const st = clone(d.raw), M = st.irDocs = { ...(st.irDocs || {}) }, r = fn(Array.isArray(M[sym]) ? M[sym] : []); if (r.length) M[sym] = r; else delete M[sym]; await saveSettings(u, st); };
+    if (a.remover) { if (!((d.raw.irDocs || {})[sym] || []).some(x => x.id === a.remover)) fail('Não encontrei esse documento'); await change(L => L.filter(x => x.id !== a.remover)); return { ok: true, removido: a.remover }; }
+    const kind = Object.keys(PDF_KIND).find(k => PDF_KIND[k] === a.tipo); if (!kind) fail('Indica o tipo: transcricao, slides, carta, comunicado ou outro');
+    if (!/^(19|20)\d\dQ[1-4]$/.test(q)) fail('Indica o trimestre, ex.: "2026Q3"');
+    let r; try { r = await ctx.docs().fetchUrl(a.endereco); } catch (e) { if (!e.status) throw e; fail(e.message); }
+    const x = { id: r.id, q, kind, url: r.url, name: new URL(r.url).hostname, at: new Date().toISOString().slice(0, 10) }; await change(L => [...L.filter(y => y.id !== x.id || y.q !== q), x]);   // lê outra vez: a transferência pode demorar
+    return { ok: true, documento: { id: x.id, tipo: a.tipo, trimestre: q, tamanho_kb: Math.round(r.size / 1024) } };
   };
   H.gerir_watchlist = async (u, a) => {
     const act = String(a.acao || '').toLowerCase(), q = String(a.simbolo || '').trim();

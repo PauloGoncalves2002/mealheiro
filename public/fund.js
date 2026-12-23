@@ -131,6 +131,8 @@
     let E = L.filter(x => x.form === '8-K' && /\b2\.02\b/.test(x.items)); if (!E.length) E = L.filter(x => x.form === '6-K' && x.rep && days(x.rep, x.date) >= 5 && days(x.rep, x.date) <= 100);
     return { name: (j && j.name) || '', events: E.filter(x => /^\d{10}-\d\d-\d{6}$/.test(x.acc)).slice(0, 40).map(x => ({ acc: x.acc, date: x.date, form: x.form, ...F.quarterBefore(x.date, fye) })) };
   };
+  // PDF que o utilizador juntou a um trimestre (settings.irDocs)
+  F.irDocs = (M, sym, q) => { const L = (M || {})[sym]; return (Array.isArray(L) ? L : []).filter(x => x && x.q === q && /^[a-f0-9]{32}$/.test(x.id)); };
   // página de índice de uma entrega → os anexos que interessam: comunicado, carta, apresentação
   const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" }, plain = s => s.replace(/<[^>]*>/g, ' ').replace(/&(#39|\w+);/g, (m, k) => ENT[k] || ' ').replace(/\s+/g, ' ').trim();
   const filingRows = html => [...String(html || '').matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)].map(m => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map(c => c[1])).filter(c => c.length >= 5)

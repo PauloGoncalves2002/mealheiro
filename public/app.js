@@ -612,7 +612,7 @@ async function apiCall(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','chart','dcf','grafs'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs'];
 async function initDb(){
   try{
     const st=await api('state');
@@ -677,8 +677,9 @@ async function loadXlsx(){ await loadScript(XLSX_URL); if(!window.XLSX) throw ne
 const readBuf=f=>f.arrayBuffer?f.arrayBuffer():new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error||new Error('leitura falhou'));r.readAsArrayBuffer(f);});
 const readText=f=>f.text?f.text():new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error||new Error('leitura falhou'));r.readAsText(f);});
 const logAdd=(ok,msg)=>{ S.log.unshift({ok,msg,at:new Date().toLocaleTimeString('pt-PT')}); S.log=S.log.slice(0,40); };
+async function pdfLib(){ const lib=await import(PDF_URL); lib.GlobalWorkerOptions.workerSrc=PDFW_URL; return lib; }
 async function pdfLines(buf){
-  const lib=await import(PDF_URL); lib.GlobalWorkerOptions.workerSrc=PDFW_URL;
+  const lib=await pdfLib();
   const pdf=await lib.getDocument({data:new Uint8Array(buf),useWorkerFetch:false,isEvalSupported:false}).promise, lines=[];
   for(let p=1;p<=pdf.numPages;p++){ const pg=await pdf.getPage(p), tc=await pg.getTextContent(), rows={};
     // páginas rodadas (a DEGIRO exporta em paisagem com /Rotate 90): coordenadas como aparecem no ecrã
@@ -1907,7 +1908,7 @@ function vContas(sym,it){
 async function loadRes(k){ S.res=S.res||{}; if(S.res[k]) return; S.res[k]={busy:true}; try{ S.res[k]=await api('company/results?symbol='+encodeURIComponent(k)); }catch(e){ S.res[k]={err:e.message}; } if(wShown()) render(); }
 async function loadDocs(k,acc){ S.rdocs=S.rdocs||{}; if(S.rdocs[acc]) return; S.rdocs[acc]={busy:true}; try{ S.rdocs[acc]=await api(`company/documents?symbol=${encodeURIComponent(k)}&acc=${acc}`); }catch(e){ S.rdocs[acc]={err:e.message}; } if(wShown()) render(); }
 async function loadCall(k,q){ const T=S.calls=S.calls||{}, id=k+q; if(T[id]&&!T[id].err) return; T[id]={busy:true}; render(); try{ T[id]=await api(`company/transcript?symbol=${encodeURIComponent(k)}&quarter=${q}`); }catch(e){ T[id]={err:e.message}; } if(wShown()) render(); }
-const DOCK={slides:'Slides',letter:'Carta aos acionistas',release:'Comunicado de resultados',other:'Anexo'};
+const DOCK={call:'Transcrição oficial',slides:'Slides',letter:'Carta aos acionistas',release:'Comunicado de resultados',other:'Anexo'};
 function vResult(sym){
   const us=secSym(sym), R=us&&(S.res||{})[us]; if(us&&!R) setTimeout(()=>loadRes(us),0);
   const gate=us&&!R?'<div class="card">A pedir os resultados à SEC…</div>':contasGate(sym,R||{}); if(gate) return gate;
@@ -1920,15 +1921,41 @@ function vResult(sym){
   const site=`<div style="margin-top:12px"><div class="mut" style="margin-bottom:6px">${slides?'':'Muitas empresas não entregam os slides à SEC e só os põem no próprio site. '}${irOk?'':'Guarda aqui a página de investidores da empresa para a abrires com um toque.'}</div>
    ${irOk&&!S.irEdit?`<div class="row" style="margin:0"><a class="lk" href="${esc(ir)}" target="_blank" rel="noopener noreferrer">Abrir a página de investidores</a><button type="button" class="b" id="iredit">Mudar</button><a class="lk" href="${esc(find)}" target="_blank" rel="noopener noreferrer">Procurar os slides</a></div>`
    :`<form class="row" id="irform" data-k="${esc(us)}" style="margin:0"><input id="irurl" type="url" value="${esc(ir||'')}" placeholder="https://" aria-label="Página de investidores" style="flex:1 1 220px"><button class="b pri" type="submit">Guardar</button><a class="lk" href="${esc(find)}" target="_blank" rel="noopener noreferrer">Procurar os slides</a></form>`}</div>`;
+  const own=Fund.irDocs(S.settings.irDocs,us,cur), hasCall=own.some(x=>x.kind==='call');
+  const pdfs=own.map(x=>{ const k='pdf/'+x.id, open=S.rdoc===k, src='api/company/pdf/'+x.id, t=DOCK[x.kind]||'Anexo';
+    return `<button type="button" class="rdoc" data-k="${k}" aria-expanded="${open}"><b>${t}</b><span class="mut">PDF${x.name?' · '+esc(x.name):''}</span></button>${open?`<div class="rview"><div class="pdfv" data-id="${x.id}" role="document" aria-label="${t}"><div class="mut" style="padding:12px">A abrir o PDF…</div></div><div class="row" style="margin:8px 0"><a class="lk" href="${src}" target="_blank" rel="noopener">Abrir em ecrã inteiro</a>${/^https:\/\//i.test(x.url||'')?`<a class="lk" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Ver no site da empresa</a>`:''}<button type="button" class="lk" id="pdfdel" data-id="${x.id}" data-k="${esc(us)}" data-q="${cur}">Tirar daqui</button></div></div>`:''}`; }).join('');
+  const add=S.pdfAdd?`<form id="pdfform" data-k="${esc(us)}" data-q="${cur}" style="margin-top:12px"><div class="mut" style="margin-bottom:6px">Cola a ligação do PDF no site da empresa ou escolhe um ficheiro. Fica guardado no servidor.</div><div class="row" style="margin:0"><select id="pdfkind" aria-label="Tipo de documento">${['call','slides','letter','release','other'].map(k=>`<option value="${k}" ${S.pdfKind===k?'selected':''}>${DOCK[k]}</option>`).join('')}</select><input id="pdfurl" type="url" placeholder="https://…pdf" aria-label="Ligação do PDF" style="flex:1 1 220px"><button class="b pri" type="submit" ${S.pdfBusy?'disabled':''}>${S.pdfBusy?'A guardar…':'Guardar'}</button><button type="button" class="b" id="pdffile" ${S.pdfBusy?'disabled':''}>Escolher ficheiro</button><button type="button" class="b" id="pdfcancel">Cancelar</button><input type="file" id="pdfinput" accept="application/pdf,.pdf" hidden></div></form>`
+   :`<div class="row" style="margin:12px 0 0"><button type="button" class="b" id="pdfadd">Juntar PDF oficial</button></div>`;
   const T=(S.calls||{})[us+cur], kept=R.saved.includes(cur); if(kept&&!T) setTimeout(()=>loadCall(us,cur),0);
   const call=T&&T.busy||kept&&!T?'<div class="mut">A abrir a transcrição…</div>':T&&T.parts?`<div class="call">${T.parts.map(p=>`<p><b>${esc(p.who)}</b>${p.role?` <span class="mut">${esc(p.role)}</span>`:''}<br>${esc(p.text)}</p>`).join('')}</div><div class="mut" style="font-size:12px">Fonte: Alpha Vantage. Fica guardada no teu servidor.</div>`
    :!R.key||T&&T.need?`<p class="mut" style="margin-top:0">As transcrições vêm da Alpha Vantage. A chave é grátis, pede-se em <a href="https://www.alphavantage.co/support/#api-key" target="_blank" rel="noopener noreferrer">alphavantage.co</a> e dá 25 pedidos por dia.</p><form class="row" id="callkey" style="margin:0"><input type="password" id="callk" placeholder="Chave da Alpha Vantage" aria-label="Chave da Alpha Vantage" autocomplete="off" style="flex:1 1 220px" required><button class="b pri" type="submit">Guardar</button></form>`
    :`${T&&(T.err||T.none)?`<div class="warn" style="margin-bottom:8px">${esc(T.err||T.none)}</div>`:''}<div class="row" style="margin:0"><button type="button" class="b pri" id="callgo" data-k="${esc(us)}" data-q="${cur}">${T?'Tentar outra vez':'Ler a transcrição'}</button><span class="mut">Gasta 1 dos pedidos diários da Alpha Vantage. Depois fica guardada.</span></div>`;
   return `<div class="fbar"><select id="resq" aria-label="Trimestre">${Q.map(q=>`<option value="${q}" ${q===cur?'selected':''}>${lab(q)}</option>`).join('')}</select><span class="mut">Ano fiscal da empresa. Apresentados a ${ev.map(e=>fdate(e.date)).join(' e ')}.</span></div>
-  <div class="card"><h2>Documentos e slides</h2>${docs}${site}</div>
-  <div class="card"><h2>Transcrição da conferência</h2>${call}</div>`;
+  <div class="card"><h2>Documentos e slides</h2>${pdfs}${docs}${add}${site}</div>
+  <div class="card"><h2>Transcrição da conferência</h2>${hasCall&&!(T&&T.parts)?'<p class="mut" style="margin-top:0">Já tens a transcrição oficial deste trimestre em «Documentos e slides». Também a podes pedir à Alpha Vantage.</p>':''}${call}</div>`;
+}
+// PDF desenhado pela app (pdf.js): os browsers de telemóvel não mostram PDF dentro de uma página
+async function drawPdf(el){
+  try{
+    const id=el.dataset.id, P=S.pdfs=S.pdfs||{}, lib=await pdfLib(); P[id]=P[id]||lib.getDocument({url:'api/company/pdf/'+id,useWorkerFetch:false,isEvalSupported:false}).promise.catch(e=>{ delete P[id]; throw e; });
+    const pdf=await P[id], first=(await pdf.getPage(1)).getViewport({scale:1}); if(!el.isConnected) return; el.innerHTML='';
+    const io=new IntersectionObserver(L=>L.forEach(async x=>{ if(!x.isIntersecting) return; const c=x.target; io.unobserve(c); try{ const pg=await pdf.getPage(+c.dataset.p), b=pg.getViewport({scale:1}), v=pg.getViewport({scale:Math.min(2,devicePixelRatio||1)*c.clientWidth/b.width}); c.style.aspectRatio=b.width+'/'+b.height; c.width=v.width; c.height=v.height; await pg.render({canvasContext:c.getContext('2d'),viewport:v}).promise; }catch(e){ console.warn('PDF',e); } }),{root:el,rootMargin:'600px'});
+    for(let i=1;i<=pdf.numPages;i++){ const c=document.createElement('canvas'); c.dataset.p=i; c.style.aspectRatio=first.width+'/'+first.height; c.setAttribute('role','img'); c.setAttribute('aria-label',`Página ${i} de ${pdf.numPages}`); el.appendChild(c); io.observe(c); }
+  }catch(e){ if(el.isConnected) el.innerHTML='<div class="warn">Não consegui abrir o PDF aqui. Experimenta «Abrir em ecrã inteiro», ou tira-o e volta a juntá-lo.</div>'; }
+}
+async function addPdf(k,q,body,name){
+  const kind=$('#pdfkind').value; S.pdfKind=kind; S.pdfBusy=true; render();
+  try{ const r=await api('company/pdf',{method:'POST',body}), M={...(S.settings.irDocs||{})}, x={id:r.id,q,kind,url:r.url||'',name:r.url?new URL(r.url).hostname:name,at:today()};
+    M[k]=[...(M[k]||[]).filter(y=>y.id!==x.id||y.q!==q),x]; S.settings.irDocs=M; S.pdfAdd=false; S.rdoc='pdf/'+x.id; await saveSettings(); }
+  catch(e){ toast(e.message); } S.pdfBusy=false; render();
 }
 function bindResult(on){
+  document.querySelectorAll('.pdfv').forEach(drawPdf);
+  on('#pdfadd','click',()=>{ S.pdfAdd=true; render(); }); on('#pdfcancel','click',()=>{ S.pdfAdd=false; render(); }); on('#pdfkind','change',e=>{ S.pdfKind=e.target.value; });
+  on('#pdfform','submit',e=>{ e.preventDefault(); const f=e.currentTarget, v=$('#pdfurl').value.trim(); if(!/^https:\/\/[^\s]+$/i.test(v)) return toast('O endereço tem de começar por https://'); addPdf(f.dataset.k,f.dataset.q,{url:v}); });
+  on('#pdffile','click',()=>$('#pdfinput').click());
+  on('#pdfinput','change',e=>{ const f=e.target.files[0], F=$('#pdfform'); if(!f) return; if(f.size>40e6) return toast('O PDF é grande demais (o máximo são 40 MB)'); const r=new FileReader(); r.onerror=()=>toast('Não consegui ler o ficheiro'); r.onload=()=>addPdf(F.dataset.k,F.dataset.q,{data:String(r.result).split(',')[1]||''},f.name.slice(0,80)); r.readAsDataURL(f); });
+  on('#pdfdel','click',async e=>{ const {id,k,q}=e.currentTarget.dataset, M={...(S.settings.irDocs||{})}; M[k]=(M[k]||[]).filter(x=>x.id!==id||x.q!==q); if(!M[k].length) delete M[k]; S.settings.irDocs=M; S.rdoc=''; await saveSettings(); render(); });
   on('.rdoc','click',e=>{ const k=e.currentTarget.dataset.k; S.rdoc=S.rdoc===k?'':k; render(); });
   on('#resq','change',e=>{ S.resQ=e.target.value; render(); }); on('#callgo','click',e=>{ const b=e.currentTarget; if(S.calls) delete S.calls[b.dataset.k+b.dataset.q]; loadCall(b.dataset.k,b.dataset.q); });
   on('#callkey','submit',async e=>{ e.preventDefault(); S.settings.avKey=$('#callk').value.trim(); await saveSettings(); S.res={}; S.calls={}; render(); });
