@@ -78,3 +78,9 @@ test('rotas: ligar, definir, e apagar os dados mantém só as definições', asy
     r = await a('GET', 'alerts'); assert.strictEqual(r.body.cfg.ntfy.topic, 'xpto'); assert.strictEqual(r.body.last, null);
   } finally { s.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });
+test('alvos por métrica: usam as contas da empresa, e sem elas nada muda', () => {
+  const w = [{ sym: 'ACME', name: 'Acme', targets: [{ side: 'buy', m: 'pe', x: 20 }] }], go = (px, state, V) => Alerts.compare({ ...Alerts.DEF, on: true }, w, at(px), state, DAY, V);
+  let r = go(150, null, { ACME: { pe: 5 } }); assert.deepStrictEqual(r.state, { 'ACME|buy|pe|20': false });
+  assert.deepStrictEqual(go(90, r.state, {}), { state: r.state, events: [] });
+  r = go(90, r.state, { ACME: { pe: 5 } }); assert.deepStrictEqual(ev(r), ['enter buy']); assert.strictEqual(Alerts.texts(r.events[0]).body, 'Preço 90,00 USD, alvo 100,00 USD (P/E de 20)');
+});

@@ -18,7 +18,7 @@ const Widget = require('./widget.js');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MANUAL_BATCH = 'b_manual';
-const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'candles'];
+const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'candles', 'dcf'];
 
 class ToolError extends Error {}
 const fail = (msg) => { throw new ToolError(msg); };
@@ -109,7 +109,7 @@ const TOOLS = [
     description: 'Um título (ISIN, símbolo do Yahoo ou parte do nome): a posição, todas as operações (compras, vendas, comissões) e as vendas com o lucro de cada uma.',
     inputSchema: S.obj({ titulo: S.str('ISIN, símbolo ou parte do nome.') }, ['titulo']) },
   { name: 'contas_empresa', ro: true, title: 'Ver as contas de uma empresa',
-    description: 'Contas entregues à SEC (o regulador americano) por uma empresa cotada nos EUA: receitas, resultados, fluxo de caixa, dívida, margens e lucro por ação, por ano ou por trimestre, os últimos 12 meses e os múltiplos com o preço atual. Valores na moeda das contas. Não há contas de ETF, cripto nem de empresas que só estão cotadas na Europa.',
+    description: 'Contas entregues à SEC (o regulador americano) por uma empresa cotada nos EUA: receitas, resultados, fluxo de caixa, dívida, margens e lucro por ação, por ano ou por trimestre, os últimos 12 meses, os múltiplos com o preço atual e uma avaliação (medianas dos múltiplos em 5 anos e DCF com os pressupostos do utilizador). Valores na moeda das contas. Não há contas de ETF, cripto nem de empresas que só estão cotadas na Europa.',
     inputSchema: S.obj({ simbolo: S.str('Símbolo nos EUA (ex.: AAPL, GOOG, BRK-B).'), periodo: { type: 'string', enum: ['anual', 'trimestral'], description: 'Por omissão, anual.' }, periodos: S.num('Quantos períodos mostrar, do mais recente para trás (por omissão 5, no máximo 40).') }, ['simbolo']) },
   { name: 'listar_operacoes', ro: true, title: 'Listar operações de investimento',
     description: 'Compras e vendas (da DEGIRO e registadas à mão), da mais recente para a mais antiga. Quantidade negativa = venda; valor em euros na DEGIRO, na moeda do ativo nas operações à mão.',
@@ -145,7 +145,7 @@ const TOOLS = [
     description: 'Acrescenta, edita ou remove um ativo da watchlist. O símbolo é o do Yahoo Finance (ex.: AAPL, VWCE.DE, BTC-EUR, ^GSPC); com acao=pesquisar procura um símbolo a partir de um nome ou ISIN e não muda nada.',
     inputSchema: S.obj({ acao: S.str('adicionar, editar, remover ou pesquisar'), simbolo: S.str('Símbolo do Yahoo (ou o texto a pesquisar).'), nome: S.str('Nome a mostrar (por omissão, o do Yahoo).'),
       nota: S.str('Nota livre (porque o segues, por exemplo).'), alvo: S.num('Atalho para um só preço de compra fixo, na moeda do ativo: troca os alvos de compra que houver (0 apaga-os).'),
-      alvos: S.arr({ type: 'object', properties: { tipo: { type: 'string', enum: ['compra', 'venda'] }, preco: { type: 'number' }, data: { type: 'string', description: 'Dia desse preço, AAAA-MM-DD (por omissão hoje).' }, cresce_pct_ano: { type: 'number', description: 'Quanto o alvo cresce por ano, em % (sem isto é fixo).' } }, required: ['tipo', 'preco'] }, 'Todos os preços-alvo do ativo (substitui os que houver; lista vazia apaga).') }, ['acao', 'simbolo']) },
+      alvos: S.arr({ type: 'object', properties: { tipo: { type: 'string', enum: ['compra', 'venda'] }, preco: { type: 'number' }, data: { type: 'string', description: 'Dia desse preço, AAAA-MM-DD (por omissão hoje).' }, cresce_pct_ano: { type: 'number', description: 'Quanto o alvo cresce por ano, em % (sem isto é fixo).' }, metrica: { type: 'string', enum: ['pe', 'pfcf', 'ps', 'dcf'], description: 'Em vez de preco: P/E, preço / fluxo livre, preço / vendas ou DCF, com as contas da empresa.' }, valor: { type: 'number', description: 'Com metrica: o múltiplo (ex.: 20) ou, no dcf, a % face ao valor (ex.: -20 = 20% abaixo).' } }, required: ['tipo'] }, 'Todos os preços-alvo do ativo (substitui os que houver; lista vazia apaga).') }, ['acao', 'simbolo']) },
   { name: 'exportar_dados', ro: true, title: 'Exportar cópia de segurança',
     description: 'Cópia completa dos dados do utilizador (definições + importações), no mesmo formato que Definições › Dados e cópias › Descarregar cópia. Pode ser grande.',
     inputSchema: S.obj({}) },
@@ -457,12 +457,13 @@ function create(ctx) {
     if (!L.length) return { ativos: [], nota: 'A watchlist está vazia: acrescenta com gerir_watchlist.' };
     const r = await watchMarket().watch({ items: L.map(w => ({ symbol: w.sym })), refresh: !!a.atualizar });
     const pc = x => x == null ? null : Math.round(x * 10000) / 100, r4 = x => Math.round(x * 1e4) / 1e4, day = new Date().toISOString().slice(0, 10);
+    const C = ctx.sec && ctx.sec(), V = {}; if (C) for (const w of L) if (Invest.targetsOf(w).some(t => t.m) && (r.items[w.sym] || {}).prices) { try { V[w.sym] = (await C.facts(d.st, w.sym, r.items[w.sym], watchMarket().fx)).V; } catch (_) { /* sem contas */ } }
     return { ativos: L.map(w => {
-      const it = r.items[w.sym] || {}, st = Invest.watchStats(it.prices), px = st && st.last, T = Invest.targetState(w, px, it.splits, day);
+      const it = r.items[w.sym] || {}, st = Invest.watchStats(it.prices), px = st && st.last, T = Invest.targetState(w, px, it.splits, day, V[w.sym]);
       return { simbolo: w.sym, nome: w.name || it.name || '', moeda: it.currency || w.ccy || '', preco: px ?? null, data: st ? st.date : null,
         variacao_pct: st ? { dia: pc(st.day), '1m': pc(st.m1), ytd: pc(st.ytd), '1a': pc(st.y1), '5a': pc(st.y5) } : null,
         minimo_52s: st ? st.lo : null, maximo_52s: st ? st.hi : null, alvo: T.buy ? r4(T.buy.now) : null, distancia_alvo_pct: T.buy ? pc(T.buy.dist) : null, zona: T.hit === 'sell' ? 'venda' : T.hit === 'buy' ? 'compra' : null,
-        alvos: T.list.map(t => ({ tipo: t.side === 'sell' ? 'venda' : 'compra', preco_hoje: r4(t.now), preco: t.px, data: t.date || null, cresce_pct_ano: t.g || 0, atingido: t.hit, distancia_pct: pc(t.dist) })),
+        alvos: T.list.map(t => t.m ? { tipo: t.side === 'sell' ? 'venda' : 'compra', metrica: t.m, valor: t.x, regra: Invest.metricRule(t), preco_hoje: t.now == null ? null : r4(t.now), atingido: t.hit, distancia_pct: pc(t.dist) } : ({ tipo: t.side === 'sell' ? 'venda' : 'compra', preco_hoje: r4(t.now), preco: t.px, data: t.date || null, cresce_pct_ano: t.g || 0, atingido: t.hit, distancia_pct: pc(t.dist) })),
         acrescentado: w.added || null, desde_que_acrescentado_pct: w.addedPx && px ? pc(px * Invest.splitsAfter(it.splits, w.added || '9999') / w.addedPx - 1) : null, nota: w.note || '', erro: it.error || (st ? undefined : 'sem preços') };
     }) };
   };
@@ -472,9 +473,11 @@ function create(ctx) {
     const M = ctx.market && ctx.market(); let it = {}; if (M) { try { it = (await M.watch({ items: [{ symbol: sym }] })).items[sym] || {}; } catch (_) { /* sem preço */ } }
     const st = Invest.watchStats(it.prices), n = Math.max(1, Math.min(40, Math.round(+a.periodos) || 5)), q = a.periodo === 'trimestral', pc = v => v == null ? null : Math.round(v * 1e4) / 100, d2 = v => v == null ? null : Math.round(v * 100) / 100;
     const row = r => ({ fim: r.end, ...(r.y ? { ano: r.y } : {}), ...(r.q ? { trimestre: r.q } : {}), receitas: r.rev, lucro_bruto: r.gp, resultado_operacional: r.op, lucro_liquido: r.ni, lucro_por_acao: d2(r.eps), fluxo_operacional: r.ocf, investimento: r.cx, fluxo_livre: r.fcf, dividendos: r.div, recompra_acoes: r.buy, dinheiro: r.cash, divida: r.debt, capital_proprio: r.eq, acoes: r.sh == null ? null : Math.round(r.sh), margem_bruta_pct: pc(r.mg), margem_operacional_pct: pc(r.mo), margem_liquida_pct: pc(r.mn), roe_pct: pc(r.roe) });
-    const T = Fund.ttm(f, it.splits), same = st && it.currency === f.ccy, m = same ? Fund.multiples(T, st.last) : null;
+    const d = await load(u), own = ((d.st || {}).dcf || {})[sym], T = Fund.ttm(f, it.splits), A = Fund.assume(f, T, own), X = Fund.dcf(T, A), same = st && it.currency === f.ccy, m = same ? Fund.multiples(T, st.last) : null;
     return { empresa: f.name, simbolo: sym, moeda: f.ccy, tipo_de_contas: f.form, periodos: (q ? f.quarters : f.annual).slice(-n).map(r => row(Fund.derive(r, it.splits))), ultimos_12_meses: T.ttm ? row(T) : null,
       multiplos: m ? { preco: st.last, data: st.date, capitalizacao: Math.round(m.cap), pe: d2(m.pe), preco_vendas: d2(m.ps), preco_fluxo_livre: d2(m.pfcf), ev_resultado_operacional: d2(m.evop), retorno_fluxo_livre_pct: pc(m.fcfy) } : null,
+      avaliacao: { dcf: X ? { valor_por_acao: d2(X.share), diferenca_para_o_preco_pct: same ? pc(X.share / st.last - 1) : null, crescimento_que_o_preco_pressupoe_pct: same ? d2(Fund.impliedGrowth(T, A, st.last)) : null, pressupostos: { crescimento_5_anos_pct: A.g, retorno_exigido_pct: A.r, crescimento_perpetuo_pct: A.gt, fluxo_livre_de_partida: A.start } } : null,
+        medianas_5_anos: same ? Object.fromEntries(Object.keys(Fund.PER).map(k => [k, d2(Fund.multipleHistory(f, it.splits, it.prices, k, null).median)])) : null },
       notas: (m ? '' : 'Sem múltiplos: falta o preço ou está noutra moeda. ') + (f.form !== '10-K' ? 'Empresa estrangeira: se o que se compra nos EUA for um ADR que vale mais ou menos do que uma ação, os múltiplos não batem certo. ' : '') + (f.stale ? 'A SEC não respondeu: são as últimas contas guardadas.' : '') };
   };
   H.gerir_watchlist = async (u, a) => {
@@ -486,8 +489,10 @@ function create(ctx) {
     const setOpt = (w) => { if (typeof a.nome === 'string' && a.nome.trim()) w.name = a.nome.trim().slice(0, 80); if (typeof a.nota === 'string') w.note = a.nota.slice(0, 300);
       if (a.alvo === undefined && a.alvos === undefined) return;
       const day = new Date().toISOString().slice(0, 10);
-      if (Array.isArray(a.alvos) && a.alvos.some(t => !t || !(+t.preco > 0) || !['compra', 'venda'].includes(t.tipo))) fail('Cada alvo precisa de tipo (compra ou venda) e de um preço acima de 0');
-      const T = Array.isArray(a.alvos) ? a.alvos.map(t => ({ side: t.tipo === 'venda' ? 'sell' : 'buy', px: t.preco, date: t.data, g: t.cresce_pct_ano })) : [...Invest.targetsOf(w).filter(t => t.side === 'sell'), { side: 'buy', px: a.alvo }];
+      const mk = t => t.metrica ? { side: t.tipo === 'venda' ? 'sell' : 'buy', m: t.metrica, x: t.valor } : { side: t.tipo === 'venda' ? 'sell' : 'buy', px: t.preco, date: t.data, g: t.cresce_pct_ano };
+      if (Array.isArray(a.alvos) && a.alvos.some(t => !t || !['compra', 'venda'].includes(t.tipo) || !Invest.cleanTargets([mk(t)], day).length)) fail('Cada alvo precisa de tipo (compra ou venda) e de um preço acima de 0, ou de metrica e valor');
+      if (Array.isArray(a.alvos) && a.alvos.some(t => t.metrica) && !Fund.hasAccounts(w.sym)) fail('Este ativo não tem contas: usa preços');
+      const T = Array.isArray(a.alvos) ? a.alvos.map(mk) : [...Invest.targetsOf(w).filter(t => t.side === 'sell'), { side: 'buy', px: a.alvo }];
       w.targets = Invest.cleanTargets(T, day); delete w.target; if (!w.targets.length) delete w.targets; };
     if (act === 'adicionar') {
       if (!/^[A-Za-z0-9.\-=^&]{1,25}$/.test(q)) fail('Símbolo inválido: usa o símbolo do Yahoo (ex.: AAPL, VWCE.DE) ou pesquisa primeiro');

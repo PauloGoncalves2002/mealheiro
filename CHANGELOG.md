@@ -10,6 +10,17 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.33.0 — 2026-12-23
+
+- **Avaliação das empresas.** A página de cada ativo tem uma aba «Avaliação»: o P/E, o preço / fluxo livre e o preço / vendas mês a mês,
+  com a mediana e o preço a que ela corresponde, e um DCF com os teus pressupostos, uma tabela de cenários e o crescimento que o preço
+  de hoje já pressupõe.
+- **Preços-alvo pelas contas.** Um alvo pode ser um P/E, um preço / fluxo livre, um preço / vendas ou uma percentagem acima ou abaixo do
+  DCF. O preço muda quando saem contas novas, e os avisos também funcionam com estes alvos.
+- Os múltiplos aparecem mesmo quando o preço e as contas estão em moedas diferentes, como uma ação americana comprada em euros.
+- No gráfico de preço, um alvo muito longe do preço passa para a legenda, para não esmagar a linha.
+- MCP: `contas_empresa` devolve a avaliação, e `gerir_watchlist` aceita alvos com `metrica` e `valor`.
+
 ## 0.32.0 — 2026-12-23
 
 - **Compras e vendas no gráfico.** O gráfico de preço de cada ativo da carteira marca as tuas compras (triângulo para cima) e vendas

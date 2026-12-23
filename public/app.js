@@ -609,7 +609,7 @@ async function apiCall(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','candles'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','candles','dcf'];
 async function initDb(){
   try{
     const st=await api('state');
@@ -1608,7 +1608,7 @@ function vTitulo(D,ws,secs,key){
   wLoad();
   const w=seguido(symOf(x)), wi=(S.wMkt||{})[w?w.sym:symOf(x)]; if(!x.dg&&!w&&symOf(x)) loadOne(symOf(x));   // também se segue: os alvos aparecem no gráfico e editam-se aqui
   const mi=x.dg&&S.mkt&&S.mkt.items&&S.mkt.items[x.dg.isin], it=mi&&mi.prices&&mi.prices.length?{...mi,prices:Invest.adjusted(mi.prices,mi.splits)}:wi, k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${c&&typeof c==='number'?cls(c):''}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
-  const tabs=assetTabs(symOf(x)); if(tabs&&S.aTab==='contas') return back+pageHead(esc(x.name),{sub:esc(symOf(x))})+tabs+vContas(symOf(x),it);
+  const tabs=assetTabs(symOf(x)); if(tabs&&ATAB_PATH[S.aTab]) return back+pageHead(esc(x.name),{sub:esc(symOf(x))})+tabs+(S.aTab==='valor'?vValor(symOf(x),x.name,it):vContas(symOf(x),it));
   const ops=invOps(D,[x.w],x.key), sells=x.dg?D.inv.realized.filter(r=>r.isin===x.key):(x.ev||[]).map(e=>({date:e.date,pl:e.pl}));
   return back+pageHead(esc(x.name),{sub:[esc(x.w.a.name),x.dg?esc(x.dg.isin):'',x.dg&&S.settings.quotes[x.dg.isin]?esc(S.settings.quotes[x.dg.isin].sym||''):x.asset&&x.asset.sym?esc(x.asset.sym):''].filter(Boolean).join(' · '),act:w?segActs(w):symOf(x)?`<span data-sym="${esc(symOf(x))}" data-name="${esc(x.name)}"><button type="button" class="b wedit">Definir preços-alvo</button></span>`:''})+
   (tabs||'')+`<div class="grid">${k('Valor',x.open?(x.val!=null?eur(x.val):'sem preço'):'fechada',x.open?numFmt(x.qty,6)+' unidades':'')}${k('Preço',x.open&&x.price!=null?money(x.price,x.ccy):'–',x.open&&x.dg&&S.settings.quotes[x.dg.isin]?'a '+fdate(S.settings.quotes[x.dg.isin].date):'')}${k('Custo',x.open&&x.cost!=null?eur(x.cost):'–')}${k('L/P não realizado',x.unreal!=null?eur(x.unreal):'–',x.unreal!=null&&x.cost>0?pct(x.unreal/x.cost):'',x.unreal||0)}${k('L/P total',x.tot!=null?eur(x.tot):'–',x.pct!=null?pct(x.pct)+' do que compraste':'',x.tot||0)}</div>
@@ -1735,10 +1735,12 @@ function watchChart(w,it,TR,velas){
   if(P.length>420){ const k=Math.ceil(P.length/420); P=P.filter((p,i)=>i%k===0||i===P.length-1); }
   const ccy=it.currency||w.ccy, W=wide,H=230,L=8,R=8,T=20,B=22, ih=H-T-B-(TR&&TR.marks.length?16:0), d0=K?K.rows[0][0]:P[0][0], d1=P.at(-1)[0], n=P.length;
   // alvos: uma linha de um lado ao outro do gráfico, inclinada quando o alvo cresce
-  const TG=Invest.targetsOf(w).map(t=>({t,a:Invest.targetAt(t,d0,it.splits),b:Invest.targetAt(t,d1,it.splits)}));
+  // os que ficam muito longe do preço vão só para a legenda, para não esmagarem o gráfico
+  const PV=K?K.rows.flatMap(r=>[r[2],r[3]]):P.map(p=>p[1]), far=v=>v>Math.max(...PV)*1.6||v<Math.min(...PV)*.5;
+  const FV=w.sym&&factV(w,it), TG0=Invest.targetsOf(w).map(t=>({t,a:Invest.targetAt(t,d0,it.splits,FV),b:Invest.targetAt(t,d1,it.splits,FV)})).filter(x=>x.a!=null), TG=TG0.filter(x=>!far(x.a)&&!far(x.b)), TX=TG0.filter(x=>!TG.includes(x));
   const near=d=>{ let v=P[0][1]; for(const p of P){ if(p[0]>d) break; v=p[1]; } return v; };   // sem preço conhecido, a marca fica em cima da linha
   const M=TR?TR.marks.filter(m=>m.date>=d0&&m.date<=d1).map(m=>({...m,y:m.price??near(m.date)})):[];
-  const vs=(K?K.rows.flatMap(r=>[r[2],r[3]]):P.map(p=>p[1])).concat(TG.flatMap(x=>[x.a,x.b]),M.map(m=>m.y)); let mx=Math.max(...vs), mn=Math.min(...vs);
+  const vs=PV.concat(TG.flatMap(x=>[x.a,x.b]),M.map(m=>m.y)); let mx=Math.max(...vs), mn=Math.min(...vs);
   // os preços médios entram na escala, a não ser que esmaguem o gráfico
   const span=(mx-mn)||mx*.02||1, AV=TR?[['buy',TR.buy],['sell',TR.sell]].filter(x=>x[1]!=null).map(([side,v])=>({side,v,out:v>mx+span||v<mn-span})):[];
   for(const a of AV) if(!a.out){ mx=Math.max(mx,a.v); mn=Math.min(mn,a.v); }
@@ -1760,7 +1762,7 @@ function watchChart(w,it,TR,velas){
   s+='</g>';
   P.forEach((p,i)=>{ const x0=K?L+cw*i:i?(X(P[i-1][0])+X(p[0]))/2:L, x1=K?x0+cw:i<n-1?(X(p[0])+X(P[i+1][0]))/2:W-R, r=K&&K.rows[i];
     const head=r?(K.g==='d'?fdate(r[0]):fdate(r[0])+' a '+fdate(r[5]))+`\nAbertura: ${money(r[1],ccy)}\nMáximo: ${money(r[2],ccy)}\nMínimo: ${money(r[3],ccy)}\nFecho: ${money(r[4],ccy)}`:fdate(p[0])+'\n'+money(p[1],ccy);
-    s+=`<rect x="${x0.toFixed(1)}" y="${T}" width="${Math.max(0.5,x1-x0).toFixed(1)}" height="${ih}" fill="transparent" data-tip="${esc(head+'\nDesde o início do período: '+chg(p[1]/P[0][1]-1)+TG.map(({t})=>{ const v=Invest.targetAt(t,p[0],it.splits); return `\n${TR?'Alvo de '+(t.side==='sell'?'venda':'compra'):t.side==='sell'?'Venda':'Compra'}: ${money(v,ccy)} (${chg(v/p[1]-1)})`; }).join(''))}"/>`; });
+    s+=`<rect x="${x0.toFixed(1)}" y="${T}" width="${Math.max(0.5,x1-x0).toFixed(1)}" height="${ih}" fill="transparent" data-tip="${esc(head+'\nDesde o início do período: '+chg(p[1]/P[0][1]-1)+TG.map(({t})=>{ const v=Invest.targetAt(t,p[0],it.splits,FV); return `\n${TR?'Alvo de '+(t.side==='sell'?'venda':'compra'):t.side==='sell'?'Venda':'Compra'}: ${money(v,ccy)} (${chg(v/p[1]-1)})`; }).join(''))}"/>`; });
   if(!K) s+=`<circle cx="${X(d1).toFixed(1)}" cy="${Y(P.at(-1)[1]).toFixed(1)}" r="3" fill="${col}" pointer-events="none"/>`;
   // compra: triângulo para cima, por baixo do preço; venda: para baixo, por cima
   const tri=(x,y,side)=>{ const k=side==='buy'?1:-1; return `M${x.toFixed(1)},${(y+k*2).toFixed(1)}l5.5,${k*9}h-11Z`; };
@@ -1772,6 +1774,7 @@ function watchChart(w,it,TR,velas){
   for(const side of ['buy','sell']){ const c=SC[side], a=AV.find(a=>a.side===side), b=side==='buy';
     if(M.some(m=>m.side===side)) L2.push(key(`<path d="${tri(9,b?0:12,side)}" fill="${c}"/>`,b?'Compra':'Venda'));
     if(a) L2.push(key(`<line x1="0" x2="18" y1="6" y2="6" stroke="${c}" stroke-width="1.6"/>`,`Preço médio de ${b?'compra':'venda'} <b>${money(a.v,ccy)}</b>${a.out?' (fora do gráfico)':''}`)); }
+  for(const {t,b} of TX) L2.push(`<span class="mut" style="font-size:12px">Alvo de ${t.side==='sell'?'venda':'compra'} <b>${money(b,ccy)}</b> (fora do gráfico)</span>`);
   return s+(L2.length?`<div class="row" style="gap:6px 14px;margin:6px 0 0">${L2.join('')}</div>`:'');
 }
 const segActs=w=>`<span data-sym="${esc(w.sym)}" class="row" style="margin:0;gap:8px"><button type="button" class="b wedit">Editar alvos e nota</button><button type="button" class="b wdel">Deixar de seguir</button></span>`;
@@ -1786,16 +1789,16 @@ function ativosRows(D,sel,one){
   // com uma conta escolhida só aparecem os ativos dela
   const W=one?[]:wList().filter(w=>!used.has(w.sym)).map(w=>({w,it:M[w.sym],name:w.name||w.sym,sym:w.sym})), i=R.findIndex(r=>!r.x.open);
   R.splice(i<0?R.length:i,0,...W);
-  for(const r of R){ r.st=r.it&&Invest.watchStats(r.it.prices,td); r.ccy=(r.it&&r.it.currency)||(r.w?r.w.ccy:r.x.ccy); r.tg=r.w&&Invest.targetState(r.w,r.st&&r.st.last,r.it&&r.it.splits,td); }
+  for(const r of R){ r.st=r.it&&Invest.watchStats(r.it.prices,td); r.ccy=(r.it&&r.it.currency)||(r.w?r.w.ccy:r.x.ccy); r.tg=r.w&&Invest.targetState(r.w,r.st&&r.st.last,r.it&&r.it.splits,td,factV(r.w,r.it)); }
   return R;
 }
 const zonePill=T=>T.hit?` <span class="pill">${T.hit==='sell'?'zona de venda':'zona de compra'}</span>`:'';
-const targetRule=(t,ccy)=>t.g?`${money(t.px,ccy)} em ${fdate(t.date)}, ${chg(t.g/100)} por ano`:'preço fixo'+(t.date?' desde '+fdate(t.date):'');
+const targetRule=(t,ccy)=>t.m?esc(Invest.metricRule(t))+(t.now==null?' <span class="mut">(faltam as contas)</span>':''):t.g?`${money(t.px,ccy)} em ${fdate(t.date)}, ${chg(t.g/100)} por ano`:'preço fixo'+(t.date?' desde '+fdate(t.date):'');
 // cartão com os preços-alvo de um ativo que se segue
 function targetCard(w,it){
-  const st=it&&Invest.watchStats(it.prices,today()), ccy=(it&&it.currency)||w.ccy, T=Invest.targetState(w,st&&st.last,it&&it.splits,today());
+  const st=it&&Invest.watchStats(it.prices,today()), ccy=(it&&it.currency)||w.ccy, T=Invest.targetState(w,st&&st.last,it&&it.splits,today(),factV(w,it));
   if(!T.list.length) return `<div class="card"><h2>Preços-alvo</h2><div class="mut">Ainda não definiste a que preço queres comprar ou vender. <button type="button" class="lk wedit" data-sym="${esc(w.sym)}">Definir preços-alvo</button></div></div>`;
-  return `<div class="card"><h2>Preços-alvo${zonePill(T)}</h2><div class="tw"><table class="ativos"><thead><tr><th>Tipo</th><th class="n">Hoje</th><th class="n">Falta</th><th>Regra</th></tr></thead><tbody>${T.list.map(t=>`<tr><td>${t.side==='sell'?'Venda':'Compra'}</td><td class="n"><b>${money(t.now,ccy)}</b></td><td class="n">${t.hit?'atingido':chg(t.dist)}</td><td style="white-space:normal">${targetRule(t,ccy)}</td></tr>`).join('')}</tbody></table></div>
+  return `<div class="card"><h2>Preços-alvo${zonePill(T)}</h2><div class="tw"><table class="ativos"><thead><tr><th>Tipo</th><th class="n">Hoje</th><th class="n">Falta</th><th>Regra</th></tr></thead><tbody>${T.list.map(t=>`<tr><td>${t.side==='sell'?'Venda':'Compra'}</td><td class="n"><b>${t.now==null?'–':money(t.now,ccy)}</b></td><td class="n">${t.hit?'atingido':chg(t.dist)}</td><td style="white-space:normal">${targetRule(t,ccy)}</td></tr>`).join('')}</tbody></table></div>
    <div class="mut" style="font-size:12px">A compra é atingida quando o preço desce até ao alvo e a venda quando sobe até lá.</div></div>`;
 }
 function vAtivos(D,ws){
@@ -1831,11 +1834,23 @@ function watchSearch(){
 }
 // ---------- contas das empresas (SEC, o regulador americano; contas em public/fund.js) ----------
 // cripto, câmbios, índices e futuros não têm contas
-const hasContas=sym=>!!sym&&!/[=^]|-(EUR|USD|GBP|USDT)$/i.test(sym);
+const hasContas=Fund.hasAccounts;
 // símbolo nos EUA: o próprio, ou o que se escreveu para um ativo comprado noutra bolsa
-const secSym=sym=>((S.settings.secMap||{})[sym]||(/\.[A-Z]{1,3}$/i.test(sym)?'':sym)).toUpperCase();
-const assetTabs=sym=>hasContas(sym)?`<div class="fbar">${seg('Página do ativo',[['geral','Resumo'],['contas','Contas']],S.aTab==='contas'?'contas':'geral','atab')}</div>`:'';
-async function loadCompany(k){ S.co=S.co||{}; if(S.co[k]) return; S.co[k]={busy:true}; try{ S.co[k]=await api('company?symbol='+encodeURIComponent(k)); }catch(e){ S.co[k]={err:e.message}; } if(S.tab==='invs'&&S.aTab==='contas') render(); }
+const secSym=sym=>Fund.symbol(sym,S.settings.secMap);
+const ATABS=[['geral','Resumo'],['contas','Contas'],['valor','Avaliação']], ATAB_PATH={contas:'/contas',valor:'/avaliacao'};
+const assetTabs=sym=>hasContas(sym)?`<div class="fbar">${seg('Página do ativo',ATABS,ATAB_PATH[S.aTab]?S.aTab:'geral','atab')}</div>`:'';
+async function loadCompany(k){ S.co=S.co||{}; if(S.co[k]) return; S.co[k]={busy:true}; try{ S.co[k]=await api('company?symbol='+encodeURIComponent(k)); }catch(e){ S.co[k]={err:e.message}; } if(wShown()) render(); }
+// contas, últimos 12 meses e câmbio para a moeda da cotação; pede o que faltar. V: valores por ação para os alvos por métrica
+async function loadFx(a,b){ const F=S.fxs=S.fxs||{}, k=a+b; if(F[k]) return; F[k]={busy:true}; try{ F[k]={L:(await api(`market/fx?from=${a}&to=${b}`)).prices}; }catch(e){ F[k]={err:e.message}; } if(wShown()) render(); }
+function facts(sym,it){
+  if(!hasContas(sym)) return null; const us=secSym(sym); if(!us) return null;
+  const C=(S.co||{})[us]; if(!C){ setTimeout(()=>loadCompany(us),0); return null; } if(!C.annual) return null;
+  const T=Fund.ttm(C,it&&it.splits), own=(S.settings.dcf||{})[us], ccy=it&&it.currency; let rate=null, fx=null, busy=false;
+  if(ccy===C.ccy) rate=1; else if(ccy){ const x=(S.fxs||{})[C.ccy+ccy]; if(!x) setTimeout(()=>loadFx(C.ccy,ccy),0); busy=!x||!!x.busy; if(x&&x.L&&x.L.length){ fx=x.L; rate=fx.at(-1)[1]; } }
+  return {C,us,T,own,rate,fx,busy,V:rate?Fund.perShare(C,it.splits,rate,own):null};
+}
+// só vai buscar contas se houver algum alvo por métrica
+const factV=(w,it)=>{ if(!it||!Invest.targetsOf(w).some(t=>t.m)) return null; const f=facts(w.sym,it); return f&&f.V; };
 const bigN=v=>{ if(v==null) return '–'; const a=Math.abs(v), [d,u]=a>=1e9?[1e9,' mil M']:a>=1e6?[1e6,' M']:[1,'']; return numFmt(v/d,a/d>=100||d===1?0:a/d>=10?1:2)+u; };
 // barras com valores negativos para baixo da linha
 function finBars(title,rows,k,lab,ccy){
@@ -1845,7 +1860,8 @@ function finBars(title,rows,k,lab,ccy){
    ${rows.map((r,i)=>{ const v=r[k], x=i*bw, last=i===rows.length-1; return `${v==null?'':`<rect x="${(x+bw*.14).toFixed(1)}" width="${(bw*.72).toFixed(1)}" y="${Math.min(Y(v),Y(0)).toFixed(1)}" height="${Math.max(1,Math.abs(Y(v)-Y(0))).toFixed(1)}" rx="2" fill="${v<0?'var(--bad)':'var(--s1)'}" pointer-events="none"/>`}${(rows.length-1-i)%every===0?`<text x="${(last&&bw<30?W:x+bw/2).toFixed(1)}" y="${H-4}" text-anchor="${last&&bw<30?'end':'middle'}">${esc(lab(r))}</text>`:''}<rect x="${x.toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" fill="transparent" data-tip="${esc(lab(r)+'\n'+(v==null?'sem dados':bigN(v)+' '+ccy))}"/>`; }).join('')}
    <line class="gl" x1="0" x2="${W}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}"/></svg></div>`;
 }
-function vContas(sym,it){
+// o que mostrar enquanto não há contas (ou null, se as houver)
+function contasGate(sym){
   const us=secSym(sym), C=us&&(S.co||{})[us]; if(us&&!C) setTimeout(()=>loadCompany(us),0);
   const pick=(t)=>`<div class="card"><h2>Contas da empresa</h2><p class="mut" style="margin-top:0">${t}</p><form class="row" id="secform" data-sym="${esc(sym)}" style="margin:0"><input id="secsym" value="${esc(us)}" placeholder="Símbolo nos EUA (ex.: AAPL)" aria-label="Símbolo nos EUA" style="width:200px" autocomplete="off"><button class="b pri" type="submit">Ver contas</button></form></div>`;
   if(!us) return pick(`As contas vêm da SEC, o regulador americano. Se esta empresa também está cotada nos EUA, escreve o símbolo que tem lá. ETF e empresas que só estão na Europa não têm contas aqui.`);
@@ -1853,12 +1869,17 @@ function vContas(sym,it){
   if(C.need) return `<div class="card"><h2>Falta um contacto</h2><p class="mut" style="margin-top:0">A SEC dá as contas de graça, mas pede que cada programa diga quem é, com um email. O email fica neste servidor e segue só nos pedidos à SEC.</p>${C.admin?'<form class="row" id="secmail" style="margin:0"><input id="secct" type="email" placeholder="O teu email" aria-label="Email de contacto para a SEC" style="flex:1 1 220px" required><button class="b pri" type="submit">Guardar e ver contas</button></form>':'<p>Pede ao administrador deste servidor para o preencher nesta página.</p>'}</div>`;
   if(C.none) return pick(esc(C.none)+'. Se tiver outro símbolo nos EUA, escreve-o aqui.');
   if(C.err) return `<div class="card"><div class="warn">${esc(C.err)}</div><button type="button" class="b" id="secagain" data-k="${esc(us)}" style="margin-top:8px">Tentar outra vez</button></div>`;
+  return null;
+}
+function vContas(sym,it){
+  const gate=contasGate(sym); if(gate) return gate;
+  const FX=facts(sym,it), us=secSym(sym), C=S.co[us];
   const q=S.finP==='q'&&C.quarters.length>0, n=S.finN||5, sp=it&&it.splits, all=(q?C.quarters:C.annual).map(r=>Fund.derive(r,sp)), rows=n===99?all:all.slice(-n*(q?4:1)), lab=r=>q?`${r.q?r.q+'T ':''}${String(r.y).slice(2)}`:String(r.y);
-  const T=Fund.ttm(C,sp), st=it&&Invest.watchStats(it.prices,today()), same=st&&it.currency===C.ccy, m=same?Fund.multiples(T,st.last):null, X=v=>v==null?'–':numFmt(v,1)+'×', P=v=>v==null?'–':pct(v), k=(l,v,s)=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
+  const T=Fund.ttm(C,sp), st=it&&Invest.watchStats(it.prices,today()), same=st&&FX.rate>0, m=same?Fund.multiples(T,st.last/FX.rate):null, X=v=>v==null?'–':numFmt(v,1)+'×', P=v=>v==null?'–':pct(v), k=(l,v,s)=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
   const line=(l,f)=>{ const V=rows.map(f); return V.every(v=>v==null||v==='–')?'':`<tr><th scope="row">${l}</th>${V.map(v=>`<td class="n">${v==null?'–':v}</td>`).join('')}</tr>`; }, N=k=>r=>r[k]==null?null:bigN(r[k]), R=k=>r=>r[k]==null?null:pct(r[k]), E=k=>r=>r[k]==null?null:numFmt(r[k],2);
   const back=q?4:1, grow=k=>r=>{ const i=all.indexOf(r), p=all[i-back]; return p&&p[k]>0&&r[k]!=null&&Math.abs((Date.parse(r.end)-Date.parse(p.end))/864e5-365)<20?chg(r[k]/p[k]-1):null; };
   const table=(t,L)=>{ const b=L.join(''); return b?`<div class="card"><h2>${t}</h2><div class="tw fint"><table><thead><tr><th></th>${rows.map(r=>`<th class="n" data-tip="Até ${fdate(r.end)}">${esc(lab(r))}</th>`).join('')}</tr></thead><tbody>${b}</tbody></table></div></div>`:''; };
-  const why=!st?'Sem preço para calcular os múltiplos.':!same?`As contas estão em ${esc(C.ccy)} e o preço em ${esc(it.currency)}: os múltiplos só aparecem quando a moeda é a mesma.`:'';
+  const why=!st?'Sem preço para calcular os múltiplos.':!same?FX.busy?'A obter o câmbio…':`Sem câmbio de ${esc(C.ccy)} para ${esc(it.currency)}: não dá para calcular os múltiplos.`:'';
   return `${m?`<div class="grid">${k('P/E',X(m.pe),'preço / lucro por ação')}${k('Preço / fluxo livre',X(m.pfcf),m.fcfy==null?'':'retorno de '+pct(m.fcfy))}${k('Preço / vendas',X(m.ps))}${k('Capitalização',bigN(m.cap),esc(C.ccy))}${k('Dinheiro − dívida',T.net==null?'–':bigN(T.net),esc(C.ccy))}</div>`:`<div class="mut" style="margin-bottom:12px">${why}</div>`}
   <div class="fbar" style="justify-content:space-between">${C.quarters.length?seg('Período',[['a','Anual'],['q','Trimestral']],q?'q':'a','finp'):'<span></span>'}${seg('Quanto mostrar',[['5','5 anos'],['10','10 anos'],['99','Tudo']],String(n),'finn')}</div>
   <div class="fin3">${finBars('Receitas',rows,'rev',lab,C.ccy)}${finBars('Lucro líquido',rows,'ni',lab,C.ccy)}${finBars('Fluxo de caixa livre',rows,'fcf',lab,C.ccy)}</div>
@@ -1869,13 +1890,61 @@ function vContas(sym,it){
   <div class="mut" style="font-size:12px">${esc(C.name)}, em ${esc(C.ccy)}. Fonte: contas entregues à SEC (${esc(C.form)}).${m?` Múltiplos com o preço de ${fdate(st.date)} e ${T.ttm?'os últimos 12 meses, até '+fdate(T.end):'o último ano, até '+fdate(T.end)}.`:''}${C.form!=='10-K'?' Empresa estrangeira: se compras um ADR que não vale exatamente uma ação, os múltiplos não batem certo.':''}${C.stale?' A SEC não respondeu: são as últimas contas guardadas.':''} «–» quer dizer que a empresa não declarou esse valor com um nome conhecido. ${us!==sym.toUpperCase()?`Contas de ${esc(us)}. <button type="button" class="lk" id="secclear" data-sym="${esc(sym)}">Mudar</button>`:''}</div>`;
 }
 function bindContas(on){
-  on('.atab','click',e=>{ S.aTab=e.currentTarget.dataset.v==='contas'?'contas':''; history.pushState(null,'',hashOf()); render(); });
+  on('.atab','click',e=>{ S.aTab=ATAB_PATH[e.currentTarget.dataset.v]?e.currentTarget.dataset.v:''; history.pushState(null,'',hashOf()); render(); });
   on('.finp','click',e=>{ S.finP=e.currentTarget.dataset.v; render(); }); on('.finn','click',e=>{ S.finN=+e.currentTarget.dataset.v; render(); });
   on('#secagain','click',e=>{ delete S.co[e.currentTarget.dataset.k]; render(); });
   on('#secform','submit',async e=>{ e.preventDefault(); const sym=e.currentTarget.dataset.sym, v=$('#secsym').value.trim().toUpperCase(); if(!/^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(v)) return toast('Escreve o símbolo que a empresa tem nos EUA'); const M={...(S.settings.secMap||{})}; if(v===sym.toUpperCase()) delete M[sym]; else M[sym]=v; S.settings.secMap=M; if(S.co) delete S.co[v]; await saveSettings(); render(); });
   on('#secclear','click',async e=>{ const M={...(S.settings.secMap||{})}; delete M[e.currentTarget.dataset.sym]; S.settings.secMap=M; await saveSettings(); render(); });
   on('#secmail','submit',async e=>{ e.preventDefault(); try{ await api('company/contact',{method:'PUT',body:{contact:$('#secct').value}}); S.co={}; }catch(x){ toast(x.message); } render(); });
   document.querySelectorAll('.fint').forEach(el=>{ el.scrollLeft=el.scrollWidth; });   // os anos mais recentes à vista
+}
+// ---------- avaliação: múltiplos ao longo do tempo e DCF ----------
+const MULT={pe:['P/E','lucro por ação'],pfcf:['Preço / fluxo livre','fluxo livre por ação'],ps:['Preço / vendas','vendas por ação']};
+// o múltiplo mês a mês, com a mediana e a faixa onde esteve metade do tempo
+function multChart(H,name){
+  const R=H.rows, V=R.filter(r=>r.v!=null); if(V.length<2) return '<div class="mut">Ainda não há meses suficientes com este múltiplo (nos meses com prejuízo não existe).</div>';
+  const W=innerWidth<600?350:680,HH=200,L=8,RR=8,T=18,B=34, cap=Math.max(H.hi||0,V.at(-1).v)*3, top=v=>Math.min(v,cap), mx=Math.max(...V.map(r=>top(r.v)),H.median||0), mn=Math.min(...V.map(r=>r.v)), rng=(mx-mn)||1, X=i=>L+(W-L-RR)*i/(R.length-1), Y=v=>T+(HH-T-B)*(mx-v)/rng, f=v=>numFmt(v,1)+'×';
+  let d='', pen=false; R.forEach((r,i)=>{ if(r.v==null){ pen=false; return; } d+=(pen?'L':'M')+X(i).toFixed(1)+','+Y(top(r.v)).toFixed(1); pen=true; });
+  return `<svg viewBox="0 0 ${W} ${HH}" width="100%" role="img" aria-label="${esc(name)} mês a mês, de ${f(mn)} a ${f(mx)}, mediana ${H.median==null?'por saber':f(H.median)}"><line class="gl" x1="${L}" x2="${W-RR}" y1="${Y(mx)}" y2="${Y(mx)}"/><line class="gl" x1="${L}" x2="${W-RR}" y1="${Y(mn)}" y2="${Y(mn)}"/>
+   ${H.median==null?'':`<rect x="${L}" width="${W-L-RR}" y="${Y(top(H.hi)).toFixed(1)}" height="${Math.max(1,Y(H.lo)-Y(top(H.hi))).toFixed(1)}" fill="var(--t2)" opacity=".1"/><line x1="${L}" x2="${W-RR}" y1="${Y(H.median).toFixed(1)}" y2="${Y(H.median).toFixed(1)}" stroke="var(--t2)" stroke-width="1.4" stroke-dasharray="5 4"/>`}
+   <path d="${d}" fill="none" stroke="var(--s1)" stroke-width="2.2" stroke-linejoin="round"/><text x="${W-RR}" y="${Math.max(11,Y(mx)-5)}" text-anchor="end">${f(mx)}${mx===cap?' ou mais':''}</text><text x="${W-RR}" y="${(Y(mn)+12).toFixed(1)}" text-anchor="end">${f(mn)}</text>
+   ${R.map((r,i)=>`<rect x="${(X(i)-(W-L-RR)/R.length/2).toFixed(1)}" y="0" width="${((W-L-RR)/R.length).toFixed(1)}" height="${HH}" fill="transparent" data-tip="${esc(fdate(r.d)+'\n'+name+': '+(r.v==null?'não existe (prejuízo)':f(r.v)))}"/>`).join('')}
+   <text x="${L}" y="${HH-4}">${fdate(R[0].d)}</text><text x="${W-RR}" y="${HH-4}" text-anchor="end">${fdate(R.at(-1).d)}</text></svg>`;
+}
+function vValor(sym,name,it){
+  const gate=contasGate(sym); if(gate) return gate;
+  const F=facts(sym,it), {C,T,us,rate}=F; S.vUs=us;   // a empresa a que pertencem os pressupostos que se mudarem
+  const st=it&&Invest.watchStats(it.prices,today()), ccy=it&&it.currency;
+  if(!st) return '<div class="card"><div class="mut">'+(S.wBusy||S.mktBusy?'A obter cotações…':'Sem preço para comparar.')+'</div></div>';
+  if(!rate) return `<div class="card"><div class="mut">${F.busy?'A obter o câmbio…':`Sem câmbio de ${esc(C.ccy)} para ${esc(ccy)}: não dá para comparar as contas com o preço.`}</div></div>`;
+  const px=st.last, A=Fund.assume(C,T,F.own), D=Fund.dcf(T,A), dv=D?D.share*rate:null, H=Object.fromEntries(Object.keys(MULT).map(k=>[k,Fund.multipleHistory(C,it.splits,it.prices,k,F.fx)]));
+  const cur=MULT[S.vMult]?S.vMult:'pe', k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div>${s?`<div class="s ${c||''}">${s}</div>`:''}</div>`;
+  const vs=v=>v==null?'':`${chg(v/px-1)} face ao preço`, fair=k=>H[k].median!=null&&F.V[k]?H[k].median*F.V[k]:null, X=v=>v==null?'–':numFmt(v,1)+'×', M=v=>money(v,ccy);
+  const mk=(m,x,l)=>`<button type="button" class="b pp vtgt" data-sym="${esc(sym)}" data-name="${esc(name||'')}" data-m="${m}" data-x="${x}">${l||'Criar alvo'}</button>`;
+  const inp=(id,l,v,suf,def,w=80)=>`<div style="flex:1 1 150px"><label class="mut" for="${id}" style="display:block;font-size:12px">${l}</label><input id="${id}" class="dcfi" inputmode="decimal" value="${esc(String(v).replace('.',','))}" style="width:${w}px"> <span class="mut" style="white-space:nowrap">${suf}</span>${def?` <button type="button" class="lk dcfr" data-k="${id.slice(3)}" style="font-size:12px">repor</button>`:''}</div>`;
+  const own=F.own||{}, r1=v=>Math.round(v*10)/10, implied=Fund.impliedGrowth(T,A,px/rate), gs=[-4,-2,0,2,4].map(d=>r1(A.g+d)), rs=[-2,-1,0,1,2].map(d=>r1(A.r+d)).filter(r=>r>A.gt+.5);
+  const dcfBody=D?`<div class="mut" style="font-size:12px;margin-bottom:6px">Valor por ação conforme o crescimento (colunas) e o retorno que exiges (linhas)</div><div class="tw"><table><thead><tr><th>Retorno</th>${gs.map(g=>`<th class="n">${numFmt(g,1)}%</th>`).join('')}</tr></thead><tbody>${rs.map(r=>`<tr><th scope="row" style="text-align:left;font-weight:400">${numFmt(r,1)}%</th>${gs.map(g=>{ const x=Fund.dcf(T,{...A,g,r}), v=x.share*rate, me=r===A.r&&g===A.g; return `<td class="n ${v>=px?'pos':'neg'}">${me?'<b>':''}${M(v)}${me?'</b>':''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>
+    <div class="mut" style="font-size:12px">A verde, o valor fica acima do preço de hoje (${M(px)}).</div>
+    <p style="margin-bottom:0">${implied==null?'O preço de hoje pede um crescimento fora do intervalo de −50% a 100% por ano.':`O preço de hoje já conta com um crescimento de <b>${numFmt(implied,1)}% por ano</b> nos próximos 5 anos.`} ${numFmt(D.tv/(D.pv+D.tv)*100,0)}% do valor da empresa vem do que ela fizer depois do 10.º ano.</p>
+    <details style="margin-top:8px"><summary>Contas ano a ano</summary><div class="tw"><table><thead><tr><th>Ano</th><th class="n">Crescimento</th><th class="n">Fluxo livre</th><th class="n">Em valor de hoje</th></tr></thead><tbody>${D.rows.map(r=>`<tr><td>${r.y}</td><td class="n">${numFmt(r.g*100,1)}%</td><td class="n">${bigN(r.v)}</td><td class="n">${bigN(r.pv)}</td></tr>`).join('')}<tr><td>Depois</td><td class="n">${numFmt(A.gt,1)}%</td><td class="n"></td><td class="n">${bigN(D.tv)}</td></tr><tr><td>Dinheiro − dívida</td><td></td><td></td><td class="n">${bigN((T.cash||0)-(T.debt||0))}</td></tr><tr><td><b>Total</b></td><td></td><td></td><td class="n"><b>${bigN(D.eq)}</b></td></tr></tbody></table></div><div class="mut" style="font-size:12px">Em ${esc(C.ccy)}, a dividir por ${bigN(T.sh)} ações.</div></details>`
+   :`<div class="warn">${A.r<=A.gt?'O retorno que exiges tem de ser maior do que o crescimento para sempre.':'Não dá para fazer o DCF: o fluxo de caixa livre dos últimos 12 meses é negativo ou não se sabe. Podes escrever um fluxo de partida.'}</div>`;
+  return `<div class="grid">${k('Preço',M(px),fdate(st.date))}${k('Valor pelo DCF',dv==null?'–':M(dv),vs(dv),sgn(dv&&dv-px))}${Object.keys(MULT).map(m=>k('Valor pelo '+(m==='pe'?'P/E':m==='pfcf'?'preço / fluxo livre':'preço / vendas')+' habitual',fair(m)==null?'–':M(fair(m)),vs(fair(m)),sgn(fair(m)&&fair(m)-px))).join('')}</div>
+  <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Múltiplos nos últimos anos</h2>${seg('Múltiplo',Object.entries(MULT).map(([k,v])=>[k,v[0]]),cur,'vmult')}</div>
+   ${multChart(H[cur],MULT[cur][0])}<div class="mut" style="font-size:12px;margin-bottom:10px">Tracejado: a mediana. A faixa cinzenta é onde esteve metade do tempo.</div>
+   <div class="tw"><table class="ativos"><thead><tr><th>Múltiplo</th><th class="n">Hoje</th><th class="n">Mediana</th><th class="n xh">Metade do tempo entre</th><th class="n">Preço à mediana</th><th></th></tr></thead><tbody>${Object.entries(MULT).map(([m,[l]])=>{ const h=H[m], v=F.V[m]?px/F.V[m]:null, x=h.median==null?null:r1(h.median); return `<tr><td>${l}</td><td class="n"><b>${X(v)}</b></td><td class="n">${X(h.median)}</td><td class="n xh">${h.median==null?'–':X(h.lo)+' e '+X(h.hi)}</td><td class="n">${fair(m)==null?'–':M(fair(m))+'<div class="mut" style="font-size:12px">'+chg(fair(m)/px-1)+'</div>'}</td><td class="n">${x>0&&F.V[m]?mk(m,x,'+ Alvo'):''}</td></tr>`; }).join('')}</tbody></table></div></div>
+  <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">DCF: o fluxo de caixa futuro em valor de hoje</h2>${dv>0?mk('dcf',-20,'Criar alvo 20% abaixo'):''}</div>
+   <div class="row" style="gap:12px;align-items:flex-start;margin-bottom:12px">${inp('dcfstart','Fluxo livre de partida',+(A.start/1e6).toPrecision(6)||'','M '+esc(C.ccy),own.start!=null,110)}${inp('dcfg','Crescimento por ano, 5 anos',A.g,'%',own.g!=null)}${inp('dcfr','Retorno que exiges por ano',A.r,'%',own.r!=null)}${inp('dcfgt','Crescimento depois, para sempre',A.gt,'%',own.gt!=null)}</div>
+   ${dcfBody}</div>
+  <div class="mut" style="font-size:12px">Contas de ${esc(us)} (SEC), ${T.ttm?'últimos 12 meses':'último ano'}, até ${fdate(T.end)}.${C.ccy!==ccy?` Convertidas de ${esc(C.ccy)} para ${esc(ccy)} com o câmbio do Yahoo.`:''} Do 6.º ao 10.º ano o crescimento desce até ao de «para sempre». O crescimento sugerido é o dos últimos 5 anos, no máximo 15%. Isto é uma conta com pressupostos teus, não uma recomendação; em bancos e seguradoras o DCF não faz sentido.${C.form!=='10-K'?' Empresa estrangeira: se compras um ADR que não vale exatamente uma ação, estes valores não batem certo.':''}</div>`;
+}
+function bindValor(on){
+  on('.vmult','click',e=>{ S.vMult=e.currentTarget.dataset.v; render(); });
+  on('.vtgt','click',e=>{ const {sym,name,m,x}=e.currentTarget.dataset; openWatch(sym,name,{side:'buy',m,x:String(Math.abs(+x)).replace('.',','),up:+x>0}); });
+  const put=async(k,v)=>{ const us=S.vUs; if(!us) return; const M={...(S.settings.dcf||{})}, o={...(M[us]||{})}; if(v==null) delete o[k]; else o[k]=v; if(Object.keys(o).length) M[us]=o; else delete M[us]; S.settings.dcf=M;
+    const w=saveSettings(); await new Promise(r=>setTimeout(r,0)); const f=document.activeElement&&document.activeElement.id; render(); const el=f&&document.getElementById(f); if(el){ el.focus(); if(el.select) el.select(); } await w; };
+  on('.dcfi','change',e=>{ const k=e.target.id.slice(3), v=num(e.target.value), l=Fund.LIMITS[k]; if(!String(e.target.value).trim()) return put(k,null);
+    if(v==null||(l?v<l[0]||v>l[1]:!(v>0))){ toast(l?`Escreve um número entre ${l[0]} e ${l[1]}`:'O fluxo de partida tem de ser maior do que zero'); e.target.value=e.target.defaultValue; return; } put(k,l?v:v*1e6); });
+  on('.dcfr','click',e=>put(e.currentTarget.dataset.k,null));
 }
 // ---------- avisos dos preços-alvo (a verificação e o envio são do servidor: server/alerts.js) ----------
 const newAlerts=()=>((S.alerts&&S.alerts.log)||[]).filter(e=>!e.seen);
@@ -1924,15 +1993,15 @@ function vSeguido(sym){
   if(!w) return back+emptyBox('Já não segues este ativo','Podes voltar a procurá-lo em Ativos › Seguir outro.','');
   const it=(S.wMkt||{})[w.sym], st=it&&Invest.watchStats(it.prices,today()), ccy=(it&&it.currency)||w.ccy, since=w.addedPx>0&&st?st.last*Invest.splitsAfter(it.splits,w.added||today())/w.addedPx-1:null;
   const k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${sgn(c)}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
-  const tabs=assetTabs(w.sym); if(tabs&&S.aTab==='contas') return back+pageHead(esc(w.name||w.sym),{sub:esc(w.sym)})+tabs+vContas(w.sym,it);
+  const tabs=assetTabs(w.sym); if(tabs&&ATAB_PATH[S.aTab]) return back+pageHead(esc(w.name||w.sym),{sub:esc(w.sym)})+tabs+(S.aTab==='valor'?vValor(w.sym,w.name,it):vContas(w.sym,it));
   return back+pageHead(esc(w.name||w.sym),{sub:[esc(w.sym),'a seguir'+(w.added?' desde '+fdate(w.added):''),w.note?esc(w.note):''].filter(Boolean).join(' · '),act:segActs(w)})+
   (tabs||'')+`<div class="grid">${k('Preço',st?money(st.last,ccy):S.wBusy?'…':'–',st?`${chg(st.day)} no dia · ${fdate(st.date)}`:'')}${k('Este ano',chg(st&&st.ytd),'',st&&st.ytd)}${k('5 anos',chg(st&&st.y5),'',st&&st.y5)}${k('Desde que segues',chg(since),'',since)}</div>
 ${priceCard(w,it,null,st?`<div class="mut" style="font-size:12px">Máximo de 52 semanas ${money(st.hi,ccy)} · mínimo ${money(st.lo,ccy)}${w.added?' · a linha vertical marca o dia em que o começaste a seguir':''}</div>`:'')}`+targetCard(w,it);
 }
 // nome, nota e preços-alvo de um ativo; se ainda não se segue (um que se tem na carteira), passa a seguir-se ao guardar
-function openWatch(sym,name){
+function openWatch(sym,name,extra){
   const old=wList().find(x=>x.sym===sym), w=old||{sym,name:String(name||'').slice(0,80),ccy:'',added:today(),addedPx:null}, it=(S.wMkt||{})[sym], ccy=(it&&it.currency)||w.ccy;
-  const n2=v=>v==null||v===''?'':String(v).replace('.',','), T=Invest.targetsOf(w).map(t=>({side:t.side,px:n2(t.px),g:n2(t.g),date:t.date||today(),px0:n2(t.px)})); if(!T.length) T.push({side:'buy',px:'',g:'',date:today()});
+  const n2=v=>v==null||v===''?'':String(v).replace('.',','), T=Invest.targetsOf(w).map(t=>({side:t.side,m:t.m||'',x:t.m==='dcf'?n2(Math.abs(t.x)):n2(t.x),up:t.x>0,px:n2(t.px),g:n2(t.g),date:t.date||today(),px0:n2(t.px)})), canM=hasContas(sym)&&!!secSym(sym); if(extra) T.push({side:'buy',px:'',g:'',date:today(),...extra}); if(!T.length) T.push({side:'buy',px:'',g:'',date:today()});
   const {q,v,m}=modal(`<h2>${esc(old?w.name||sym:name||sym)}</h2>
    <b>Preços-alvo</b> <span class="mut">${esc(ccy?'em '+ccy:'na moeda do ativo')}</span><div id="tglist"></div>
    <button type="button" class="b" id="tgadd" style="margin:0 0 14px">${ico('plus')} Outro alvo</button>
@@ -1940,19 +2009,23 @@ function openWatch(sym,name){
    <label class="mut" for="wnote">Nota</label><input id="wnote" value="${esc(w.note||'')}" maxlength="300" placeholder="Porque o segues, por exemplo" style="width:100%;margin:2px 0 10px">
    <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0 10px"><input type="checkbox" id="walert" ${w.mute?'':'checked'}> Avisar quando o preço entrar ou sair destes alvos${S.alerts&&S.alerts.cfg&&!S.alerts.cfg.on?' <span class="mut">(os avisos estão desligados em Definições › Avisos)</span>':''}</label>
    <div class="row" style="justify-content:flex-end;margin:12px 0 0"><button class="b" id="wcancel">Cancelar</button><button class="b pri" id="wsave">Guardar</button></div>`);
-  const box=m.querySelector('#tglist'), clean=()=>T.filter(t=>num(t.px)>0).map(t=>({side:t.side,px:num(t.px),g:num(t.g)||0,date:t.date}));
-  const hint=(el,t)=>{ const c=Invest.cleanTargets([{side:t.side,px:num(t.px),g:num(t.g)||0,date:t.date}],today())[0]; el.querySelector('.tgnow').textContent=!c?'':c.g?`Hoje: ${money(Invest.targetAt(c,today(),it&&it.splits),ccy)} · daqui a um ano: ${money(Invest.targetAt(c,today(),it&&it.splits)*(1+c.g/100),ccy)}`:'Preço fixo'; el.querySelector('.tgsince').hidden=!c||!c.g; };
+  const box=m.querySelector('#tglist'), one=t=>t.m?{side:t.side,m:t.m,x:t.m==='dcf'?(num(t.x)||0)*(t.up?1:-1):num(t.x)}:{side:t.side,px:num(t.px),g:num(t.g)||0,date:t.date}, clean=()=>T.map(one);
+  const hint=(el,t)=>{ const c=Invest.cleanTargets([one(t)],today())[0]; if(t.m){ const f=facts(sym,it), v=c&&f&&f.V?Invest.targetAt(c,today(),null,f.V):null, B={pe:'lucro',pfcf:'fluxo livre',ps:'vendas'}[t.m]; el.querySelector('.tgsince').hidden=true;
+      if(canM&&!(f&&f.V)&&!t.asked){ t.asked=true; (async()=>{ await loadCompany(secSym(sym)); const x=facts(sym,it); if(x&&!x.rate&&it) await loadFx(x.C.ccy,it.currency); if(el.isConnected) hint(el,t); })(); }
+      el.querySelector('.tgnow').textContent=!c?'':v!=null?`Hoje: ${money(v,ccy)}${B?` (${B} por ação ${money(f.V[t.m],ccy)})`:` (valor do DCF ${money(f.V.dcf,ccy)})`}. Muda quando saírem contas novas.`:'Ainda sem contas para calcular este preço: abre a aba «Contas» deste ativo.'; return; }
+    el.querySelector('.tgnow').textContent=!c?'':c.g?`Hoje: ${money(Invest.targetAt(c,today(),it&&it.splits),ccy)} · daqui a um ano: ${money(Invest.targetAt(c,today(),it&&it.splits)*(1+c.g/100),ccy)}`:'Preço fixo'; el.querySelector('.tgsince').hidden=!c||!c.g; };
   const draw=()=>{ box.innerHTML=T.map((t,i)=>`<div class="tgrow" data-i="${i}"><div class="row" style="margin:0;gap:6px"><select data-k="side" aria-label="Tipo de alvo"><option value="buy">Compra</option><option value="sell" ${t.side==='sell'?'selected':''}>Venda</option></select>
-     <input data-k="px" inputmode="decimal" value="${esc(t.px)}" placeholder="Preço" aria-label="Preço" style="width:100px"><span class="mut">cresce</span><input data-k="g" inputmode="decimal" value="${esc(t.g)}" placeholder="0" aria-label="Crescimento por ano, em percentagem" style="width:60px"><span class="mut">% por ano</span><button type="button" class="b tgdel" aria-label="Apagar este alvo">Apagar</button></div>
+     ${canM||t.m?`<select data-k="m" aria-label="Como se calcula"><option value="">Preço</option>${Object.entries(Invest.METRICS).map(([k,l])=>`<option value="${k}" ${t.m===k?'selected':''}>${l}</option>`).join('')}</select>`:''}
+     ${t.m==='dcf'?`<input data-k="x" inputmode="decimal" value="${esc(t.x)}" placeholder="0" aria-label="Diferença para o DCF, em percentagem" style="width:60px"><select data-k="up" aria-label="Acima ou abaixo do DCF"><option value="">% abaixo</option><option value="1" ${t.up?'selected':''}>% acima</option></select>`:t.m?`<input data-k="x" inputmode="decimal" value="${esc(t.x)}" placeholder="Múltiplo" aria-label="Múltiplo" style="width:90px">`:''}<span class="row" style="margin:0;gap:6px" ${t.m?'hidden':''}><input data-k="px" inputmode="decimal" value="${esc(t.px)}" placeholder="Preço" aria-label="Preço" style="width:100px"><span class="mut">cresce</span><input data-k="g" inputmode="decimal" value="${esc(t.g)}" placeholder="0" aria-label="Crescimento por ano, em percentagem" style="width:60px"><span class="mut">% por ano</span></span><button type="button" class="b tgdel" aria-label="Apagar este alvo">Apagar</button></div>
      <div class="row tgsince" style="margin:6px 0 0;gap:6px"><span class="mut">a contar de</span><input type="date" data-k="date" value="${esc(t.date)}" aria-label="Dia deste preço"></div><div class="mut tgnow" style="font-size:12px;margin-top:4px"></div></div>`).join('');
     box.querySelectorAll('.tgrow').forEach(el=>{ const t=T[+el.dataset.i]; hint(el,t);
       // mudar o preço quer dizer «este preço, hoje»; a data pode acertar-se à mão
-      el.querySelectorAll('[data-k]').forEach(f=>f.addEventListener('input',()=>{ const k=f.dataset.k; t[k]=f.value; if(k==='date') t.dset=true; if(k==='px'&&!t.dset&&t.px!==t.px0){ t.date=today(); el.querySelector('[data-k=date]').value=t.date; } hint(el,t); }));
+      el.querySelectorAll('[data-k]').forEach(f=>f.addEventListener('input',()=>{ const k=f.dataset.k; t[k]=f.value; if(k==='m') return draw(); if(k==='date') t.dset=true; if(k==='px'&&!t.dset&&t.px!==t.px0){ t.date=today(); el.querySelector('[data-k=date]').value=t.date; } hint(el,t); }));
       el.querySelector('.tgdel').addEventListener('click',()=>{ T.splice(+el.dataset.i,1); draw(); }); }); };
   draw();
   q('#tgadd','click',()=>{ if(T.length>=10) return toast('No máximo 10 alvos por ativo'); T.push({side:T.some(t=>t.side==='buy')?'sell':'buy',px:'',g:'',date:today()}); draw(); const L=box.querySelectorAll('[data-k=px]'); L[L.length-1].focus(); });
   q('#wcancel','click',closeModal);
-  q('#wsave','click',async()=>{ if(T.some(t=>String(t.px).trim()&&!(num(t.px)>0))) return toast('Há um alvo com um preço que não é válido');
+  q('#wsave','click',async()=>{ if(T.some(t=>t.m?!Invest.cleanTargets([one(t)],today()).length:String(t.px).trim()&&!(num(t.px)>0))) return toast('Há um alvo com um valor que não é válido');
     w.name=(v('#wn')||'').trim().slice(0,80)||w.name; w.note=(v('#wnote')||'').trim().slice(0,300); if(!w.note) delete w.note;
     w.targets=Invest.cleanTargets(clean(),today()); delete w.target; if(!w.targets.length) delete w.targets; if(m.querySelector('#walert').checked) delete w.mute; else w.mute=true;
     if(!old) wList().push(w); closeModal(); await saveSettings(); render(); if(!old){ toast('Passaste a seguir '+sym); loadWatch(false); } });
@@ -3017,7 +3090,7 @@ function subnav(tab){
   if(list.length<2) return '';
   return `<nav class="tabs" aria-label="Abas">${list.map(([k,l])=>`<button type="button" class="tab subsec${cur===k?' on':''}" data-t="${tab}" data-s="${k}" ${cur===k?'aria-current="page"':''}>${l}</button>`).join('')}</nav>`;
 }
-const hashOf=()=>{ const s=S.sec[S.tab]; if(S.tab==='invs') return '#/investimentos'+(s&&s.startsWith('t:')?'/titulo/'+encodeURIComponent(s.slice(2))+(S.aTab==='contas'?'/contas':''):s&&s.startsWith('s:')?'/seguido/'+encodeURIComponent(s.slice(2))+(S.aTab==='contas'?'/contas':''):s==='ativos'?'/'+(AF_PATH[S.aF]||'ativos'):s&&s!=='geral'?'/'+SUBPATH[s]:S.invAcc?'/'+S.invAcc:''); if(S.tab==='def') return '#/definicoes'+(s?'/'+SUBPATH[s]:''); return '#/'+PATH[S.tab]+(s&&s!=='geral'&&(subsOf(S.tab)||S.tab==='inv')?'/'+subPath(s):''); };
+const hashOf=()=>{ const s=S.sec[S.tab]; if(S.tab==='invs') return '#/investimentos'+(s&&s.startsWith('t:')?'/titulo/'+encodeURIComponent(s.slice(2))+(ATAB_PATH[S.aTab]||''):s&&s.startsWith('s:')?'/seguido/'+encodeURIComponent(s.slice(2))+(ATAB_PATH[S.aTab]||''):s==='ativos'?'/'+(AF_PATH[S.aF]||'ativos'):s&&s!=='geral'?'/'+SUBPATH[s]:S.invAcc?'/'+S.invAcc:''); if(S.tab==='def') return '#/definicoes'+(s?'/'+SUBPATH[s]:''); return '#/'+PATH[S.tab]+(s&&s!=='geral'&&(subsOf(S.tab)||S.tab==='inv')?'/'+subPath(s):''); };
 // uma conta de investimento abre nos Investimentos; as outras na sua página do Património
 function accDest(id){ const a=accById(id); return a&&accKind(a)==='invest'?['invs','a:'+id]:['inv','a:'+id]; }
 function fromHash(){
@@ -3028,7 +3101,7 @@ function fromHash(){
   const tab=Object.keys(PATH).find(k=>PATH[k]===a); if(!tab) return false; S.tab=tab;
   // as contas podem ainda não ter carregado: fica o id e decide-se ao mostrar (render)
   if(tab==='inv'){ S.sec.inv=b?'a:'+b:'geral'; return true; }
-  if(tab==='invs'){ const c=location.hash.split('/')[3], af=Object.keys(AF_PATH).find(k=>AF_PATH[k]===b); S.aTab=location.hash.split('/')[4]==='contas'?'contas':'';
+  if(tab==='invs'){ const c=location.hash.split('/')[3], af=Object.keys(AF_PATH).find(k=>AF_PATH[k]===b); S.aTab=Object.keys(ATAB_PATH).find(k=>ATAB_PATH[k]==='/'+location.hash.split('/')[4])||'';
     if(af||b==='ativos'){ S.sec.invs='ativos'; S.aF=af||'all'; return true; }
     if(b==='seguido'&&c){ S.sec.invs='s:'+decodeURIComponent(c); return true; }
     if(b==='alocacao'){ S.sec.invs='geral'; fix(); return true; }   // a Alocação passou para o Resumo da Carteira
@@ -3122,7 +3195,7 @@ function bind(D){
   on('.subsec','click',e=>go(e.currentTarget.dataset.t,e.currentTarget.dataset.s));
   const goKpi=e=>go(e.currentTarget.dataset.go);
   on('.kpi[data-go]','click',goKpi); on('.kpi[data-go]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goKpi(e); } });
-  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindFire(D,on);
+  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindValor(on); bindFire(D,on);
   on('.kpi[data-gos]','click',e=>go('mov',e.currentTarget.dataset.gos)); on('.kpi[data-gos]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go('mov',e.currentTarget.dataset.gos); } });
   on('.gocontas','click',e=>{ e.preventDefault(); go('inv','geral'); });
   on('#accnew','click',()=>openAcc(null)); on('#accq','click',()=>refreshAccQuotes());

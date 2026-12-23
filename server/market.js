@@ -321,7 +321,12 @@ function create(opts) {
     });
     return { symbol: sym, currency: s.currency, rows, has: rows.some(([d]) => (h.bars || {})[d]), stale: !!h.stale };
   }
-  return { load, watch, candles, find, search, history, series, pick, diagnose, status };
+  // câmbio diário de uma moeda para outra, [[data, câmbio], ...] nos últimos 5 anos
+  async function fx(a, b) {
+    if (!CCY_RE.test(a) || !CCY_RE.test(b)) throw new Error('Moeda inválida');
+    return series(await history(a + b + '=X', new Date(Date.now() - 5 * 366 * DAY).toISOString().slice(0, 10)), true).prices;
+  }
+  return { load, watch, candles, fx, find, search, history, series, pick, diagnose, status };
 }
 
 module.exports = { create, ISIN_RE, SYM_RE };
