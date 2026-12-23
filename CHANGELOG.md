@@ -10,6 +10,19 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.27.0 — 2026-12-23
+
+- **Resumo › Subscrições.** Junta os pagamentos mensais, trimestrais, semestrais e anuais numa só página, com o custo por mês e por
+  ano, o próximo pagamento, quanto pôr de parte por mês para as que não são mensais, as subidas de preço e as que parecem
+  terminadas. As anuais aparecem divididas por mês só nesta página: nos gráficos contam no dia em que são pagas.
+- Definições › Subscrições: vêm desligadas. Ao ligar, escolhes a etiqueta que as marca; sem etiqueta, a app avisa que não funciona.
+- A app sugere os pagamentos que se repetem (3 meses ou 2 anos seguidos). Ao aceitares, cria uma regra que põe a etiqueta nos
+  pagamentos antigos e novos, sem mexer na categoria. As ignoradas ficam nas Definições, onde podes voltar atrás, e as sugestões
+  podem desligar-se à parte.
+- Em cada subscrição podes mudar o nome e o período, juntar duas que são a mesma e dizer que já terminou.
+- O cartão «Próximos e recorrentes» usa esta lista quando as subscrições estão ligadas.
+- MCP: `subscricoes` e `gerir_subscricoes`.
+
 ## 0.26.0 — 2026-12-23
 
 - **Etiquetas.** Além da categoria, cada movimento pode ter etiquetas, arrumadas em grupos: Prioridade (Essencial, Útil, Extra),

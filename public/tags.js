@@ -101,6 +101,8 @@
       tidy(st, id); }
     for (const k of Object.keys(st.tagDefs)) if (st.tagDefs[k].includes(from)) { st.tagDefs[k] = f(st.tagDefs[k]); if (!st.tagDefs[k].length) delete st.tagDefs[k]; }
     for (const r of st.rules || []) if (r.tags && r.tags.includes(from)) r.tags = f(r.tags);
+    // etiqueta associada às subscrições (ver subs.js)
+    if (st.subTag === from) st.subTag = to || '';
     // uma regra que só punha esta etiqueta deixa de fazer alguma coisa
     st.rules = (st.rules || []).filter(r => r.category || (r.tags && r.tags.length));
   };
