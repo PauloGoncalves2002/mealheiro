@@ -43,6 +43,8 @@
     if (z.ph) { for (let i = B.length - 1; i >= 0; i--) if (!B[i].ph) { base = B[i].close; break; } } else for (let i = (daily || []).length - 1; i >= 0; i--) if (daily[i][0] < z.d0) { base = daily[i][4]; break; }
     return base ? z.close / base - 1 : 0;
   };
+  // quartis e mediana de uma lista com falhas, ou null com menos de 20 valores
+  X.stats = function (A) { const V = A.filter(v => v != null).sort((a, b) => a - b), q = p => { const i = (V.length - 1) * p, k = Math.floor(i); return V[k] + (V[Math.min(k + 1, V.length - 1)] - V[k]) * (i - k); }; return V.length < 20 ? null : { lo: q(0.25), med: q(0.5), hi: q(0.75) }; };
   // junta os fechos que se conhecem às velas: antes de haver velas e nos dias que elas ainda não têm
   X.merge = function (rows, prices) {
     rows = rows || []; const f = ([d, p]) => [d, p, p, p, p, 0]; if (!rows.length) return (prices || []).map(f);
@@ -58,6 +60,7 @@
   X.ema = (A, n) => { let e = null, s = 0; return A.map((v, i) => { if (i < n - 1) { s += v; return null; } e = e == null ? (s + v) / n : e + (v - e) * 2 / (n + 1); return e; }); };
 
   // ---------- camadas ----------
+  X.MULT = { pe: 'P/E', pfcf: 'Preço / fluxo livre', ps: 'Preço / vendas' };
   const line = (color, w, dash) => ({ color, w: w || 1.5, dash: dash || 'solid' });
   let uid = 0; X.id = () => 'c' + Date.now().toString(36) + (++uid).toString(36);
   const N = (k, n, x) => ({ id: X.id(), k, n, on: true, op: 1, ...x });
@@ -78,33 +81,39 @@
     grid: dir => N('grid', dir === 'h' ? 'Linhas horizontais' : 'Linhas verticais', { dir, ...line('line', 1) }),
     cross: () => N('cross', 'Mira', { color: 't2' }),
     ax: ax => N('ax', ax === 'y' ? 'Eixo do preço' : 'Eixo do tempo', { ax, color: 't2' }),
+    ev: e => N('ev', { res: 'Resultados', div: 'Dividendos', spl: 'Desdobramentos' }[e], { e, color: { res: 's1', div: 'teal', spl: 'amber' }[e] }),
+    // múltiplo do preço (m, as chaves de Fund.PER); med: linha da mediana do histórico
+    mult: (m, color) => N('mult', X.MULT[m], { m, med: true, ...line(color || 's1', 2) }),
+    // preço a um múltiplo baixo e a um alto; auto: os do histórico do ativo; gr: crescimento por ano na projeção
+    corr: m => N('corr', 'Corredor de ' + X.MULT[m], { m, auto: true, lo: 20, hi: 30, gr: 10, fill: true, up: 's2', down: 'cv', w: 1.5, dash: 'solid' }),
     sess: () => N('sess', 'Pré-abertura e pós-fecho', { color: 't2', op: 0.1 }),
     bg: (color, color2) => N('bg', 'Fundo', { color: color || 'surface', grad: !!color2, color2: color2 || color || 'surface' }),
   };
-  X.OPS = 'As minhas operações'; X.TGT = 'Preços-alvo'; X.BG = 'Fundo e grelha';
+  X.OPS = 'As minhas operações'; X.EV = 'Acontecimentos'; X.TGT = 'Preços-alvo'; X.BG = 'Fundo e grelha';
   const M = X.MK, back = (c, c2, grid) => { const G = d => ({ ...M.grid(d), ...(grid ? { color: grid } : {}) }); return X.group(X.BG, [G('v'), G('h'), M.cross(), M.ax('y'), M.ax('x'), M.sess(), M.bg(c, c2)]); };
-  const ops = () => X.group(X.OPS, [M.ops('buy'), M.ops('sell'), M.avg('buy'), M.avg('sell'), M.added()]), tgt = () => X.group(X.TGT, [M.tgt('sell'), M.tgt('buy')]), vol = () => X.pane('Volume', 'vol', [M.volma(), M.vol()]);
+  const ops = () => X.group(X.OPS, [M.ops('buy'), M.ops('sell'), M.avg('buy'), M.avg('sell'), M.added()]), tgt = () => X.group(X.TGT, [M.tgt('sell'), M.tgt('buy')]), evs = () => X.group(X.EV, [M.ev('res'), M.ev('div'), M.ev('spl')]), val = L => X.pane('Avaliação', 'val', L), vol = () => X.pane('Volume', 'vol', [M.volma(), M.vol()]);
   X.TPL = {
-    Completo: () => [X.pane('Preço', 'price', [ops(), tgt(), M.last(), M.candle(), back()]), vol()],
+    Completo: () => [X.pane('Preço', 'price', [ops(), evs(), tgt(), M.last(), M.candle(), back()]), vol()],
     Simples: () => [X.pane('Preço', 'price', [ops(), tgt(), M.last(), M.line(true), back()])],
     Médias: () => [X.pane('Preço', 'price', [ops(), tgt(), M.ma(50, 'amber'), M.ma(200, 'pink'), M.last(), M.hilo(), M.candle(), back()]), vol()],
-    Noite: () => [X.pane('Preço', 'price', [ops(), tgt(), M.last(), M.hilo(), M.candle(), back('#0b0f3a', '#2a0a2e', '#2a2350')]), vol()],
+    Empresa: () => [X.pane('Preço', 'price', [ops(), evs(), tgt(), M.last(), M.candle(), M.corr('pe'), back()]), val([M.mult('pe')]), vol()],
+    Noite: () => [X.pane('Preço', 'price', [ops(), evs(), tgt(), M.last(), M.hilo(), M.candle(), back('#0b0f3a', '#2a0a2e', '#2a2350')]), vol()],
   };
   X.VIEW = { log: false, all: false, ext: true, exch: false, ohlc: true, chg: true, tags: true };
-  X.FAV = ['Média simples', 'Média exponencial', 'Volume', 'Compras', 'Preço médio de compra'];
+  X.FAV = ['Média simples', 'Média exponencial', 'Volume', 'P/E', 'Corredor de múltiplos', 'Compras', 'Preço médio de compra'];
 
   // percorre a árvore; f devolve false para parar
   X.walk = function (L, f, par) { for (const n of L) { if (f(n, par || null, L) === false) return false; if (n.c && X.walk(n.c, f, n) === false) return false; } return true; };
   X.first = function (T, q) { let r = null; X.walk(T, (n, par, L) => { if (q(n)) { r = { n, par, L, i: L.indexOf(n) }; return false; } }); return r; };
   X.find = (T, id) => X.first(T, n => n.id === id);
-  // painel onde uma camada pode viver: as do volume também cabem no do preço, as do preço só no do preço
-  X.fam = k => (k === 'vol' || k === 'volma' ? 'vol' : 'price');
+  // painel onde uma camada pode viver: no do preço cabem todas, no do volume também os múltiplos, no da avaliação só eles
+  X.fam = k => (k === 'vol' || k === 'volma' ? 'vol' : k === 'mult' ? 'val' : 'price'); X.fits = (k, fam) => fam === 'price' || X.fam(k) === fam || (fam === 'vol' && X.fam(k) === 'val');
   X.paneOf = (T, id) => T.find(p => p.id === id || !!X.find(p.c, id));
   X.locked = function (T, id) { for (let f = X.find(T, id); f; f = f.par && X.find(T, f.par.id)) if (f.n.lock) return true; return false; };
   X.fresh = n => { const c = JSON.parse(JSON.stringify(n)); X.walk([c], q => { q.id = X.id(); }); return c; };
   // põe uma camada no grupo certo do painel do preço, e cria o grupo se fizer falta
   X.put = function (T, n, G) {
-    const L = T.find(p => p.fam === 'price').c, order = [X.OPS, X.TGT];
+    const L = T.find(p => p.fam === 'price').c, order = [X.OPS, X.EV, X.TGT];
     if (!G) { const i = L.findIndex(q => !order.includes(q.n)); L.splice(i < 0 ? L.length : i, 0, n); return; }
     let q = L.find(c => c.c && c.n === G);
     if (!q) { q = X.group(G, []); if (G === X.BG) L.push(q); else { const o = order.indexOf(G), i = L.findIndex(c => { const z = order.indexOf(c.n); return z < 0 || z > o; }); L.splice(i < 0 ? 0 : i, 0, q); } }
@@ -117,8 +126,8 @@
   // só passa o que se conhece, com valores dentro dos limites (as definições também se mudam pelo MCP e por cópias)
   const COLORS = ['good', 'bad', 's1', 's2', 's3', 'cv', 't1', 't2', 'line', 'surface', 'amber', 'pink', 'teal'], num = (a, b) => v => (typeof v === 'number' && v >= a && v <= b ? v : undefined), one = L => v => (L.includes(v) ? v : undefined), bool = v => (typeof v === 'boolean' ? v : undefined);
   const color = v => (typeof v === 'string' && (COLORS.includes(v) || /^#[0-9a-f]{6}$/i.test(v)) ? v : undefined), side = one(['buy', 'sell']);
-  const RULE = { op: num(0, 1), color, color2: color, up: color, down: color, w: num(0.5, 6), dash: one(['solid', 'dashed', 'dotted']), per: num(2, 400), size: num(3, 40), side, fill: bool, grad: bool, dir: one(['h', 'v']), ax: one(['x', 'y']) };
-  const TYPE = { candle: ['candle', 'hollow', 'ohlc'], ma: ['sma', 'ema'] }, NEED = { ops: 'side', avg: 'side', tgt: 'side', grid: 'dir', ax: 'ax' };
+  const RULE = { op: num(0, 1), color, color2: color, up: color, down: color, w: num(0.5, 6), dash: one(['solid', 'dashed', 'dotted']), per: num(2, 400), size: num(3, 40), side, fill: bool, grad: bool, dir: one(['h', 'v']), ax: one(['x', 'y']), e: one(['res', 'div', 'spl']), m: one(['pe', 'pfcf', 'ps']), lo: num(0.1, 1000), hi: num(0.1, 1000), gr: num(-50, 100), med: bool, auto: bool };
+  const TYPE = { candle: ['candle', 'hollow', 'ohlc'], ma: ['sma', 'ema'] }, NEED = { ops: 'side', avg: 'side', tgt: 'side', grid: 'dir', ax: 'ax', ev: 'e', mult: 'm', corr: 'm' };
   const name = (v, d) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 60) : d);
   X.cleanTree = function (T) {
     if (!Array.isArray(T)) return null; let left = 200; const ids = new Set();
@@ -126,14 +135,14 @@
       if (!n || typeof n !== 'object' || left-- <= 0 || deep > 8) return null;
       const base = { id: typeof n.id === 'string' && /^\w{1,40}$/.test(n.id) && !ids.has(n.id) ? n.id : X.id(), k: n.k, on: n.on !== false, ...(n.lock === true ? { lock: true } : {}), ...(Array.isArray(n.tf) ? { tf: n.tf.filter(t => X.TF[t]) } : {}) }; ids.add(base.id);
       if (n.k === 'g') return Array.isArray(n.c) ? { ...base, n: name(n.n, 'Grupo'), op: RULE.op(n.op) ?? 1, open: !!n.open, ...(n.user ? { user: true } : {}), c: n.c.map(c => node(c, deep + 1, fam)).filter(Boolean) } : null;
-      if (!Object.prototype.hasOwnProperty.call(X.MK, n.k) || (fam === 'vol' && X.fam(n.k) !== 'vol')) return null;
+      if (!Object.prototype.hasOwnProperty.call(X.MK, n.k) || !X.fits(n.k, fam)) return null;
       if (NEED[n.k] && RULE[NEED[n.k]](n[NEED[n.k]]) === undefined) return null;
       const def = n.k === 'ma' ? M.ma(50, 's1') : NEED[n.k] ? M[n.k](n[NEED[n.k]]) : M[n.k](), out = { ...def, ...base, n: name(n.n, def.n) };
       for (const k of Object.keys(def)) if (RULE[k]) { const v = RULE[k](n[k]); if (v !== undefined) out[k] = k === 'per' ? Math.round(v) : v; }
       if (TYPE[n.k] && TYPE[n.k].includes(n.t)) out.t = n.t; return out;
     };
     const out = [], fams = new Set();
-    for (const p of T) { if (!p || p.k !== 'p' || !['price', 'vol'].includes(p.fam) || fams.has(p.fam) || !Array.isArray(p.c)) continue; fams.add(p.fam);
+    for (const p of T) { if (!p || p.k !== 'p' || !['price', 'vol', 'val'].includes(p.fam) || fams.has(p.fam) || !Array.isArray(p.c)) continue; fams.add(p.fam);
       out.push({ ...X.pane(name(p.n, 'Painel'), p.fam, []), ...(typeof p.id === 'string' && /^\w{1,40}$/.test(p.id) ? { id: p.id } : {}), on: p.on !== false, op: RULE.op(p.op) ?? 1, open: p.open !== false, ...(p.lock === true ? { lock: true } : {}), c: p.c.map(c => node(c, 1, p.fam)).filter(Boolean) }); }
     const P = out.find(p => p.fam === 'price'); if (!P) return null;
     if (!X.first([P], n => n.k === 'candle' || n.k === 'line')) P.c.push(M.candle());
@@ -146,7 +155,9 @@
     const tree = X.cleanTree(o.tree) || X.TPL.Completo(), old = o.view && !('ext' in o.view);
     // gráficos guardados antes de haver pré-abertura e pós-fecho: a camada entra por cima do fundo
     if (old) for (const t of [tree, ...Object.values(mine)]) { const b = X.first(t, n => n.k === 'bg'); if (b && !X.first(t, n => n.k === 'sess')) b.L.splice(b.i, 0, M.sess()); }
-    return { tree, view, fav: Array.isArray(o.fav) ? o.fav.filter(f => typeof f === 'string').slice(0, 50) : X.FAV.slice(), mine };
+    // e antes de haver acontecimentos (v 3)
+    if (o.tree && !(o.v >= 3) && !X.first(tree, n => n.k === 'ev')) for (const e of ['spl', 'div', 'res']) X.put(tree, M.ev(e), X.EV);
+    return { v: 3, tree, view, fav: Array.isArray(o.fav) ? o.fav.filter(f => typeof f === 'string').slice(0, 50) : X.FAV.slice(), mine };
   };
 
   root.Velas = X;

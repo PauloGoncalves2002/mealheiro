@@ -185,7 +185,7 @@ function create(opts) {
   // ---------- histórico diário ----------
   async function fetchChart(sym, fromMs, force) {
     const p1 = Math.floor(fromMs / 1000), p2 = Math.floor(Date.now() / 1000) + 86400;
-    const j = await getJson(`/v8/finance/chart/${encodeURIComponent(sym)}`, { period1: String(p1), period2: String(p2), interval: '1d', events: 'split', includeAdjustedClose: 'false' }, force);
+    const j = await getJson(`/v8/finance/chart/${encodeURIComponent(sym)}`, { period1: String(p1), period2: String(p2), interval: '1d', events: 'div,split', includeAdjustedClose: 'false' }, force);
     const res = j && j.chart && j.chart.result && j.chart.result[0];
     if (!res) { const err = j && j.chart && j.chart.error; throw new Error(err ? String(err.description || err.code).slice(0, 160) : 'sem dados'); }
     const meta = res.meta || {}, off = (+meta.gmtoffset || 0) * 1000;
@@ -198,19 +198,21 @@ function create(opts) {
     }
     const splits = Object.values((res.events || {}).splits || {}).map(s => ({ d: new Date(s.date * 1000 + off).toISOString().slice(0, 10), r: (+s.numerator || 1) / (+s.denominator || 1) }))
       .filter(s => s.r > 0 && isFinite(s.r) && s.r !== 1);
+    // dividendos por ação, no primeiro dia sem direito a eles; o Yahoo já os dá ajustados aos desdobramentos
+    const divs = Object.fromEntries(Object.values((res.events || {}).dividends || {}).filter(x => ok(x.amount) && x.date).map(x => [new Date(x.date * 1000 + off).toISOString().slice(0, 10), +x.amount]));
     // preço de agora (o fecho de hoje ainda não está na série durante a sessão)
     if (meta.regularMarketPrice > 0 && meta.regularMarketTime) prices[new Date(meta.regularMarketTime * 1000 + off).toISOString().slice(0, 10)] = +meta.regularMarketPrice;
-    return { currency: String(meta.currency || ''), name: String(meta.longName || meta.shortName || '').slice(0, 80), prices, bars, splits };
+    return { currency: String(meta.currency || ''), name: String(meta.longName || meta.shortName || '').slice(0, 80), prices, bars, splits, divs };
   }
   // devolve o histórico (com cache) a partir de `from` (AAAA-MM-DD)
   // refresh: o utilizador pediu para atualizar (mesmo assim, no máximo uma vez a cada 10 minutos)
-  // vol: também é preciso o volume, que as caches antigas não têm (só se pedem outra vez quando se abre o gráfico)
+  // vol: também são precisos o volume e os dividendos, que as caches antigas não têm (só se pedem outra vez quando se abre o gráfico)
   async function history(sym, from, refresh, vol) {
     if (vol && busy.has('c:' + sym)) await busy.get('c:' + sym).catch(() => {});
     return once('c:' + sym, async () => {
       const f = symFile(sym), c = await readJson(f), now = Date.now();
       const fromMs = Math.max(Date.parse(from) || now - 365 * DAY, Date.parse('1990-01-01'));
-      const covers = c && c.from <= from, full = c && c.bars && (!vol || c.vol);
+      const covers = c && c.from <= from, full = c && c.bars && (!vol || (c.vol && c.divs));
       if (covers && full && now - c.fetched < (refresh ? Math.min(ttl, 10 * 60e3) : ttl)) return { ...c, cached: true };
       try {
         if (covers && c.last && full) {   // sem bars ou sem o volume (cache antiga) vai buscar tudo outra vez
@@ -219,14 +221,14 @@ function create(opts) {
           const known = new Set((c.splits || []).map(s => s.d + ':' + s.r));
           // um desdobramento novo muda o histórico todo (o Yahoo ajusta os preços para trás): vai buscar tudo
           if (!n.splits.some(s => !known.has(s.d + ':' + s.r))) {
-            const out = { ...c, currency: n.currency || c.currency, name: n.name || c.name, prices: { ...c.prices, ...n.prices }, bars: { ...c.bars, ...n.bars }, fetched: now };
+            const out = { ...c, currency: n.currency || c.currency, name: n.name || c.name, prices: { ...c.prices, ...n.prices }, bars: { ...c.bars, ...n.bars }, ...(c.divs ? { divs: { ...c.divs, ...n.divs } } : {}), fetched: now };
             out.last = Object.keys(out.prices).sort().at(-1) || c.last;
             await writeJson(f, out); return out;
           }
         }
         const start = Math.min(fromMs, c && c.from ? Date.parse(c.from) : Infinity) - 7 * DAY;
         const n = await fetchChart(sym, start, refresh);
-        const out = { symbol: sym, currency: n.currency, name: n.name, from: new Date(start).toISOString().slice(0, 10), fetched: now, splits: n.splits, prices: n.prices, bars: n.bars, vol: true, last: Object.keys(n.prices).sort().at(-1) || null };
+        const out = { symbol: sym, currency: n.currency, name: n.name, from: new Date(start).toISOString().slice(0, 10), fetched: now, splits: n.splits, prices: n.prices, bars: n.bars, divs: n.divs, vol: true, last: Object.keys(n.prices).sort().at(-1) || null };
         await writeJson(f, out); return out;
       } catch (e) {
         if (c) return { ...c, stale: true, error: e.message };
@@ -322,7 +324,8 @@ function create(opts) {
       const b = (h.bars || {})[d]; if (!b) return [d, c, c, c, c, 0];
       const [o, hi, lo] = b.slice(0, 3).map(v => +(v / div).toPrecision(10)); return [d, o, Math.max(hi, o, c), Math.min(lo, o, c), c, b[3] || 0];
     });
-    return { symbol: sym, currency: s.currency, rows, has: rows.some(([d]) => (h.bars || {})[d]), stale: !!h.stale };
+    const divs = Object.entries(h.divs || {}).sort((a, b) => a[0].localeCompare(b[0])).map(([d, v]) => [d, +(v / div).toPrecision(8)]);
+    return { symbol: sym, currency: s.currency, rows, divs, splits: s.splits, has: rows.some(([d]) => (h.bars || {})[d]), stale: !!h.stale };
   }
   // ---------- velas de minutos e horas ----------
   // Quanto passado o Yahoo dá em cada tamanho; se recusar o máximo, pede-se menos.

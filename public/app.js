@@ -1722,6 +1722,20 @@ function priceCard(w,it,ops,foot=''){
   const C=(S.velas||{})[it.symbol||w.sym], note=!C||C.busy?'A obter as velas…':C.err?'Não consegui obter as velas, por isso o gráfico mostra só os fechos: '+esc(C.err):!C.has?'O Yahoo não tem velas para este ativo: o gráfico mostra só os fechos.':'';
   return `<div class="card pgc"><div id="pgraf"><div class="mut" style="padding:14px">A abrir o gráfico…</div></div>${note||foot?`<div class="pgf">${note?`<div class="mut" style="font-size:12px">${note}</div>`:''}${foot}</div>`:''}</div>`;
 }
+// dividendos e desdobramentos (vêm com as velas)
+function chartEvents(V,ccy){ return {div:((V&&V.divs)||[]).map(([date,v])=>({date,text:`Dividendo de ${money(v,ccy,v<0.1?4:2)} por ação\nQuem comprou a partir de ${fdate(date)} já não o recebe`})),
+  spl:((V&&V.splits)||[]).map(([date,r])=>({date,text:`Desdobramento a ${fdate(date)}\n${r>=1?numFmt(r,4)+' ações por cada uma':'1 ação por cada '+numFmt(1/r,4)}`}))}; }
+// contas para o gráfico: os resultados e os valores por ação de cada dia. Ficam guardadas até mudarem as contas ou o câmbio
+function chartCompany(sym,it){
+  if(!hasContas(sym)) return {msg:'este ativo não tem contas'}; const us=secSym(sym); if(!us) return {msg:'falta o símbolo nos EUA, na aba «Contas» do ativo'};
+  const f=facts(sym,it), C=(S.co||{})[us]; if(!f) return {msg:!C||C.busy?'a pedir as contas…':C.need?'falta o contacto para a SEC, na aba «Contas» do ativo':C.none?'sem contas na SEC':'não consegui obter as contas'};
+  const c=S.chCo; if(c&&c.C===f.C&&c.fx===f.fx&&c.rate===f.rate&&c.it===it) return c.o;
+  const Q=f.C.quarters.length?f.C.quarters:f.C.annual, days=new Map(), F=f.rate?Fund.perShareAt(f.C,it.splits,f.fx,f.own,today()):null, L=Q.map(r=>Fund.derive(r,it.splits));
+  const res=L.map((r,i)=>{ if(!r.out) return null; const p=L.find(x=>Math.abs((Date.parse(r.end)-Date.parse(x.end))/864e5-365)<=10), g=k=>p&&p[k]>0&&r[k]!=null?` (${chg(r[k]/p[k]-1)} num ano)`:'';
+    return {date:r.out,text:[`Contas ${r.q?`do ${r.q}.º trimestre de ${r.y}`:`de ${r.y}`}, entregues a ${fdate(r.out)}`,r.eps!=null?`Lucro por ação: ${money(r.eps,f.C.ccy)}${g('eps')}`:'',r.rev!=null?`Receitas: ${bigN(r.rev)} ${f.C.ccy}${g('rev')}`:''].filter(Boolean).join('\n')}; }).filter(Boolean);
+  const o={res,per:F?d=>{ if(!days.has(d)) days.set(d,F(d)); return days.get(d); }:null,msg:F?'':f.busy?'a obter o câmbio…':'sem câmbio para a moeda das contas'};
+  S.chCo={C:f.C,fx:f.fx,rate:f.rate,it,o}; return o;
+}
 async function mountChart(){
   const host=$('#pgraf'), g=S.pg; if(!host||!g) return;
   if(!window.klinecharts){ try{ await loadScript(KLINE_URL); }catch(e){ if(host.isConnected) host.innerHTML=`<div class="warn" style="margin:14px">${esc(e.message)}</div>`; return; } if(!host.isConnected) return; }
@@ -1731,6 +1745,7 @@ async function mountChart(){
     // os alvos pelas contas (P/E, etc.) acompanham as contas: em cada dia, o múltiplo vezes o valor por ação que se conhecia
     targets:Invest.targetsOf(w).map(t=>({side:t.side,step:!!t.m,name:(t.side==='sell'?'Venda':'Compra')+(t.m?': '+Invest.metricRule(t):t.g?': '+chg(t.g/100)+' por ano':''),at:(d,now)=>Invest.targetAt(t,d,it.splits,t.m?(now?FV:fa(d)):null)})),
     trade:m=>`${m.side==='buy'?'Compra':'Venda'} a ${fdate(m.date)}${m.n>1?` (${m.n} operações)`:''}\n${S.hideV?'•••':numFmt(m.qty,6)} × ${m.price!=null?money(m.price,ccy)+'\nDesde então: '+chg(last/m.price-1):'preço desconhecido'}`,
+    events:chartEvents(V,ccy),company:()=>chartCompany(sym,it),
     intraday:iv=>api('market/intraday?symbol='+encodeURIComponent(sym)+'&interval='+iv),
     saved:S.settings.chart,save:o=>{ S.settings.chart=o; saveSettings(); },editTargets:()=>openWatch(w.sym,w.name),hidden:()=>!!S.hideV});
 }

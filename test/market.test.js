@@ -41,7 +41,7 @@ const yahoo = http.createServer((req, res) => {
         timestamp: T, indicators: { quote: [{ open: [10, 11, null, 12, 13, 14, 15], high: [11, 12, 13, 13, 14, 15, 17], low: [9, 10, 11, 11, 12, 13, 14], close: [10, 11, 12, 12, 13, 14, 16], volume: [0, 5, 5, 5, 0, 7, 1] }] } }] } }));
     }
     if (sym === 'VELA.L') { const d = n => Math.floor(Date.now() / 1000) - n * 86400; return res.end(JSON.stringify({ chart: { result: [{ meta: { currency: 'GBp', gmtoffset: 0 },
-      timestamp: [d(3), d(2)], indicators: { quote: [{ open: [1000, null], high: [1200, 1300], low: [900, 1000], close: [1100, 1150], volume: [5000, 7000] }] } }] } })); }
+      timestamp: [d(3), d(2)], events: { dividends: { a: { date: d(2), amount: 25 }, b: { date: d(2) - 9e6 } } }, indicators: { quote: [{ open: [1000, null], high: [1200, 1300], low: [900, 1000], close: [1100, 1150], volume: [5000, 7000] }] } }] } })); }
     // desdobramento 2:1 a 2026-01-05: o Yahoo dá o fecho anterior já dividido por 2
     return res.end(JSON.stringify({ chart: { result: [{ meta: { currency: sym === 'XMPL' ? 'USD' : 'EUR', gmtoffset: 3600, longName: 'Exemplo ETF' },
       timestamp: [ts('2026-01-02'), ts('2026-01-05'), ts('2026-01-06')], events: { splits: { [ts('2026-01-05')]: { date: ts('2026-01-05'), numerator: 2, denominator: 1 } } },
@@ -152,7 +152,7 @@ test('velas: abertura, máximo, mínimo e fecho ajustados, e cache antiga sem ve
   // uma cache de uma versão anterior não tem velas
   const f = path.join(dir, 'cache', 'yahoo'), file = fs.readdirSync(f).map(x => path.join(f, x)).find(x => JSON.parse(fs.readFileSync(x)).symbol === 'VELA.L');
   const old = JSON.parse(fs.readFileSync(file)); delete old.bars; fs.writeFileSync(file, JSON.stringify(old));
-  r = await M.candles('VELA.L'); assert.strictEqual(r.has, true); assert.strictEqual(r.rows[0][2], 12);
+  r = await M.candles('VELA.L'); assert.strictEqual(r.has, true); assert.strictEqual(r.rows[0][2], 12); assert.deepStrictEqual(r.divs, [[r.rows[1][0], 0.25]]);
   // uma cache sem o volume só se pede outra vez para o gráfico, e não para a carteira ou a watchlist
   const mid = JSON.parse(fs.readFileSync(file)); delete mid.vol; mid.bars = Object.fromEntries(Object.entries(mid.bars).map(([d, b]) => [d, b.slice(0, 3)])); fs.writeFileSync(file, JSON.stringify(mid));
   let n = calls.length; await M.watch({ items: [{ symbol: 'VELA.L', from: r.rows[0][0] }] }); assert.strictEqual(calls.length, n);

@@ -35,7 +35,7 @@
   const fyOf = end => new Date(t(end) - 10 * DAY).getUTCFullYear();
 
   // resposta de /api/xbrl/companyfacts → { name, ccy, form, annual: [...], quarters: [...] }, do mais antigo para o mais recente.
-  // Em cada linha, epsF e shF dizem quando o lucro por ação e as ações foram entregues, para se acertarem desdobramentos.
+  // Em cada linha, out é o dia em que as contas desse período foram entregues pela primeira vez, e epsF e shF dizem quando o lucro por ação e as ações foram entregues, para se acertarem desdobramentos.
   F.normalize = function (j) {
     const facts = (j && j.facts) || {}, find = c => { for (const g of G) if (facts[g] && facts[g][c]) return facts[g][c]; return null; };
     // moeda: a que tem o facto mais recente nas receitas, nos lucros ou no ativo
@@ -44,7 +44,7 @@
     // valores de uma rubrica por período; o mesmo período aparece em várias entregas e fica o da última
     const gather = (names, unit) => { const out = new Map();
       for (const c of names) { const f = find(c), mine = new Map(); if (!f) continue;
-        for (const x of (f.units || {})[unit] || []) { if (typeof x.val !== 'number' || !x.end) continue; const k = (x.start || '') + '|' + x.end, o = mine.get(k); if (!o || x.filed >= o.filed) mine.set(k, { s: x.start, e: x.end, v: x.val, filed: x.filed || '', annual: ANNUAL.test(x.form || '') || !!(o && o.annual) }); else if (ANNUAL.test(x.form || '')) o.annual = true; }
+        for (const x of (f.units || {})[unit] || []) { if (typeof x.val !== 'number' || !x.end) continue; const k = (x.start || '') + '|' + x.end, o = mine.get(k); if (!o || x.filed >= o.filed) mine.set(k, { s: x.start, e: x.end, v: x.val, filed: x.filed || '', first: o ? o.first : x.filed || '', annual: ANNUAL.test(x.form || '') || !!(o && o.annual) }); else if (ANNUAL.test(x.form || '')) o.annual = true; const m = mine.get(k); if (x.filed && (!m.first || x.filed < m.first)) m.first = x.filed; }
         for (const [k, x] of mine) if (!out.has(k)) out.set(k, x); }
       return [...out.values()]; };
     const flow = {}, point = {};
@@ -61,7 +61,9 @@
       // dívida: a longo prazo (o total, ou as duas partes) mais a de curto prazo
       const long = n != null ? n + (dc != null ? dc : (cu || 0) + (st || 0)) : tot != null ? tot + (st || 0) : dc != null ? dc : cu != null || st != null ? (cu || 0) + (st || 0) : null;
       r.debt = long; r.eq = L('eq'); r.assets = L('assets'); r.liab = L('liab'); return r; };
-    const annual = Y.map(p => { const r = { y: p.y, end: p.end };
+    // uma data muito depois do fim do período é de uma comparação numa entrega posterior, e não a das contas
+    const outOf = (r, L) => { const D = L.filter(x => x && x.first && days(r.end, x.first) > 0 && days(r.end, x.first) <= 150).map(x => x.first).sort(); if (D.length) r.out = D[0]; };
+    const annual = Y.map(p => { const r = { y: p.y, end: p.end }; outOf(r, ['ni', 'rev'].map(k => flow[k].find(f => isYear(f) && near(f.e, p.end, 7))));
       for (const k of [...Object.keys(FLOW), 'eps', 'sh']) { const x = flow[k].find(f => isYear(f) && near(f.e, p.end, 7)); r[k] = x ? x.v : null; if (x && (k === 'eps' || k === 'sh')) r[k + 'F'] = x.filed; }
       return finish(r); });
     // trimestres: o valor direto ou, como nos fluxos de caixa, a diferença entre os acumulados do mesmo ano
@@ -72,15 +74,15 @@
     const quarter = (k, e) => { const L = flow[k].filter(x => x.s && near(x.e, e, 7)), d = L.find(x => days(x.s, x.e) >= 80 && days(x.s, x.e) <= 100); if (d) return d;
       if (k === 'sh') return L.find(isYear) || null;   // médias não se subtraem: no 4.º trimestre fica a do ano
       for (const x of L) { const n = days(x.s, x.e); if (n < 165 || n > 380) continue;
-        const prev = flow[k].find(o => o.s && near(o.s, x.s, 4) && days(o.e, x.e) >= 80 && days(o.e, x.e) <= 100); if (prev) return { v: x.v - prev.v, filed: prev.filed < x.filed ? prev.filed : x.filed };
+        const prev = flow[k].find(o => o.s && near(o.s, x.s, 4) && days(o.e, x.e) >= 80 && days(o.e, x.e) <= 100); if (prev) return { v: x.v - prev.v, filed: prev.filed < x.filed ? prev.filed : x.filed, first: x.first };
       }
       // sem o acumulado de nove meses, o 4.º trimestre é o ano menos os outros três
       const yr = L.find(isYear), three = yr && flow[k].filter(o => o.s && o.s >= yr.s && days(o.s, o.e) >= 80 && days(o.s, o.e) <= 100 && days(o.e, yr.e) > 60);
-      return yr && three.length === 3 ? { v: yr.v - three.reduce((s, o) => s + o.v, 0), filed: yr.filed } : null; };
+      return yr && three.length === 3 ? { v: yr.v - three.reduce((s, o) => s + o.v, 0), filed: yr.filed, first: yr.first } : null; };
     const quarters = ends.map(end => { const r = { end }, yr = Y.find(p => end > p.s && t(end) <= t(p.end) + 7 * DAY);
       // número do trimestre dentro do ano fiscal (no ano ainda por fechar, conta-se a partir do fim do último)
       const lastY = Y.filter(p => p.end < end && !near(p.end, end, 7)).pop(), from = yr ? yr.s : lastY ? lastY.end : null, q = from ? Math.max(1, Math.min(4, Math.round(days(from, end) / 91.3))) : null;
-      r.q = q; r.y = yr ? yr.y : lastY ? lastY.y + 1 : fyOf(end);
+      r.q = q; r.y = yr ? yr.y : lastY ? lastY.y + 1 : fyOf(end); outOf(r, ['ni', 'rev'].map(k => quarter(k, end)));
       for (const k of [...Object.keys(FLOW), 'eps', 'sh']) { const x = quarter(k, end); r[k] = x ? x.v : null; if (x && (k === 'eps' || k === 'sh')) r[k + 'F'] = x.filed; }
       return finish(r); }).filter(r => r.rev != null || r.ni != null);
     let form = '', filed = ''; for (const c of [...FLOW.ni, 'Assets']) { const f = find(c); if (f) for (const L of Object.values(f.units || {})) for (const x of L) if (ANNUAL.test(x.form || '') && (x.filed || '') >= filed) { filed = x.filed; form = x.form.replace(/\/A$/, ''); } }
@@ -104,7 +106,7 @@
   function year4(L, splits) {
     const Q = L.map(q => F.derive(q, splits)), l = Q.at(-1);
     if (Q.length !== 4 || days(Q[0].end, l.end) < 260 || days(Q[0].end, l.end) > 290) return null;
-    const r = { end: l.end, ttm: true, cash: l.cash, debt: l.debt, eq: l.eq, assets: l.assets, liab: l.liab, sh: l.sh };
+    const r = { end: l.end, ...(l.out ? { out: l.out } : {}), ttm: true, cash: l.cash, debt: l.debt, eq: l.eq, assets: l.assets, liab: l.liab, sh: l.sh };
     for (const k of [...Object.keys(FLOW).filter(k => k !== 'cost'), 'eps']) r[k] = Q.every(q => q[k] != null) ? Q.reduce((s, q) => s + q[k], 0) : null;
     return F.derive(r);
   }
@@ -126,7 +128,8 @@
   F.PER = { pe: 'eps', pfcf: 'fcfps', ps: 'rps' };
   const median = L => { const s = L.slice().sort((a, b) => a - b), n = s.length; return !n ? null : n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2; }, quant = (L, q) => L.slice().sort((a, b) => a - b)[Math.round((L.length - 1) * q)];
   // o múltiplo k mês a mês: o preço do fim do mês (prices, na moeda da cotação) e os 12 meses de contas que já se conheciam.
-  // Contam 45 dias entre o fim do trimestre e as contas saírem (120 nas empresas que só têm contas anuais).
+  // As contas contam a partir do dia em que foram entregues. Sem essa data, 45 dias depois do fim do trimestre (120 nas
+  // empresas que só têm contas anuais).
   // fx: quanto vale na moeda da cotação uma unidade da moeda das contas, [[data, câmbio], ...] ou null se for a mesma.
   // Meses com prejuízo não têm múltiplo e ficam de fora da mediana.
   F.multipleHistory = function (f, splits, prices, k, fx) {
@@ -140,7 +143,7 @@
   F.known = function (f, splits, today) {
     const S = []; f.quarters.forEach((q, i) => { const r = i >= 3 && year4(f.quarters.slice(i - 3, i + 1), splits); if (r) S.push([r.end, 45, r]); });
     for (const a of f.annual) if (!S.some(s => near(s[0], a.end, 7))) S.push([a.end, f.quarters.length ? 45 : 120, F.derive(a, splits)]);
-    const L = S.map(([e, lag, r]) => [new Date(t(e) + lag * DAY).toISOString().slice(0, 10), r]).sort((a, b) => a[0].localeCompare(b[0]));
+    const L = S.map(([e, lag, r]) => [r.out || new Date(t(e) + lag * DAY).toISOString().slice(0, 10), r]).sort((a, b) => a[0].localeCompare(b[0]));
     return today ? L.map(([d, r]) => [d > today ? today : d, r]) : L;
   };
   // Pressupostos do DCF, em % por ano: g crescimento do fluxo livre nos 5 primeiros anos (depois desce até gt em 5 anos),

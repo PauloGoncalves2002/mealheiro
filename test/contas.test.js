@@ -105,3 +105,13 @@ test('valor por ação em cada dia: acompanha as contas conhecidas, os desdobram
   assert.ok(Math.abs(Fund.perShareAt(f, S, null, own, '2026-03-01')('2023-03-01').pe - at('2023-03-01').pe / 2) < 1e-9);
   assert.ok(Math.abs(Fund.perShareAt(f, [], [['2020-01-01', 0.5]], own, '2026-03-01')('2024-03-01').pe - at('2024-03-01').pe / 2) < 1e-9);
 });
+
+test('data de entrega: a primeira de cada período, e nunca a de uma comparação posterior', () => {
+  const j = empresa({ years: [2022, 2023, 2024], rev: () => 1000 }), f = Fund.normalize(j);
+  assert.strictEqual(f.annual[0].out, '2023-02-09');   // corrigidas mais de um ano depois, contam desde a primeira entrega
+  assert.deepStrictEqual(f.quarters.slice(0, 2).map(q => q.out), ['2022-05-05', '2022-08-04']);
+  // sem a entrega original não se sabe a data, e as contas contam 45 dias depois do fim do trimestre
+  for (const c of Object.values(j.facts['us-gaap'])) for (const L of Object.values(c.units)) for (const x of L) if (x.end === '2022-12-31') x.filed = '2024-02-10';
+  const g = Fund.normalize(j); assert.strictEqual(g.annual[0].out, undefined);
+  assert.strictEqual(Fund.known(f, [])[0][0], '2023-02-09'); assert.strictEqual(Fund.known(g, [])[0][0], '2023-02-14');
+});
