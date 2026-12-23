@@ -374,10 +374,10 @@ function create(opts) {
       } catch (e) { if (c) return { ...c, stale: true, error: e.message }; throw e; }
     });
   }
-  // câmbio diário de uma moeda para outra, [[data, câmbio], ...] nos últimos 5 anos
-  async function fx(a, b) {
+  // câmbio diário de uma moeda para outra, [[data, câmbio], ...] nos últimos 5 anos, ou desde uma data
+  async function fx(a, b, from) {
     if (!CCY_RE.test(a) || !CCY_RE.test(b)) throw new Error('Moeda inválida');
-    return series(await history(a + b + '=X', new Date(Date.now() - 5 * 366 * DAY).toISOString().slice(0, 10)), true).prices;
+    return series(await history(a + b + '=X', /^\d{4}-\d{2}-\d{2}$/.test(from || '') ? from : new Date(Date.now() - 5 * 366 * DAY).toISOString().slice(0, 10)), true).prices;
   }
   return { load, watch, candles, intraday, fx, find, search, history, series, pick, diagnose, status };
 }

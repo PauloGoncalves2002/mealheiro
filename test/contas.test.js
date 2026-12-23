@@ -41,6 +41,15 @@ test('rácios, desdobramentos, últimos 12 meses e múltiplos', () => {
   assert.strictEqual(Fund.derive({ ocf: 10, cx: null }).fcf, null);
 });
 
+test('mais rubricas: custos, impostos, corrente, EBITDA e valores por ação com desdobramento', () => {
+  const j = empresa({ years: [2023, 2024, 2025], rev: () => 1000 }), g = j.facts['us-gaap'], like = (c, o, k, u = 'USD') => { g[c] = { units: { [u]: Object.values(g[o].units)[0].map(x => ({ ...x, val: x.val * k })) } }; };
+  like('SellingAndMarketingExpense', 'OperatingIncomeLoss', 0.2); like('GeneralAndAdministrativeExpense', 'OperatingIncomeLoss', 0.1); like('IncomeTaxExpenseBenefit', 'NetIncomeLoss', 0.25); like('AssetsCurrent', 'Assets', 0.5); like('LiabilitiesCurrent', 'Liabilities', 0.5);
+  like('DepreciationDepletionAndAmortization', 'NetCashProvidedByUsedInOperatingActivities', 0.1); like('EarningsPerShareBasic', 'EarningsPerShareDiluted', 1.1, 'USD/shares'); like('CommonStockDividendsPerShareDeclared', 'EarningsPerShareDiluted', 0.5, 'USD/shares');
+  const f = Fund.normalize(j), a = Fund.derive(by(f.annual, 2025)); assert.deepStrictEqual([a.cost, a.sm, a.ga, a.sga, a.tax, a.ac, a.lc, a.da, a.ebitda].map(r2), [400, 50, 25, 75, 50, 750, 350, 30, 280]); assert.strictEqual(a.inv, null); assert.strictEqual(a.int, null);
+  const s = Fund.derive(by(f.annual, 2025), [['2026-06-01', 10]]); assert.deepStrictEqual([s.epsb, s.dps].map(r2), [0.22, 0.1]);
+  const T = Fund.ttm(f); assert.deepStrictEqual([T.cost, T.sga, T.ebitda, T.ac, T.dps].map(r2), [400, 75, 280, 750, 1]);
+});
+
 test('rota e MCP: pede o contacto, guarda em cache e aguenta falhas da SEC', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mealheiro-sec-')), asked = []; let down = false;
   const fake = http.createServer((q, s) => { asked.push([q.url, q.headers['user-agent']]); if (down) { s.writeHead(503); return s.end(); }

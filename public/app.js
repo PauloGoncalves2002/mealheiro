@@ -269,7 +269,10 @@ const UI_IC={
  dots:'<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
  cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
  plus:'<path d="M12 5v14M5 12h14"/>',
- dl:'<path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>',};
+ dl:'<path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>',
+ // Super Tabela
+ stl:'<path d="m3 17 5-6 4 4 9-10"/>', stb:'<path d="M4 20v-6h4v6zM10 20V4h4v16zM16 20V10h4v10z"/>', sts:'<path d="M5 20V4h5v16zM14 20V9h5v11zM5 12h5M14 15h5"/>',
+ stm:'<path d="M3 12h2.500M8 12h2.500M13 12h2.500M18 12h3"/><path d="m3 19 5-4 5 2 8-13"/>', sttag:'<path d="M3 4h8l10 10-7 7L3 11z"/><path d="M7.500 8.500h.01"/>', grip:'<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>'};
 const ico=(n,cls)=>`<svg class="sv${cls?' '+cls:''}" viewBox="0 0 24 24" aria-hidden="true">${UI_IC[n]}</svg>`;
 
 // ---------- contas e ativos ----------
@@ -1891,17 +1894,13 @@ function vContas(sym,it){
   const FX=facts(sym,it), us=secSym(sym), C=S.co[us];
   const q=S.finP==='q'&&C.quarters.length>0, n=S.finN||5, sp=it&&it.splits, all=(q?C.quarters:C.annual).map(r=>Fund.derive(r,sp)), rows=n===99?all:all.slice(-n*(q?4:1)), lab=r=>q?`${r.q?r.q+'T ':''}${String(r.y).slice(2)}`:String(r.y);
   const T=Fund.ttm(C,sp), st=it&&Invest.watchStats(it.prices,today()), same=st&&FX.rate>0, m=same?Fund.multiples(T,st.last/FX.rate):null, X=v=>v==null?'–':numFmt(v,1)+'×', P=v=>v==null?'–':pct(v), k=(l,v,s)=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
-  const line=(l,f)=>{ const V=rows.map(f); return V.every(v=>v==null||v==='–')?'':`<tr><th scope="row">${l}</th>${V.map(v=>`<td class="n">${v==null?'–':v}</td>`).join('')}</tr>`; }, N=k=>r=>r[k]==null?null:bigN(r[k]), R=k=>r=>r[k]==null?null:pct(r[k]), E=k=>r=>r[k]==null?null:numFmt(r[k],2);
-  const back=q?4:1, grow=k=>r=>{ const i=all.indexOf(r), p=all[i-back]; return p&&p[k]>0&&r[k]!=null&&Math.abs((Date.parse(r.end)-Date.parse(p.end))/864e5-365)<20?chg(r[k]/p[k]-1):null; };
-  const table=(t,L)=>{ const b=L.join(''); return b?`<div class="card"><h2>${t}</h2><div class="tw fint"><table><thead><tr><th></th>${rows.map(r=>`<th class="n" data-tip="Até ${fdate(r.end)}">${esc(lab(r))}</th>`).join('')}</tr></thead><tbody>${b}</tbody></table></div></div>`:''; };
+  const per=q?'q':'a', GR=Graf.rows(C,sp,[],per), I=rows.map(r=>all.indexOf(r)), defs=Graf.defs(), val=k=>Graf.values(GR,k,defs,q), at=V=>I.map(i=>V[i]), CT=CTABS.slice(0,4).map(t=>[t[0],t[1],t[2].filter(g=>g!=='Avaliação')]), ct=CT.find(t=>t[0]===S.finG)||CT[0];
+  const table=ctTable(rows,r=>lab(r),ctRows(ct[2],defs,k=>{ const v=at(val(k)); return {v,y:stYear({raw:v,f:defs[k].f},q?4:1)}; },rows,{un:'',grow:k=>at(Graf.yoy(GR,val(k),q?4:1))}),C.ccy);
   const why=!st?'Sem preço para calcular os múltiplos.':!same?FX.busy?'A obter o câmbio…':`Sem câmbio de ${esc(C.ccy)} para ${esc(it.currency)}: não dá para calcular os múltiplos.`:'';
   return `${m?`<div class="grid">${k('P/E',X(m.pe),'preço / lucro por ação')}${k('Preço / fluxo livre',X(m.pfcf),m.fcfy==null?'':'retorno de '+pct(m.fcfy))}${k('Preço / vendas',X(m.ps))}${k('Capitalização',bigN(m.cap),esc(C.ccy))}${k('Dinheiro − dívida',T.net==null?'–':bigN(T.net),esc(C.ccy))}</div>`:`<div class="mut" style="margin-bottom:12px">${why}</div>`}
   <div class="fbar" style="justify-content:space-between">${C.quarters.length?seg('Período',[['a','Anual'],['q','Trimestral']],q?'q':'a','finp'):'<span></span>'}${seg('Quanto mostrar',[['5','5 anos'],['10','10 anos'],['99','Tudo']],String(n),'finn')}</div>
   <div class="fin3">${finBars('Receitas',rows,'rev',lab,C.ccy)}${finBars('Lucro líquido',rows,'ni',lab,C.ccy)}${finBars('Fluxo de caixa livre',rows,'fcf',lab,C.ccy)}</div>
-  ${table('Resultados',[line('Receitas',N('rev')),line('Crescimento',grow('rev')),line('Lucro bruto',N('gp')),line('Investigação',N('rd')),line('Resultado operacional',N('op')),line('Lucro líquido',N('ni')),line('Lucro por ação',E('eps')),line('Crescimento do lucro por ação',grow('eps'))])}
-  ${table('Margens e rentabilidade',[line('Margem bruta',R('mg')),line('Margem operacional',R('mo')),line('Margem líquida',R('mn')),line('Margem de fluxo livre',R('mf')),q?'':line('Rentabilidade do capital próprio',R('roe'))])}
-  ${table('Caixa',[line('Fluxo operacional',N('ocf')),line('Investimento',N('cx')),line('Fluxo de caixa livre',N('fcf')),line('Fluxo livre por ação',E('fcfps')),line('Pago em ações aos empregados',N('sbc')),line('Dividendos',N('div')),line('Compra de ações próprias',N('buy'))])}
-  ${table('Balanço',[line('Dinheiro e aplicações',N('cash')),line('Dívida',N('debt')),line('Capital próprio',N('eq')),line('Dívida / capital próprio',r=>r.de==null?null:X(r.de)),line('Ações (com diluição)',N('sh'))])}
+  <div class="card"><div class="stsegs" style="margin-top:0">${seg('Contas',CT.map(t=>[t[0],t[1]]),ct[0],'fing')}</div>${table}</div>
   <div class="mut" style="font-size:12px">${esc(C.name)}, em ${esc(C.ccy)}. Fonte: contas entregues à SEC (${esc(C.form)}).${m?` Múltiplos com o preço de ${fdate(st.date)} e ${T.ttm?'os últimos 12 meses, até '+fdate(T.end):'o último ano, até '+fdate(T.end)}.`:''}${C.form!=='10-K'?' Empresa estrangeira: se compras um ADR que não vale exatamente uma ação, os múltiplos não batem certo.':''}${C.stale?' A SEC não respondeu: são as últimas contas guardadas.':''} «–» quer dizer que a empresa não declarou esse valor com um nome conhecido. ${us!==sym.toUpperCase()?`Contas de ${esc(us)}. <button type="button" class="lk" id="secclear" data-sym="${esc(sym)}">Mudar</button>`:''}</div>`;
 }
 // ---------- resultados: documentos da SEC, slides e transcrição da conferência ----------
@@ -1938,7 +1937,7 @@ function bindResult(on){
 }
 function bindContas(on){
   on('.atab','click',e=>{ S.aTab=ATAB_PATH[e.currentTarget.dataset.v]?e.currentTarget.dataset.v:''; history.pushState(null,'',hashOf()); render(); });
-  on('.finp','click',e=>{ S.finP=e.currentTarget.dataset.v; render(); }); on('.finn','click',e=>{ S.finN=+e.currentTarget.dataset.v; render(); });
+  on('.finp','click',e=>{ S.finP=e.currentTarget.dataset.v; render(); }); on('.fing','click',e=>{ S.finG=e.currentTarget.dataset.v; const y=scrollY; render(); scrollTo(0,y); }); on('.finn','click',e=>{ S.finN=+e.currentTarget.dataset.v; render(); });
   on('#secagain','click',e=>{ const k=e.currentTarget.dataset.k; if(S.co) delete S.co[k]; if(S.res) delete S.res[k]; render(); });
   on('#secform','submit',async e=>{ e.preventDefault(); const sym=e.currentTarget.dataset.sym, v=$('#secsym').value.trim().toUpperCase(); if(!/^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(v)) return toast('Escreve o símbolo que a empresa tem nos EUA'); const M={...(S.settings.secMap||{})}; if(v===sym.toUpperCase()) delete M[sym]; else M[sym]=v; S.settings.secMap=M; if(S.co) delete S.co[v]; if(S.res) delete S.res[v]; await saveSettings(); render(); });
   on('#secclear','click',async e=>{ const M={...(S.settings.secMap||{})}; delete M[e.currentTarget.dataset.sym]; S.settings.secMap=M; await saveSettings(); render(); });
@@ -1992,107 +1991,6 @@ function bindValor(on){
   on('.dcfi','change',e=>{ const k=e.target.id.slice(3), v=num(e.target.value), l=Fund.LIMITS[k]; if(!String(e.target.value).trim()) return put(k,null);
     if(v==null||(l?v<l[0]||v>l[1]:!(v>0))){ toast(l?`Escreve um número entre ${l[0]} e ${l[1]}`:'O fluxo de partida tem de ser maior do que zero'); e.target.value=e.target.defaultValue; return; } put(k,l?v:v*1e6); });
   on('.dcfr','click',e=>put(e.currentTarget.dataset.k,null));
-}
-// ---------- Ferramentas › Super Tabela, antes «Gráficos de empresas» (dados e fórmulas em public/graf.js) ----------
-const grafs=()=>Graf.clean(S.settings.grafs);
-const GTPL=[['Crescimento e margens',[['Receitas','bar'],['Fluxo de caixa livre','bar'],['Margem operacional','line'],['Margem de fluxo livre','line']]],['Avaliação',[['P/E','line'],['Preço / fluxo livre','line'],['Lucro por ação','bar']]],['Rentabilidade',[['ROE','line'],['ROIC','line'],['Margem líquida','line']]]];
-const gser=(co,k,t,c)=>({co,k,t,c});
-// empresas à mão: as que se têm ou seguem e que têm símbolo nos EUA
-function grafCos(D){ const out=new Map(), put=(sym,name)=>{ if(!Fund.hasAccounts(sym)) return; const us=secSym(sym); if(us&&!out.has(us)) out.set(us,name||us); };
-  for(const w of D.wallet) if(accKind(w.a)==='invest') for(const x of invSecs(D,w).filter(x=>x.open).sort((a,b)=>(b.val||0)-(a.val||0))) put(symOf(x),x.name);
-  for(const w of wList()) put(w.sym,w.name); return out; }
-// preço nos EUA desde 2009 (para os múltiplos de cada ano)
-async function loadGpx(us){ const P=S.gpx=S.gpx||{}; if(P[us]) return; P[us]={busy:true}; try{ P[us]=(await api('market/watch',{method:'POST',body:{items:[{symbol:us,from:'2009-01-01'}]}})).items[us]||{}; }catch(e){ P[us]={error:e.message}; } if(wShown()) render(); }
-// linhas de uma empresa para o gráfico, ou {msg} enquanto não há
-function grafRows(us,q){
-  const C=(S.co||{})[us], P=(S.gpx||{})[us]; if(!C) setTimeout(()=>loadCompany(us),0); if(!P) setTimeout(()=>loadGpx(us),0);
-  if(!C||C.busy) return {msg:'a pedir as contas…'}; if(C.need) return {need:true}; if(!C.annual) return {msg:C.none||C.err||'sem contas'}; if(!P||P.busy) return {msg:'a obter o preço…'};
-  let px=P.prices||[]; if(px.length&&P.currency!==C.ccy){ const x=(S.fxs||{})[C.ccy+P.currency]; if(!x) setTimeout(()=>loadFx(C.ccy,P.currency),0); const L=(x&&x.L)||[]; let i=0; px=L.length?px.filter(p=>p[0]>=L[0][0]).map(([d,p])=>{ while(i+1<L.length&&L[i+1][0]<=d) i++; return [d,p/L[i][1]]; }):[]; }
-  return {C,name:C.name,ccy:C.ccy,noPx:!px.length,rows:Graf.rows(C,P.splits,px,q&&C.quarters.length>0)};
-}
-const gfmt=(v,f)=>v==null?'–':f==='p'?numFmt(v,1)+'%':f==='x'?numFmt(v,1)+'×':f==='d'?numFmt(v,2):f==='b'?numFmt(v,0):bigN(v);
-const gper=(k,q)=>q?k.slice(5)+'T '+k.slice(2,4):k;
-// um painel por unidade: nunca dois eixos no mesmo gráfico
-function grafPanel(u,L,K,q,multi){
-  const phone=innerWidth<600, W=phone?350:760, H=multi?(phone?180:210):(phone?240:300), l=phone?44:58, r=6, T=10, B=22, n=K.length, bars=L.filter(s=>s.t==='bar'), lines=L.filter(s=>s.t!=='bar'), all=L.flatMap(s=>s.v).filter(v=>v!=null);
-  let lo=Math.min(...all), hi=Math.max(...all); if(bars.length||(lo>0&&lo<hi*.5)) lo=Math.min(0,lo); if(bars.length) hi=Math.max(0,hi); if(lo===hi){ hi+=1; lo-=1; }
-  const nice=x=>{ const p=Math.pow(10,Math.floor(Math.log10(x))), z=x/p; return (z<=1?1:z<=2?2:z<=2.5?2.5:z<=5?5:10)*p; }, st=nice((hi-lo)/4); lo=Math.floor(lo/st+1e-9)*st; hi=Math.ceil(hi/st-1e-9)*st;
-  const Y=v=>T+(H-T-B)*(hi-v)/(hi-lo), cw=(W-l-r)/n, X=i=>l+cw*(i+.5), ticks=[]; for(let v=lo;v<=hi+st/9;v+=st) ticks.push(Math.abs(v)<st/99?0:v);
-  const bw=Math.min(26,cw*.76/Math.max(1,bars.length)), every=Math.ceil(n/(phone?5:10)), dc=[0,1,2].find(i=>Math.abs(st*10**i-Math.round(st*10**i))<1e-6)??2, tf=v=>L[0].u==='d'?numFmt(v,dc):L[0].u==='p'?numFmt(v,dc)+'%':L[0].u==='x'?numFmt(v,dc)+'×':L[0].u==='b'?numFmt(v,0):bigN(v);
-  return `<div class="mut" style="font-size:12px;margin:10px 0 2px">${esc(u)}</div><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(u+': '+L.map(s=>s.label).join(', '))}. Os valores estão na tabela por baixo.">
-   ${ticks.map(v=>`<line class="gl" x1="${l}" x2="${W-r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" ${v===0?'style="stroke:var(--t2)"':''}/><text x="${l-6}" y="${(Y(v)+3.5).toFixed(1)}" text-anchor="end">${tf(v)}</text>`).join('')}
-   ${bars.map((s,j)=>s.v.map((v,i)=>v==null?'':`<rect x="${(X(i)+bw*(j-bars.length/2)+(bw>4?1:.2)).toFixed(1)}" width="${Math.max(.8,bw-(bw>4?2:.4)).toFixed(1)}" y="${Math.min(Y(v),Y(0)).toFixed(1)}" height="${Math.max(1,Math.abs(Y(v)-Y(0))).toFixed(1)}" rx="${bw>8?2:0}" fill="var(--g${s.c})"/>`).join('')).join('')}
-   ${lines.map(s=>{ let d='', pen=false; s.v.forEach((v,i)=>{ if(v==null){ pen=false; return; } d+=(pen?'L':'M')+X(i).toFixed(1)+','+Y(v).toFixed(1); pen=true; }); return `<path d="${d}" fill="none" stroke="var(--g${s.c})" stroke-width="2.2" stroke-linejoin="round"/>${s.v.map((v,i)=>v==null||(n>24&&s.v[i-1]!=null&&s.v[i+1]!=null)?'':`<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="${n>24?2:3.5}" fill="var(--g${s.c})" stroke="var(--surface)" stroke-width="1.5"/>`).join('')}`; }).join('')}
-   ${K.map((k,i)=>`${(n-1-i)%every===0?`<text x="${X(i).toFixed(1)}" y="${H-5}" text-anchor="middle">${esc(gper(k,q))}</text>`:''}<rect x="${(X(i)-cw/2).toFixed(1)}" y="0" width="${cw.toFixed(1)}" height="${H}" fill="transparent" data-tip="${esc(gper(k,q)+L.map(s=>`\n${s.label}: ${gfmt(s.v[i],s.u)}`).join(''))}"/>`).join('')}</svg>`;
-}
-const gname=n=>String(n||'').replace(/,? (inc|corp|corporation|co|ltd|plc|n\.?v|s\.?e|s\.?a)\.?$/i,'').slice(0,28);
-function vGraf(D){
-  const St=grafs(), g=St.list.find(x=>x.id===S.gId)||St.list[0]||null, COS=grafCos(D), E=S.gE=S.gE||{tab:'data',q:'',nm:'',fx:'',f:'p'}; S.gId=g?g.id:null;
-  const chips=`<div class="gpick">${St.list.map(x=>`<button type="button" class="b pp ggo${g&&x.id===g.id?' on':''}" data-id="${esc(x.id)}" ${g&&x.id===g.id?'aria-pressed="true"':''}>${esc(x.name)}</button>`).join('')}<button type="button" class="b pp" id="gnew">${ico('plus')} Novo gráfico</button></div>`;
-  const sub='Compara contas, margens e múltiplos de várias empresas, com as tuas fórmulas.';
-  const adder=(on,all)=>`<div class="gpick">${all.map(([us,n])=>`<button type="button" class="b pp gco${on.includes(us)?' on':''}" data-co="${esc(us)}" aria-pressed="${on.includes(us)}">${esc(gname(((S.co||{})[us]||{}).name||n))}</button>`).join('')}<form id="gcof" class="row" style="margin:0;gap:6px"><input id="gcos" placeholder="Outro símbolo (ex.: MSFT)" aria-label="Símbolo nos EUA de outra empresa" style="width:190px" autocomplete="off"><button class="b pp" type="submit">Juntar</button></form></div>`;
-  if(!g){ const pick=S.gCo||[...COS.keys()][0]||'', all=[...COS]; if(pick&&!COS.has(pick)) all.push([pick,pick]);
-    return pageHead('Super Tabela',{sub})+`<div class="card"><h2>Começar um gráfico</h2><p class="mut" style="margin-top:0">Escolhe uma empresa cotada nos EUA e um ponto de partida. Depois podes juntar outras empresas, outros dados e fórmulas.</p>${adder([pick],all)}
-     <div class="gpick" style="margin-bottom:0">${GTPL.map(([n],i)=>`<button type="button" class="b gtpl" data-i="${i}" ${pick?'':'disabled'}>${n}</button>`).join('')}<button type="button" class="b gtpl" data-i="-1" ${pick?'':'disabled'}>Em branco</button></div></div>`; }
-  const defs=Graf.defs(St.own), on=g.cos, used=[...new Set([...g.s.map(s=>s.co),...on])], R=Object.fromEntries(used.map(c=>[c,grafRows(c,g.q)])), all=[...COS]; for(const c of used) if(!COS.has(c)) all.push([c,(R[c]&&R[c].name)||c]);
-  if(used.some(c=>R[c].need)) return pageHead('Super Tabela',{sub})+contasGate(used.find(c=>R[c].need));
-  const nm=c=>gname((R[c]&&R[c].name)||COS.get(c)||c), one=new Set(g.s.map(s=>s.co)).size<2, noQ=g.q?used.filter(c=>R[c].C&&!R[c].C.quarters.length):[];
-  // períodos: os de todas as empresas, os últimos n anos
-  let K=[...new Set(used.filter(c=>R[c].rows&&!noQ.includes(c)).flatMap(c=>R[c].rows.map(r=>r.k)))].sort(); if(g.n!==99) K=K.slice(-g.n*(g.q?4:1));
-  const L=g.s.map((s,j)=>{ const d=defs[s.k], x=R[s.co], ok=d&&x&&x.rows&&!noQ.includes(s.co); let v=K.map(()=>null);
-    if(ok){ const V=Graf.values(x.rows,s.k,defs,g.q), at=Object.fromEntries(x.rows.map((r,i)=>[r.k,V[i]])); v=K.map(k=>at[k]==null?null:at[k]); if(g.base) v=Graf.base100(v); }
-    const u=g.base?'b':d?d.f:'n', ccy=x&&x.ccy||''; return {...s,j,v,u,label:one?s.k:s.k+', '+nm(s.co),unit:u==='b'?'Primeiro valor de cada série = 100':u==='m'?'Dinheiro, em '+ccy:u==='d'?'Por ação, em '+ccy:Graf.FORMATS[u]+(u==='n'?' (ações ou fórmulas)':''),msg:!d?'esta fórmula já não existe':noQ.includes(s.co)?'só tem contas anuais':x&&x.msg||''}; });
-  const vis=L.filter(s=>!s.off&&s.v.some(v=>v!=null)), units=[...new Set(vis.map(s=>s.unit))];
-  const chgOf=s=>{ const a=s.v.findIndex(v=>v!=null), b=s.v.length-1-[...s.v].reverse().findIndex(v=>v!=null); if(a<0||b<=a) return '–'; const x=s.v[a], y=s.v[b], yrs=(b-a)/(g.q?4:1); return s.u==='p'?(Math.abs(y-x)<.05?'':y>x?'+':'−')+numFmt(Math.abs(y-x),1)+' p.p.':x>0&&y>0&&yrs>=1?chg(Math.pow(y/x,1/yrs)-1):'–'; };
-  const table=L.length?`<div class="tw gscr"><table class="gtab"><thead><tr><th>Série</th><th>Desenho</th>${K.map(k=>`<th class="n">${esc(gper(k,g.q))}</th>`).join('')}<th class="n" data-tip="Crescimento médio por ano. Nas percentagens, a diferença entre o primeiro e o último valor, em pontos.">Variação</th><th></th></tr></thead><tbody>
-   ${L.map(s=>`<tr class="${s.off?'off':''}"><td><button type="button" class="mopen gs goff" data-j="${s.j}" aria-pressed="${!s.off}" title="${s.off?'Mostrar':'Esconder'}"><span class="gsw" style="background:${s.off?'var(--line)':`var(--g${s.c})`}"></span><span>${esc(s.k)}${one?'':`<small class="mut" style="display:block">${esc(nm(s.co))}</small>`}</span></button></td>
-    <td><select class="gty" data-j="${s.j}" aria-label="Como desenhar ${esc(s.label)}"><option value="bar">Barras</option><option value="line" ${s.t==='line'?'selected':''}>Linha</option></select></td>${s.msg?`<td colspan="${K.length+1}" class="mut">${esc(s.msg)}</td>`:K.map((k,i)=>`<td class="n ${s.v[i]<0?'neg':''}">${gfmt(s.v[i],s.u)}</td>`).join('')+`<td class="n"><b>${chgOf(s)}</b></td>`}<td><button type="button" class="lk gdel" data-j="${s.j}" aria-label="Tirar ${esc(s.label)}">Tirar</button></td></tr>`).join('')}</tbody></table></div>`:'';
-  const px=vis.length||L.length?used.filter(c=>R[c].rows&&R[c].noPx&&L.some(s=>s.co===c&&/^(Preço|P\/E|Capit|Retorno do fluxo)/.test(s.k))):[];
-  // o que se pode juntar
-  const t=E.q.trim().toLowerCase(), GR={}; for(const d of Object.values(defs)) if(!t||d.k.toLowerCase().includes(t)) (GR[d.g]=GR[d.g]||[]).push(d); const isFx=E.tab==='fx', has=k=>on.length>0&&on.every(c=>g.s.some(s=>s.co===c&&s.k===k));
-  const dataList=Object.entries(GR).map(([gr,A])=>`<div class="mut" style="font-size:12px">${gr}</div><div class="gpick">${A.map(d=>`<button type="button" class="b pp gdat${!isFx&&has(d.k)?' on':''}" data-k="${esc(d.k)}" ${isFx?'':`aria-pressed="${has(d.k)}"`}>${esc(d.k)}</button>`).join('')}</div>`).join('')||'<div class="mut">Nenhum dado com esse nome.</div>';
-  const own=Object.keys(St.own);
-  return pageHead('Super Tabela',{sub})+chips+`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(g.name)}</h2><div class="row" style="gap:12px;margin:0"><button type="button" class="lk" id="gren">Mudar nome</button><button type="button" class="lk" id="grm">Apagar</button></div></div>
-   <div class="row" style="gap:8px">${seg('Período',[['a','Anual'],['q','Trimestral']],g.q?'q':'a','gq')}${seg('Quanto mostrar',[['3','3 anos'],['5','5 anos'],['10','10 anos'],['99','Tudo']],String(g.n),'gn')}${seg('Escala',[['v','Valores'],['b','Base 100']],g.base?'b':'v','gb')}</div>
-   ${units.length?units.map(u=>grafPanel(u,vis.filter(s=>s.unit===u),K,g.q,units.length>1)).join(''):`<div class="mut" style="padding:24px 0">${L.length?(L.some(s=>/…$/.test(s.msg))?'A obter os dados…':'Nenhuma série com valores neste período.'):'Escolhe dados aqui em baixo para começar.'}</div>`}
-   ${table}${px.length?`<div class="mut" style="font-size:12px;margin-top:6px">Sem preço para ${esc(px.map(nm).join(', '))}: os múltiplos não aparecem.</div>`:''}</div>
-  <div class="card"><h2>Juntar ao gráfico</h2><div class="mut" style="font-size:12px">Empresas a que se aplica</div>${adder(on,all)}${used.filter(c=>R[c].msg&&on.includes(c)).map(c=>`<div class="mut" style="font-size:12px;margin-bottom:6px">${esc(nm(c))}: ${esc(R[c].msg)}</div>`).join('')}
-   ${seg('O que juntar',[['data','Dados'],['fx','Fórmula']],isFx?'fx':'data','gtab2')}
-   ${isFx?`<div style="margin-top:10px"><div class="row" style="gap:8px;align-items:flex-end"><div style="flex:1 1 180px"><label class="mut" for="gfn" style="font-size:12px;display:block">Nome</label><input id="gfn" maxlength="50" value="${esc(E.nm)}" placeholder="ex.: Regra dos 40" style="width:100%"></div><div><label class="mut" for="gff" style="font-size:12px;display:block">Mostrar como</label><select id="gff">${Object.entries(Graf.FORMATS).map(([k,l])=>`<option value="${k}" ${E.f===k?'selected':''}>${l}</option>`).join('')}</select></div></div>
-     <label class="mut" for="gfx" style="font-size:12px;display:block;margin-top:8px">Fórmula</label><textarea id="gfx" rows="2" maxlength="500" spellcheck="false" placeholder="ex.: cresc([Receitas]) + [Margem de fluxo livre]" style="width:100%">${esc(E.fx)}</textarea><div id="gprev" class="mut" style="font-size:13px;margin:4px 0 8px" aria-live="polite"></div>
-     <div class="row" style="gap:8px"><button type="button" class="b pri" id="gsave">Guardar e juntar</button>${own.length?`<span class="mut" style="font-size:12px">As minhas:</span>${own.map(k=>`<button type="button" class="b pp gown" data-k="${esc(k)}">${esc(k)}</button>`).join('')}`:''}${St.own[E.nm.trim()]?'<button type="button" class="lk" id="gowndel">Apagar esta fórmula</button>':''}</div>
-     <details style="margin:8px 0"><summary class="lk" style="display:inline-block">O que posso escrever</summary><div class="mut" style="font-size:13px">Os dados vão entre [ ], com + − * / ^, parêntesis e < >. As funções separam os valores com «;»:<br>${Object.values(Graf.FN).map(x=>esc(x[2])).join('<br>')}</div></details></div>`:''}
-   <input type="search" id="gq" value="${esc(E.q)}" placeholder="Procurar um dado" aria-label="Procurar um dado" style="width:100%;margin:10px 0"><div class="mut" style="font-size:12px;margin-bottom:6px">${isFx?'Toca num dado para o pôr na fórmula.':'Toca num dado para o pôr ou tirar do gráfico.'} ${g.s.length} de ${Graf.MAX} séries.</div><div id="gdl">${dataList}</div></div>
-  <div class="mut" style="font-size:12px">Fonte: contas entregues à SEC e preços do Yahoo, na moeda das contas de cada empresa. ${g.q?'Cada trimestre é o do calendário a que pertence a maior parte dos dias. O P/E e os outros múltiplos usam os últimos 12 meses.':'Cada ano é o ano fiscal da empresa e o preço é o do último dia desse ano.'}</div>`;
-}
-function bindGraf(D,on){
-  if(S.tab!=='invs'||S.sec.invs!=='graf') return;
-  const E=S.gE, St=grafs(), g=St.list.find(x=>x.id===S.gId), defs=Graf.defs(St.own), save=()=>{ S.settings.grafs=St; render(); return saveSettings(); };
-  const free=L=>[...Array(Graf.MAX).keys()].find(i=>!L.some(s=>s.c===i));
-  const join=k=>{ if(!g.cos.length){ toast('Escolhe pelo menos uma empresa'); return false; } const f=(defs[k]||{}).f; for(const co of g.cos){ if(g.s.some(s=>s.co===co&&s.k===k)) continue; const c=free(g.s); if(c==null){ toast(`Cada gráfico leva até ${Graf.MAX} séries. Tira uma para juntar outra.`); return true; } g.s.push(gser(co,k,f==='p'||f==='x'?'line':'bar',c)); } return true; };
-  const add=(name,co,L)=>{ const x={id:rid('g_'),name,q:false,n:5,base:false,cos:co?[co]:[],s:L.map(([k,t],i)=>gser(co,k,t,i))}; St.list.push(x); S.gId=x.id; return save(); };
-  on('.ggo','click',e=>{ S.gId=e.currentTarget.dataset.id; render(); });
-  on('.gtpl','click',e=>{ const t=GTPL[+e.currentTarget.dataset.i], co=S.gCo||[...grafCos(D).keys()][0]; add(t?t[0]:'O meu gráfico',co,t?t[1]:[]); });
-  on('#gnew','click',()=>{ const co=g&&g.cos[0]||[...grafCos(D).keys()][0]||''; const {q,m}=modal(`<h2>Novo gráfico</h2><label class="mut" for="gnn">Nome</label><input id="gnn" maxlength="60" placeholder="ex.: Comparar margens" style="width:100%;margin:2px 0 10px"><label class="mut" for="gnt">Começar com</label><select id="gnt" style="width:100%;margin:2px 0 10px"><option value="-1">Em branco</option>${GTPL.map(([n],i)=>`<option value="${i}">${n}</option>`).join('')}</select><div class="row" style="justify-content:flex-end;margin:12px 0 0"><button class="b" id="gnc">Cancelar</button><button class="b pri" id="gnok">Criar</button></div>`); m.querySelector('#gnn').focus();
-    q('#gnc','click',closeModal); q('#gnok','click',()=>{ const t=GTPL[+m.querySelector('#gnt').value], n=m.querySelector('#gnn').value.trim()||(t?t[0]:'O meu gráfico'); closeModal(); add(n,co,t?t[1]:[]); }); });
-  on('#gcof','submit',e=>{ e.preventDefault(); const v=$('#gcos').value.trim().toUpperCase(); if(!/^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(v)) return toast('Escreve o símbolo que a empresa tem nos EUA'); if(!g){ S.gCo=v; return render(); } if(!g.cos.includes(v)){ if(g.cos.length>=12) return toast('No máximo 12 empresas'); g.cos.push(v); } save(); });
-  on('.gco','click',e=>{ const c=e.currentTarget.dataset.co; if(!g){ S.gCo=c; return render(); } if(g.cos.includes(c)) g.cos=g.cos.filter(x=>x!==c); else g.cos.push(c); save(); });
-  if(!g) return;
-  on('#gren','click',()=>{ const {q,m}=modal(`<h2>Mudar o nome</h2><input id="gnn" maxlength="60" value="${esc(g.name)}" aria-label="Nome do gráfico" style="width:100%"><div class="row" style="justify-content:flex-end;margin:12px 0 0"><button class="b" id="gnc">Cancelar</button><button class="b pri" id="gnok">Guardar</button></div>`); m.querySelector('#gnn').focus(); q('#gnc','click',closeModal); q('#gnok','click',()=>{ g.name=m.querySelector('#gnn').value.trim().slice(0,60)||g.name; closeModal(); save(); }); });
-  on('#grm','click',()=>{ if(!confirm(`Apagar o gráfico «${g.name}»?`)) return; St.list=St.list.filter(x=>x!==g); S.gId=null; save(); });
-  on('.gq','click',e=>{ g.q=e.currentTarget.dataset.v==='q'; save(); }); on('.gn','click',e=>{ g.n=+e.currentTarget.dataset.v; save(); }); on('.gb','click',e=>{ g.base=e.currentTarget.dataset.v==='b'; save(); });
-  on('.goff','click',e=>{ const s=g.s[+e.currentTarget.dataset.j]; if(s.off) delete s.off; else s.off=true; save(); }); on('.gty','change',e=>{ g.s[+e.target.dataset.j].t=e.target.value; save(); }); on('.gdel','click',e=>{ g.s.splice(+e.currentTarget.dataset.j,1); save(); });
-  on('.gtab2','click',e=>{ E.tab=e.currentTarget.dataset.v; render(); });
-  on('#gq','input',e=>{ E.q=e.target.value; const p=e.target.selectionStart; render(); const i=$('#gq'); if(i){ i.focus(); i.setSelectionRange(p,p); } });
-  const fx=$('#gfx'), prev=()=>{ const el=$('#gprev'); if(!el) return; if(!E.fx.trim()){ el.textContent=''; return; } const bad=Graf.check(E.fx,defs,E.nm.trim()); if(bad){ el.textContent=bad+'.'; el.className='neg'; return; } el.className='mut';
-    const co=g.cos.find(c=>{ const x=grafRows(c,g.q); return x.rows; }), x=co&&grafRows(co,g.q); if(!x){ el.textContent='A fórmula está bem escrita.'; return; } const V=Graf.formula(x.rows,E.fx,null,defs,g.q); el.textContent=gname(x.name)+': '+x.rows.map((r,i)=>[r.k,V[i]]).slice(-4).map(([k,v])=>gper(k,g.q)+' '+gfmt(v,E.f)).join(' · '); };
-  if(fx){ prev(); on('#gfx','input',()=>{ E.fx=fx.value; prev(); }); on('#gfn','input',e=>{ E.nm=e.target.value; prev(); }); on('#gff','change',e=>{ E.f=e.target.value; prev(); });
-    on('.gown','click',e=>{ const k=e.currentTarget.dataset.k; E.nm=k; E.fx=St.own[k].s; E.f=St.own[k].f; render(); });
-    on('#gowndel','click',()=>{ const k=E.nm.trim(), n=St.list.filter(x=>x.s.some(s=>s.k===k)).length, u=Object.entries(St.own).find(([a,d])=>a!==k&&d.s.includes('['+k+']')); if(u) return toast(`A fórmula «${u[0]}» usa esta. Muda-a primeiro.`); if(!confirm(`Apagar a fórmula «${k}»?${n?` Sai também de ${n} ${n===1?'gráfico':'gráficos'}.`:''}`)) return; delete St.own[k]; for(const x of St.list) x.s=x.s.filter(s=>s.k!==k); E.nm=''; E.fx=''; save(); });
-    on('#gsave','click',()=>{ const k=E.nm.trim(), bad=!k?'Dá um nome à fórmula':/[\[\]]/.test(k)||(defs[k]&&!defs[k].own)?'Escolhe outro nome: este já é de um dado ou tem [ ]':Graf.check(E.fx,defs,k); if(bad) return toast(bad); if(!St.own[k]&&Object.keys(St.own).length>=60) return toast('No máximo 60 fórmulas'); St.own[k]={f:E.f,s:E.fx.trim()}; defs[k]={f:E.f}; join(k); save(); }); }
-  on('.gdat','click',e=>{ const k=e.currentTarget.dataset.k; if(E.tab==='fx'){ const a=fx.selectionStart, b=fx.selectionEnd, t='['+k+']'; fx.value=fx.value.slice(0,a)+t+fx.value.slice(b); E.fx=fx.value; fx.focus(); fx.setSelectionRange(a+t.length,a+t.length); return prev(); }
-    if(g.cos.length&&g.cos.every(c=>g.s.some(s=>s.co===c&&s.k===k))) g.s=g.s.filter(s=>!(s.k===k&&g.cos.includes(s.co))); else if(!join(k)) return; save(); });
-  document.querySelectorAll('.gscr').forEach(el=>{ el.scrollLeft=el.scrollWidth; });
 }
 // ---------- avisos dos preços-alvo (a verificação e o envio são do servidor: server/alerts.js) ----------
 const newAlerts=()=>((S.alerts&&S.alerts.log)||[]).filter(e=>!e.seen);
@@ -3275,6 +3173,8 @@ function go(tab,sec){
   render(); window.scrollTo(0,0);
 }
 window.addEventListener('popstate',()=>{ if(fromHash()){ S.dr={m:null,cat:null,sub:null,kind:null,from:null}; closePanel(); render(); } });
+UI_IC.gear=IC.def;
+const {vGraf,bindGraf,ctTable,ctRows,stYear,CTABS}=SuperTabela({S,$,esc,ico,api,toast,modal,closeModal,seg,pageHead,moreMenu,rid,render,saveSettings,download,bigN,wShown,loadCompany,secSym,contasGate,accKind,invSecs,symOf,wList});
 const svgIc=k=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
 const logoSvg=()=>{ const p=MealheiroUI.get(); return MealheiroLogo.svg(p.logo,p.logoCor,{k:.8}); };
 // barra lateral: destinos em cima, contas agrupadas com o saldo ao meio, Definições e utilizador no fundo

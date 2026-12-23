@@ -461,9 +461,10 @@ async function handleCompany(req, res, u, p, m, url) {
   if (p === 'company/contact' && m === 'PUT') { if (!u.admin) throw httpErr(403, 'Só um administrador define o contacto'); return send(res, 200, await sec().setContact((await readBody(req, 1024)).contact)); }
   if (p.startsWith('company/file/') && m === 'GET') return sendFiling(res, p.slice(13).split('/'));
   const G = k => url.searchParams.get(k) || '';
-  if (!['company', 'company/results', 'company/documents', 'company/transcript'].includes(p) || m !== 'GET') throw httpErr(404, 'Rota desconhecida');
+  if (!['company', 'company/results', 'company/documents', 'company/transcript', 'company/segments'].includes(p) || m !== 'GET') throw httpErr(404, 'Rota desconhecida');
   try {
     if (p === 'company/results') { const R = await sec().results(G('symbol')); return send(res, 200, { ...R, saved: await calls().saved(u.id, R.ticker), key: !!(await avKeyOf(u)) }); }
+    if (p === 'company/segments') return send(res, 200, await sec().segments(G('symbol')));
     if (p === 'company/documents') return send(res, 200, { docs: await sec().documents(G('symbol'), G('acc')) });
     if (p === 'company/transcript') return send(res, 200, await calls().transcript(u.id, await avKeyOf(u), G('symbol'), G('quarter')));
     return send(res, 200, await sec().company(G('symbol')));
@@ -568,7 +569,7 @@ async function handleApi(req, res, url) {
   }
   if (p === 'market/fx' && m === 'GET') {
     if (!CFG.yahoo) throw httpErr(503, 'As cotações do Yahoo estão desligadas neste servidor (YAHOO=off)');
-    try { return send(res, 200, { prices: await market().fx(url.searchParams.get('from') || '', url.searchParams.get('to') || '') }); }
+    try { return send(res, 200, { prices: await market().fx(url.searchParams.get('from') || '', url.searchParams.get('to') || '', url.searchParams.get('since')) }); }
     catch (e) { throw httpErr(/inválida/.test(e.message) ? 400 : 502, e.message); }
   }
   if (p === 'market/search' && m === 'GET') {

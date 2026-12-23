@@ -5,8 +5,9 @@
 const path = require('node:path');
 const fsp = require('node:fs/promises');
 const Fund = require('../public/fund.js');
+const Seg = require('./segmentos.js');
 
-const V = 2, DV = 1, MAX_FILE = 40e6, DAY = 864e5, TICKER_RE = /^[A-Z0-9][A-Z0-9.-]{0,9}$/;
+const V = 3, DV = 1, SV = 1, MAX_FILE = 40e6, DAY = 864e5, TICKER_RE = /^[A-Z0-9][A-Z0-9.-]{0,9}$/;
 const FILE_RE = /^\w[\w.-]*\.(html?|txt|pdf|jpe?g|png|gif)$/i;
 class SecError extends Error { constructor(msg, status = 502, extra) { super(msg); this.status = status; Object.assign(this, extra); } }
 
@@ -78,6 +79,18 @@ function create({ readJson, writeJson, dataDir, version = '', contact = '', base
       if (!docs.length) throw new SecError('Não encontrei documentos nesta entrega'); const o = { v: DV, cik: R.cik, docs, files: Fund.filingFiles(html) }; await writeJson(f, o); return o;
     });
   }
+  // receitas por segmento (ensaio): os últimos relatórios anuais, um a um. Cada relatório lido fica guardado
+  async function segments(ticker) {
+    const { s, cik } = await find(ticker);
+    return once('s' + cik, async () => {
+      const f = path.join(dir, cik + '-segmentos.json'), c = await readJson(f, null), have = c && c.v === SV; if (have && now() - c.at < DAY) return { ...Seg.merge(c.list.map(x => x.d)), n: c.list.length, ticker: s };
+      try {
+        const old = new Map(have ? c.list.map(x => [x.acc, x]) : []), list = [], R = Seg.reports(await get(`${data}/submissions/CIK${String(cik).padStart(10, '0')}.json`)); if (!R.length) throw new SecError('A SEC não tem relatórios anuais desta empresa que se consigam ler', 404);
+        for (const r of R) { if (old.has(r.acc)) { list.push(old.get(r.acc)); continue; } let xml = ''; try { xml = await get(`${www}/Archives/edgar/data/${cik}/${r.acc.replace(/-/g, '')}/${r.doc.replace(/\.html?$/i, '_htm.xml')}`, 'text'); } catch (e) { if (e.status !== 404) throw e; } list.push({ acc: r.acc, end: r.end, d: Seg.parse(xml) }); }
+        await writeJson(f, { v: SV, at: now(), list }); return { ...Seg.merge(list.map(x => x.d)), n: list.length, ticker: s };
+      } catch (e) { if (have) return { ...Seg.merge(c.list.map(x => x.d)), n: c.list.length, ticker: s, stale: true }; throw e; }
+    });
+  }
   const documents = async (ticker, acc) => (await filing(ticker, acc)).docs;
   // um ficheiro dessa entrega (o anexo ou uma imagem dele). Guarda-se da primeira vez que se abre e deixa de precisar da SEC
   async function file(ticker, acc, name) {
@@ -88,6 +101,6 @@ function create({ readJson, writeJson, dataDir, version = '', contact = '', base
       await fsp.mkdir(path.dirname(f), { recursive: true }); await fsp.writeFile(tmp, b); await fsp.rename(tmp, f); return b;
     });
   }
-  return { company, results, documents, file, facts, setContact, getContact };
+  return { company, results, documents, file, segments, facts, setContact, getContact };
 }
 module.exports = { create, SecError };

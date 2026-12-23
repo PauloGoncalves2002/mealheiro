@@ -10,6 +10,23 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.39.0 — 2026-12-23
+
+- **Super Tabela nova.** Procuras dados e empresas em duas caixas, e cada empresa pode ser escondida sem a tirares. Cada dado tem botões
+  para linha, barras, barras empilhadas, mediana, cor e eixo, valores no gráfico e esconder, e arrasta-se para mudar a ordem. Na legenda
+  muda-se só uma empresa. Tudo pode ficar num painel, com um eixo para cada unidade, ou separado por unidade, por dado ou por empresa.
+- **Período.** Uma barra para arrastar, e contas anuais, trimestrais ou dos últimos 12 meses. Os valores também se veem em % das receitas,
+  em variação face a um ano antes ou em base 100.
+- **103 dados**, em vez de 36: custos, juros, impostos, EBITDA, inventário, clientes, ativo e passivo corrente, solidez, crescimento e mais
+  múltiplos. As contas completas de cada empresa aparecem por baixo do gráfico, e tocar numa linha põe-na no gráfico. A aba «Contas» de cada
+  ativo tem a mesma tabela.
+- **Modelos de dados** para usar com qualquer empresa, os que vêm com a app e os teus.
+- **Moeda e exportar.** Os valores convertem-se para USD, EUR ou GBP. O gráfico sai em imagem PNG e a tabela em CSV, ou copiada.
+- **Segmentos (ensaio).** Nas contas completas, as receitas por segmento, produto e região, lidas dos relatórios anuais. Só aparecem as
+  divisões que somam as receitas declaradas. Falta confirmar os números com os relatórios.
+- Os gráficos e as fórmulas guardados passam para a página nova. As contas de cada empresa são pedidas outra vez à SEC, uma vez, por causa
+  dos dados novos.
+
 ## 0.38.0 — 2026-12-23
 
 - **Resultados das empresas.** A página de cada empresa cotada nos EUA tem uma aba nova, «Resultados», com um trimestre de cada vez: o
