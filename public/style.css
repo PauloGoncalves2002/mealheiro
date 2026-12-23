@@ -537,3 +537,14 @@ html[data-hide] .fin input,html[data-hide] .fval,html[data-hide] .fmsg b,html[da
 .fint th[scope=row]{position:sticky;left:0;background:var(--surface);text-align:left;font-weight:400;color:var(--t1);z-index:1}
 .fint thead th:first-child{position:sticky;left:0;background:var(--surface);z-index:1}
 @media (max-width:720px){.fint th[scope=row]{white-space:normal;min-width:110px;max-width:130px}}
+/* gráficos de empresas: seis cores por ordem fixa, escolhidas para se distinguirem também por quem não vê bem as cores */
+:root{--g0:#257de0;--g1:#f47230;--g2:#00b894;--g3:#f2a600;--g4:#ee7fac;--g5:#008a17}
+[data-mode="dark"]{--g0:#338ced;--g1:#e76624;--g2:#00a888;--g3:#d28e05;--g4:#e24d8b;--g5:#0aac23}
+.gsw{display:inline-block;width:11px;height:11px;border-radius:3px;flex:none}
+.gpick{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+.gpick .b{margin:0}
+.gtab td,.gtab th{white-space:nowrap}
+.gtab td:first-child,.gtab th:first-child{position:sticky;left:0;background:var(--surface);z-index:1}
+.gtab .gs{display:flex;align-items:center;gap:8px;text-align:left}
+.gtab .off{opacity:.5}
+@media (max-width:720px){.gtab .gs span:last-child{white-space:normal;min-width:110px;max-width:140px}}

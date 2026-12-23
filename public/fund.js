@@ -108,6 +108,7 @@
     for (const k of [...Object.keys(FLOW).filter(k => k !== 'cost'), 'eps']) r[k] = Q.every(q => q[k] != null) ? Q.reduce((s, q) => s + q[k], 0) : null;
     return F.derive(r);
   }
+  F.window = year4;   // os 12 meses que quatro trimestres seguidos fazem, ou null
   // múltiplos com o preço de uma ação (na moeda das contas)
   F.multiples = function (r, px) {
     const cap = r.sh > 0 && px > 0 ? px * r.sh : null, ev = cap == null ? null : cap + (r.debt || 0) - (r.cash || 0), pos = (a, b) => (b > 0 ? div(a, b) : null);
