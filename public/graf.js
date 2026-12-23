@@ -1,4 +1,4 @@
-// Gráficos de empresas (browser + Node): os dados que se podem desenhar e as fórmulas de quem usa. Sem dependências.
+// Super Tabela, antes «Gráficos de empresas» (browser + Node): os dados que se podem desenhar e as fórmulas de quem usa. Sem dependências.
 // As fórmulas são lidas aqui, sem executar código: [dados], números, + - * / ^ ( ) < > e as funções de FN.
 (function (root) {
   const G = {}, Fund = root.Fund || require('./fund.js'), has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
