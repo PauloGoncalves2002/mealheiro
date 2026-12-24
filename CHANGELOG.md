@@ -10,6 +10,12 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.51.0 — 2026-12-24
+
+- **Medição rápida no gráfico.** Shift + clique marca o início, mexes o rato e outro clique marca o fim. Vês a diferença de preço, a percentagem, as velas,
+  o tempo e o volume. Também podes arrastar com o Shift carregado. O clique seguinte, ou Esc, apaga a medição, que nunca fica guardada.
+- A ferramenta «Medir» da barra da esquerda ganhou as setas, o volume e, nas velas curtas, o tempo em horas e minutos.
+
 ## 0.50.1 — 2026-12-24
 
 - **Valor intrínseco disparatado em algumas empresas.** A McDonald's, por exemplo, entrega à SEC o número de ações em milhões, e a app lia-o como

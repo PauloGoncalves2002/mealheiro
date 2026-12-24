@@ -25,7 +25,7 @@
   let root, dlg, chart, K, H = null;            // H: o que a app dá em cada desenho (ver show)
   let St = null, saved = '', timer = 0;         // camadas, vista, favoritos e modelos; o que está guardado na conta
   let C = [], memo = new Map(), sel = null, hist = [], fut = [], hover = null, side = false, rev = 0, view = { tf: 'D', rg: '1A' }, legOpen = null, sig = '', push = null, want = null;
-  let axes = null, tool = null, draft = null, own = '', railOn = false;   // desenhos: escalas do preço, ferramenta, desenho a meio e ativo dos que estão na árvore
+  let axes = null, tool = null, draft = null, own = '', railOn = false, quick = null;   // desenhos: escalas do preço, ferramenta, desenho a meio e ativo dos que estão na árvore; quick: a medição de Shift + clique, { a, b, done }
   const live = new Map();
   try { const v = JSON.parse(localStorage.getItem(LOCAL) || '{}'); if (X.TF[v.tf]) view.tf = v.tf; if (v.rg === '' || v.rg in RANGES) view.rg = v.rg; if (X.INTRA[view.tf]) { want = { ...view }; view = { tf: 'D', rg: '1A' }; } if (typeof v.leg === 'boolean') legOpen = v.leg; } catch (_) {}
   const keepLocal = () => { try { localStorage.setItem(LOCAL, JSON.stringify({ ...(want || view), leg: legOpen })); } catch (_) {} };
@@ -161,7 +161,10 @@
     for (const t of L) { t.z = Math.max(y0, Math.min(low - 34, t.y - 9)); y0 = t.z + 19; const val = t.s || price(t.v); t.s = (narrow() ? [t.secret && H.hidden() ? t.t : val] : t.secret && H.hidden() ? [t.t] : [t.t, val].filter(Boolean)).join('  ') + (t.y < 0 ? ' ↑' : t.y > Ht ? ' ↓' : ''); }
     for (const t of L.slice().reverse()) { t.z = Math.min(t.z, m - 18); m = t.z - 1; }
     for (const t of L) { const w = x.measureText(t.s).width + 12; x.globalAlpha = 0.92; x.fillStyle = hex('surface'); x.fillRect(W - w - 3, t.z, w, 17); x.globalAlpha = 1; x.fillStyle = t.c; x.fillRect(W - 3, t.z, 3, 17); x.fillText(t.s, W - w + 3, t.z + 9); }
-    x.restore(); return true;
+    x.restore();
+    // a medição rápida fica por cima de tudo, também das etiquetas
+    if (top && quick) { const n = { ...X.MK.des('me', [quick.a, quick.b]), id: 'medir' }; x.save(); sketch(x, n, 1, () => { x.strokeStyle = hex(n.color); x.lineWidth = n.w; x.setLineDash([]); }, () => {}); x.restore(); }
+    return true;
   }
 
   // ---------- desenhos ----------
@@ -190,9 +193,12 @@
     if (n.t === 'hl') tag(n.pts[0].v, n.n === X.DRAW.hl[0] ? '' : n.n);
     if (n.t === 'tx') { const [q, y] = o.P[0]; x.font = `${n.size}px ${FT}`; const T = n.txt.split('\n'); n.txt.trim() ? T.forEach((t, i) => x.fillText(t, q + 4, y + (i + 0.5) * n.size * 1.25)) : 0; }
     if (me && o.box[2] > 0 && o.box[0] < W) {
-      const [p, q] = n.pts, up = q.v >= p.v, k = Math.abs(X.pos(C, view.tf, q) - X.pos(C, view.tf, p)), days = Math.round(Math.abs(Date.parse(q.d) - Date.parse(p.d)) / 864e5), T = [`${q.v < p.v ? '−' : '+'}${price(Math.abs(q.v - p.v))}  (${pct(p.v ? q.v / p.v - 1 : null)})`, `${num(Math.round(k), 0)} ${Math.round(k) === 1 ? 'vela' : 'velas'}, ${num(days, 0)} ${days === 1 ? 'dia' : 'dias'}`];
-      x.font = `600 12px ${FT}`; const w = Math.max(...T.map(t => x.measureText(t).width)) + 16, bx = Math.max(2, Math.min(W - w - 2, (o.box[0] + o.box[2]) / 2 - w / 2)), by = Math.max(2, Math.min(Ht - 42, up ? o.box[1] - 46 : o.box[3] + 6));
-      x.fillStyle = hex(up ? 'good' : 'bad'); x.fillRect(bx, by, w, 40); x.fillStyle = dark(x.fillStyle) ? '#ffffff' : '#0b0c0e'; x.textAlign = 'center'; T.forEach((t, i) => x.fillText(t, bx + w / 2, by + 12 + i * 17));
+      const [p, q] = n.pts, up = q.v >= p.v, i = X.pos(C, view.tf, p), j = X.pos(C, view.tf, q), k = Math.round(Math.abs(j - i)), vol = X.volume(C, i, j), T = [`${q.v < p.v ? '−' : '+'}${price(Math.abs(q.v - p.v))}  (${pct(p.v ? q.v / p.v - 1 : null)})`, `${j < i ? '−' : ''}${num(k, 0)} ${k === 1 ? 'vela' : 'velas'}, ${j < i ? '−' : ''}${X.span(p, q)}`, ...(vol ? ['Volume ' + big(vol)] : [])], h = T.length * 17 + 6, ink2 = hex(up ? 'good' : 'bad');
+      // as setas do meio dizem o sentido em que se mediu
+      const [[x1, y1], [x2, y2]] = o.P, mx = (x1 + x2) / 2, my = (y1 + y2) / 2, arrow = (a, b, c, d, dx, dy) => { x.moveTo(a, b); x.lineTo(c, d); if (Math.abs(c - a) + Math.abs(d - b) > 12) { x.moveTo(c - dx * 5 - dy * 4, d - dy * 5 - dx * 4); x.lineTo(c, d); x.lineTo(c - dx * 5 + dy * 4, d - dy * 5 + dx * 4); } };
+      x.strokeStyle = ink2; x.lineWidth = 1.5; x.beginPath(); arrow(x1, my, x2, my, Math.sign(x2 - x1), 0); arrow(mx, y1, mx, y2, 0, Math.sign(y2 - y1)); x.stroke();
+      x.font = `600 12px ${FT}`; const w = Math.max(...T.map(t => x.measureText(t).width)) + 16, bx = Math.max(2, Math.min(W - w - 2, (o.box[0] + o.box[2]) / 2 - w / 2)), by = Math.max(2, Math.min(Ht - h - 2, up ? o.box[1] - h - 6 : o.box[3] + 6));
+      x.fillStyle = ink2; x.fillRect(bx, by, w, h); x.fillStyle = dark(x.fillStyle) ? '#ffffff' : '#0b0c0e'; x.textAlign = 'center'; T.forEach((t, i) => x.fillText(t, bx + w / 2, by + 12 + i * 17));
     }
     if (on) { x.lineWidth = 2; x.strokeStyle = hex('s1'); x.fillStyle = hex('surface'); for (const [q, y] of o.P) { x.beginPath(); x.arc(q, y, 5, 0, 7); x.fill(); x.stroke(); } }
   }
@@ -210,7 +216,8 @@
   // volta a pintar sem refazer contas nem barras: chega para seguir o dedo ou o rato
   let raf2 = 0; const repaint = () => { cancelAnimationFrame(raf2); raf2 = requestAnimationFrame(() => chart.resize()); };
   const pick = id => { if (sel === id) return; sel = id; layers(); legend(); dbar(); repaint(); };
-  function setTool(t) { tool = t; draft = null; if (t) { if (isDes(sel)) sel = null; const n = X.DRAW[t][1]; say(n > 1 ? `${X.DRAW[t][0]}: marca ${n} pontos no gráfico.` : `${X.DRAW[t][0]}: carrega no gráfico.`); } else $('say').hidden = true; root.classList.toggle('desenha', !!t); layers(); bars(); dbar(); repaint(); }
+  const unmeasure = () => { if (!quick) return false; quick = null; root.classList.remove('mede'); repaint(); return true; };
+  function setTool(t) { tool = t; draft = null; unmeasure(); if (t) { if (isDes(sel)) sel = null; const n = X.DRAW[t][1]; say(n > 1 ? `${X.DRAW[t][0]}: marca ${n} pontos no gráfico.${t === 'me' && !narrow() ? ' Para uma medição que não fica guardada, usa Shift + clique.' : ''}` : `${X.DRAW[t][0]}: carrega no gráfico.`); } else $('say').hidden = true; root.classList.toggle('desenha', !!t); layers(); bars(); dbar(); repaint(); }
   const today = () => new Date().toISOString().slice(0, 10);
   function put(p) {
     draft = draft || { n: X.MK.des(tool, [], today()), pts: [] }; draft.pts.push(p); draft.cur = null; if (draft.pts.length < X.DRAW[tool][1]) return repaint();
@@ -221,10 +228,13 @@
     const k = $('k'); let g = null, stop = false;
     const xy = e => { const b = k.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }, inside = ([q, y]) => axes && C.length && q >= 0 && y >= 0 && q < axes.W && y < axes.Ht;
     // a biblioteca ouve o rato e o dedo depois disto: quando o gesto é de um desenho, não o recebe
-    const mute = e => { if (!stop) return; e.stopImmediatePropagation(); if (e.type === 'touchstart') e.preventDefault(); };
+    const mute = e => { if (!stop) return; e.stopImmediatePropagation(); if (e.type === 'touchstart' || e.shiftKey) e.preventDefault(); };
     k.addEventListener('mousedown', mute, true); k.addEventListener('touchstart', mute, { capture: true, passive: false });
     k.addEventListener('pointerdown', e => {
       stop = false; if (!e.isPrimary) { g = null; return; } if (e.button || !H) return; const p = xy(e), touch = e.pointerType !== 'mouse'; if (!inside(p)) return;
+      // medição rápida: Shift + clique marca o início, outro clique o fim (ou arrasta-se), e o seguinte apaga-a
+      if (quick && !quick.done) { quick.b = spot(...p); quick.done = true; stop = true; g = null; root.classList.remove('mede'); return repaint(); }
+      unmeasure(); if (e.shiftKey && !tool && !touch) { const a = spot(...p); quick = { a, b: a }; stop = true; g = { p, quick }; root.classList.add('mede'); return repaint(); }
       if (tool) { stop = true; g = { p, tool }; return put(spot(...p)); }
       const h = hit(...p, touch ? 14 : 6, touch); if (h && !locked(h.n.id) && (!touch || h.n.id === sel)) { stop = true; g = { p, id: h.n.id, i: h.i, pts: h.n.pts, px: shape(h.n).P }; pick(h.n.id); } else g = { p, tap: h ? h.n.id : '' };
     }, true);
@@ -233,6 +243,7 @@
       // uma janela que se abre por baixo do rato deixava a mira esquecida no gráfico
       if (hover != null && e.pointerType === 'mouse' && !g && !e.buttons && !k.contains(e.target)) { chart.executeAction('onCrosshairChange', null); hover = null; legend(); tip(0); }
       const p = xy(e), far = g && Math.hypot(p[0] - g.p[0], p[1] - g.p[1]) > 4;
+      if (quick && !quick.done) { if (inside(p)) { quick.b = spot(...p); repaint(); } return; }
       if (tool) { if (draft && inside(p)) { draft.cur = spot(...p); repaint(); } return; }
       if (!g) { if (e.pointerType === 'mouse') root.classList.toggle('sobre', k.contains(e.target) && inside(p) && !!hit(...p, 6)); return; }
       if (far) g.moved = true; if (!g.id || !g.moved) return; const n = isDes(g.id); if (!n) { g = null; return; }
@@ -244,9 +255,10 @@
     addEventListener('pointermove', move); addEventListener('pointercancel', () => { g = null; });
     addEventListener('pointerup', e => { const f = g; g = null; if (!f || !e.isPrimary) return; const p = xy(e);
       // arrastar de um ponto ao outro também serve para desenhar
+      if (f.quick) { if (quick === f.quick && Math.hypot(p[0] - f.p[0], p[1] - f.p[1]) > 12) { quick.done = true; root.classList.remove('mede'); } return; }
       if (f.tool) { if (tool && draft && Math.hypot(p[0] - f.p[0], p[1] - f.p[1]) > 12 && inside(p)) put(spot(...p)); return; }
       if (f.kept) { store(); return all(); } if (f.tap != null && !f.moved) { if (f.tap) pick(f.tap); else if (isDes(sel)) pick(null); } });
-    k.addEventListener('dblclick', e => { const p = xy(e), h = !tool && inside(p) && hit(...p, 6); if (h) { e.stopImmediatePropagation(); edit(h.n.id); } }, true);
+    k.addEventListener('dblclick', e => { const p = xy(e), h = !tool && !e.shiftKey && inside(p) && hit(...p, 6); if (h) { e.stopImmediatePropagation(); edit(h.n.id); } }, true);
   }
   // barra pequena do desenho escolhido
   function dbar() {
@@ -348,7 +360,7 @@
   const load = () => { C = intra() ? X.intra(raw.get(rawOf(view.tf)).rows, view.tf, St.view.ext) : X.bars(H.rows, view.tf); chart.setTimezone(intra() ? zone() : 'UTC'); chart.setStyles({ yAxis: { size: axisW() } }); memo = new Map(); hover = null; chart.setSymbol({ ticker: H.sym, pricePrecision: dec(), volumePrecision: 0 }); chart.setPeriod(intra() ? { type: /h/.test(view.tf) ? 'hour' : 'minute', span: parseInt(view.tf, 10) } : { type: { D: 'day', S: 'week', M: 'month' }[view.tf], span: 1 }); chart.resetData(); };
   let ask = 0;
   async function setTf(tf, rg) {
-    const me = ++ask, sym = H.sym; want = null;
+    const me = ++ask, sym = H.sym; want = null; unmeasure();
     // enquanto as velas não chegam fica o que lá estava
     if (intra(tf)) {
       const old = raw.get(rawOf(tf)); if (!old || Date.now() - old.fetched > 60e3) { say(`A pedir as velas de ${X.TF[tf]}…`);
@@ -571,7 +583,7 @@
     const top = `<b class="sym">${esc(H.sym)}</b>${b('cmp', 'plus', 'Comparar com outros ativos', 'aria-haspopup="dialog"')}<i></i><button type="button" data-t="tf" class="car" title="Velas de minutos e horas" aria-label="Velas de minutos e horas${intra() ? ': ' + X.TF[view.tf] : ''}" aria-haspopup="menu" aria-pressed="${intra()}">${intra() ? view.tf : 'min'}${svg('open')}</button>${['D', 'S', 'M'].map(k => `<button type="button" data-tf="${k}" aria-pressed="${k === view.tf}" aria-label="Velas de ${X.TF[k]}">${k}</button>`).join('')}<i></i>${b('type', typeNow(), 'Tipo de gráfico', 'aria-haspopup="menu"')}<i></i>${b('ind', 'fx', 'Indicadores', '', 'Indicadores')}${b('tpl', 'tpl', 'Modelos', 'aria-haspopup="menu"')}${b('tgt', 'alvo', 'Preços-alvo', '', 'Preços-alvo')}<i></i>${b('undo', 'undo', 'Desfazer', hist.length ? '' : 'disabled')}${b('redo', 'redo', 'Refazer', fut.length ? '' : 'disabled')}${n ? b('pen', 'pen', 'Desenhar', `aria-pressed="${railOn}"`) : ''}<span class="sp"></span>${b('lay', 'lay', 'Camadas', `aria-pressed="${side}"`)}${b('cfg', 'gear', 'Definições do gráfico')}${b('full', 'full', root.classList.contains('cheio') ? 'Sair do ecrã inteiro' : 'Ecrã inteiro', `aria-pressed="${root.classList.contains('cheio')}"`)}`;
     const bot = Object.keys(RANGES).map(k => `<button type="button" data-rg="${k}" aria-pressed="${k === view.rg}">${k}</button>`).join('') + `<span class="sp"></span>${outside() ? `<button type="button" data-v="ext" aria-pressed="${St.view.ext}" title="Mostrar a pré-abertura e o pós-fecho">Pré/pós</button>` : ''}<button type="button" data-v="all" aria-pressed="${!St.view.all}" title="A escala segue só o preço, e não as médias e os alvos">Só preço</button><button type="button" data-v="pct" aria-pressed="${St.view.pct}" title="Eixo em percentagem, desde a primeira vela que se vê" aria-label="Eixo em percentagem">%</button><button type="button" data-v="log" aria-pressed="${St.view.log}" title="Escala logarítmica">log</button>`;
     const G = X.des(T()), R = (k, ic, t, on, x) => `<button type="button" data-r="${k}" title="${t}" aria-label="${t}" aria-pressed="${!!on}" ${x || ''}>${svg(ic)}</button>`, none = G.c.length ? '' : 'disabled';
-    const rail = R('cur', 'cross', 'Mira', !tool) + RAIL.map((L, i) => { const t = L.includes(tool) ? tool : last[i]; return R('g' + i, t, L.length > 1 ? 'Linhas: ' + X.DRAW[t][0] : X.DRAW[t][0] + (KEY[t] ? ` (Alt+${KEY[t]})` : ''), L.includes(tool), L.length > 1 ? 'class="mo" aria-haspopup="menu"' : ''); }).join('') + '<i></i>' + R('mag', 'mag', 'Íman: prende os desenhos às velas', St.view.mag) + R('more', 'pen', 'Continuar a desenhar', St.view.more) + R('lock', 'lock', G.lock ? 'Desbloquear os desenhos' : 'Bloquear os desenhos', G.lock, none) + R('hide', G.on ? 'eye' : 'no', G.on ? 'Ocultar os desenhos' : 'Mostrar os desenhos', !G.on, none) + '<i></i>' + R('clear', 'del', 'Apagar os desenhos deste ativo', false, none);
+    const rail = R('cur', 'cross', 'Mira', !tool) + RAIL.map((L, i) => { const t = L.includes(tool) ? tool : last[i]; return R('g' + i, t, L.length > 1 ? 'Linhas: ' + X.DRAW[t][0] : X.DRAW[t][0] + (KEY[t] ? ` (Alt+${KEY[t]})` : t === 'me' ? ' (medição rápida: Shift + clique)' : ''), L.includes(tool), L.length > 1 ? 'class="mo" aria-haspopup="menu"' : ''); }).join('') + '<i></i>' + R('mag', 'mag', 'Íman: prende os desenhos às velas', St.view.mag) + R('more', 'pen', 'Continuar a desenhar', St.view.more) + R('lock', 'lock', G.lock ? 'Desbloquear os desenhos' : 'Bloquear os desenhos', G.lock, none) + R('hide', G.on ? 'eye' : 'no', G.on ? 'Ocultar os desenhos' : 'Mostrar os desenhos', !G.on, none) + '<i></i>' + R('clear', 'del', 'Apagar os desenhos deste ativo', false, none);
     $('rail').hidden = n && !railOn;
     for (const [k, h] of [['top', top], ['bot', bot], ['rail', rail]]) { const q = $(k); if (q.h === h) continue; q.h = h; const x = q.scrollLeft, f = q.contains(document.activeElement) && Object.entries(document.activeElement.dataset)[0]; q.innerHTML = h; q.scrollLeft = x; if (f) { const e = q.querySelector(`[data-${f[0]}="${f[1]}"]`); if (e) e.focus(); } }
   }
@@ -594,7 +606,7 @@
     document.addEventListener('pointerdown', e => { if (popBtn && !e.target.closest('.ppop') && !popBtn.contains(e.target)) shut(); });
     document.addEventListener('keydown', e => { if (!root.isConnected || dlg.open || document.querySelector('.modal') || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return; if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) back(fut, hist); else back(hist, fut); } const key = e.altKey && !e.ctrlKey && !e.metaKey && Object.keys(KEY).find(t => e.code === 'Key' + KEY[t]); if (key) { e.preventDefault(); return setTool(key); }
       if ((e.key === 'Delete' || e.key === 'Backspace') && isDes(sel) && !e.target.closest('.prow')) { e.preventDefault(); return del(sel); }
-      if (e.key === 'Escape') { if (popBtn) shut(); else if (tool) setTool(null); else if (isDes(sel)) pick(null); else if (root.classList.contains('cheio')) full(false); } });
+      if (e.key === 'Escape') { if (popBtn) shut(); else if (unmeasure()) return; else if (tool) setTool(null); else if (isDes(sel)) pick(null); else if (root.classList.contains('cheio')) full(false); } });
     addEventListener('pagehide', () => { if (timer) flush(); }); gestures(); dialogEvents();
   }
 
@@ -605,7 +617,7 @@
     // own() → as fórmulas da Super Tabela, saved (settings.chart), save(o), editTargets(), hidden(),
     // newTarget({ side, px, g }): abre os alvos com mais um, splitsAfter(dia): por quanto se dividiram as ações desde esse dia }
     show(host, o) {
-      if (!root) build(); const other = !H || H.sym !== o.sym, was = H; if (St) { stash(); if (other && tool) setTool(null); } H = o; const s = JSON.stringify(o.saved || null);
+      if (!root) build(); const other = !H || H.sym !== o.sym, was = H; if (St) { stash(); if (other) unmeasure(); if (other && tool) setTool(null); } H = o; const s = JSON.stringify(o.saved || null);
       // as definições mudaram noutra página (ou é a primeira vez)
       if (!St || (!timer && s !== saved)) { St = X.clean(o.saved); own = ''; saved = s; hist = []; fut = []; sel = null; nCmp = null; setAxis(); }
       if (own !== o.sym) { bring(o.sym); if (sel && !find(sel)) sel = null; } adjust();
@@ -618,6 +630,6 @@
       if (w && other) setTf(w.tf, w.rg);
     },
     // botão «voltar» da app de telemóvel: fecha o que estiver aberto por cima
-    back() { if (dlg && dlg.open) { dlg.close(); return true; } if (!root || !root.isConnected) return false; if (popBtn) { shut(); return true; } if (tool) { setTool(null); return true; } if (side && narrow()) { side = false; all(); return true; } if (root.classList.contains('cheio')) { full(false); return true; } return false; },
+    back() { if (dlg && dlg.open) { dlg.close(); return true; } if (!root || !root.isConnected) return false; if (popBtn) { shut(); return true; } if (unmeasure()) return true; if (tool) { setTool(null); return true; } if (side && narrow()) { side = false; all(); return true; } if (root.classList.contains('cheio')) { full(false); return true; } return false; },
   };
 })();

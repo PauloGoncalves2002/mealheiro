@@ -133,6 +133,13 @@
     if (p.d < a.d0) return (g(p.d) - g(a.d0)) * perDay(B, tf); if (p.d > b.d1) return z + (g(p.d) - g(b.d1)) * perDay(B, tf);
     const i = X.at(B, p.d); return X.INTRA[tf] ? X.dayOf(B, i) : i;
   };
+  // tempo entre dois pontos, por extenso: com horas e minutos nas velas curtas, em dias nas outras
+  X.span = function (p, q) {
+    const one = (n, a, b) => `${n.toLocaleString('pt-PT')} ${n === 1 ? a : b}`; if (!p.t || !q.t) return one(Math.round(Math.abs(Date.parse(q.d) - Date.parse(p.d)) / 864e5), 'dia', 'dias');
+    const m = Math.round(Math.abs(q.t - p.t) / 6e4), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60), k = m % 60; return [d ? one(d, 'dia', 'dias') : '', h ? h + ' h' : '', (k && !d) || !m ? k + ' min' : ''].filter(Boolean).join(' ') || one(d, 'dia', 'dias');
+  };
+  // volume das velas de uma posição à outra, com as duas
+  X.volume = (B, i, j) => { let s = 0; for (let k = Math.max(0, Math.round(Math.min(i, j))), z = Math.min(B.length - 1, Math.round(Math.max(i, j))); k <= z; k++) s += B[k].volume || 0; return s; };
   // o contrário: o ponto da posição i, que pode ficar fora das velas
   X.point = function (B, tf, i, v) {
     i = Math.round(i); const z = B.length - 1, t = X.INTRA[tf], from = i < 0 ? B[0] : B[z];

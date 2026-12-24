@@ -163,3 +163,9 @@ test('comparações e fórmulas guardadas: onde podem viver e o que se rejeita',
   assert.deepStrictEqual(o.map(p => [p.fam, p.c.map(n => n.k)]), [['price', ['candle', 'cmp', 'fx']], ['fx', ['fx']], ['fx', ['fx']], ['vol', ['vol']]]); assert.deepStrictEqual([o[0].c[1].sym, o[0].c[1].n, o[0].c[1].sc, o[1].c[0].f], ['^GSPC', 'S&P 500', 'pct', 'x']);
   assert.ok(Velas.fits('fx', 'fx') && Velas.fits('fx', 'price') && !Velas.fits('fx', 'val') && !Velas.fits('cmp', 'fx') && !Velas.fits('des', 'fx')); assert.deepStrictEqual(Velas.clean({ view: { pct: true, log: true } }).view.log, false);
 });
+test('medir: tempo por extenso e volume entre dois pontos', () => {
+  const t = Date.UTC(2026, 0, 5, 15), P = (m, d) => ({ d: d || '2026-01-05', t: t + m * 6e4 });
+  assert.deepStrictEqual([Velas.span(P(0), P(35)), Velas.span(P(125), P(0)), Velas.span(P(0), P(1440 + 185)), Velas.span(P(0), P(0)), Velas.span(P(0), P(2880))], ['35 min', '2 h 5 min', '1 dia 3 h', '0 min', '2 dias']);
+  assert.deepStrictEqual([Velas.span({ d: '2026-01-05' }, { d: '2026-01-06' }), Velas.span({ d: '2026-02-05' }, { d: '2026-01-05' })], ['1 dia', '31 dias']);
+  const B = [1, 2, 3].map(volume => ({ volume })); assert.deepStrictEqual([Velas.volume(B, 2, 1), Velas.volume(B, 0, 9), Velas.volume(B, 5, 7)], [5, 6, 0]);
+});
