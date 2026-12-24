@@ -144,7 +144,7 @@
     const H = (c, s, k, internal) => ({ category: c, sub: s, kind: k, ...(internal ? { internal: true } : {}) });
     if (DG_TAX.test(d)) return H('Finanças e Estado', 'Impostos e taxas', 'expense');
     if (DG_DIV.test(d)) return H('Investimentos', 'Dividendos', 'income');
-    if (DG_INT.test(d)) return amount >= 0 ? H('Investimentos', 'Juros', 'income') : H('Finanças e Estado', 'Comissões bancárias', 'expense');
+    if (DG_INT.test(d)) return amount >= 0 ? H('Investimentos', 'Juros', 'income') : H('Finanças e Estado', P.MARGIN, 'expense');
     if (DG_RES.test(d)) return H('Transferências', 'Internas', 'transfer', true);
     if (DG_TRADE.test(d)) return H('Transferências', 'Internas', 'transfer', true);
     if (DG_FEE.test(d)) return H('Finanças e Estado', 'Comissões bancárias', 'expense');
@@ -152,6 +152,15 @@
     if (DG_DEP.test(d) || DG_WD.test(d)) return H('Transferências', 'Internas', 'transfer');
     if (DG_MOVE.test(d) || oid) return H('Transferências', 'Internas', 'transfer', true);
     return null;
+  };
+  // Juros que uma corretora cobra pelo dinheiro emprestado (margem). Vale para qualquer conta de investimento (t.broker) e para as
+  // linhas com categoria sugerida pelo leitor, que antes iam para «Comissões bancárias». c = classificação automática; devolve
+  // o próprio c se não houver nada a mudar. Uma regra do utilizador que apanhe o movimento ganha.
+  P.MARGIN = 'Juros da margem';
+  P.marginClass = function (t, c) {
+    if (!(t.amount < 0) || t.isin || !(t.hint || t.broker) || !DG_INT.test(t.desc || '') || DG_TAX.test(t.desc) || DG_DIV.test(t.desc)) return c;
+    if (t.hint ? c.sub !== 'Comissões bancárias' : c.category !== 'Outros' || c.sub !== 'Sem categoria') return c;
+    return { ...c, category: t.hint ? c.category : 'Finanças e Estado', sub: P.MARGIN, kind: 'expense' };
   };
   // movimento interno da corretora: marcado ao importar, ou uma ordem (tem id de ordem) classificada como transferência
   P.brokerInternal = t => t.kind === 'transfer' && !!((t.hint && t.hint.internal) || (t.src === 'dgacc' && t.orderId));

@@ -18,7 +18,7 @@
   ];
   // sugestões por omissão, pelo nome da subcategoria (em qualquer categoria de despesa)
   T.SUGGEST = {
-    't-ess': ['Supermercado', 'Internet e telemóvel', 'Seguros', 'Comissões bancárias', 'Impostos e taxas', 'Farmácia', 'Veterinário', 'Combustível', 'Portagens e estacionamento', 'Renda ou prestação', 'Água, luz e gás'],
+    't-ess': ['Supermercado', 'Internet e telemóvel', 'Seguros', 'Comissões bancárias', 'Juros da margem', 'Impostos e taxas', 'Farmácia', 'Veterinário', 'Combustível', 'Portagens e estacionamento', 'Renda ou prestação', 'Água, luz e gás'],
     't-util': ['Software e alojamento', 'Eletrónica', 'Roupa', 'Casa e bricolage', 'Doações'],
     't-extra': ['Restaurantes e cafés', 'Videojogos', 'Streaming e media', 'Café em casa', 'Saídas', 'Entregas'],
   };
