@@ -3,6 +3,7 @@
 // É uma cópia da lógica de public/app.js (condTest, compile, classify, accOfRow): quem mudar uma, muda a outra.
 
 const Tags = require('../public/tags.js');
+const P = require('../public/parsers.js');
 
 const SEP = '\t', OUT = 'Outros', NOCAT = 'Sem categoria';
 const KINDS = { income: 'Rendimento', expense: 'Despesa', transfer: 'Transf. própria', pass: 'Terceiros (neutro)' };
@@ -57,9 +58,9 @@ const ruleRes = (r, t) => ({ category: r.category, sub: r.sub || '', kind: r.kin
 const compileAll = st => (st.rules || []).map((r, i) => compile(r, i)).filter(Boolean);
 function byRules(rules, t) {
   // categoria sugerida pelo leitor (Extrato de conta da DEGIRO): ganha às regras, como na app
-  if (t.hint) return { category: t.hint.category, sub: t.hint.sub || '', kind: t.hint.kind, rule: null };
+  if (t.hint) return P.marginClass(t, { category: t.hint.category, sub: t.hint.sub || '', kind: t.hint.kind, rule: null });
   const r = rules.find(x => x.category && x.test(t));
-  return r ? { ...ruleRes(r, t), rule: r.idx } : { category: OUT, sub: NOCAT, kind: t.amount > 0 ? 'income' : 'expense', rule: null };
+  return r ? { ...ruleRes(r, t), rule: r.idx } : P.marginClass(t, { category: OUT, sub: NOCAT, kind: t.amount > 0 ? 'income' : 'expense', rule: null });
 }
 
 // contas
@@ -84,7 +85,8 @@ function movements(st, batches) {
     const a = accOfRow(st, r0), r = a ? { ...r0, rawAccount: r0.account, account: a.name, acc: a.id } : { ...r0 };
     if (r.needFx) { const v = toBase(st, r.amountCcy, r.ccyOrig); if (v != null) r.amount = Math.round(v * 100) / 100; }
     if (a && a.ccy && a.ccy !== baseCcy(st)) { const k = toBase(st, 1, a.ccy) ?? 1; r.ccy = a.ccy; r.amountOrig = r.amount; r.amount = Math.round(r.amount * k * 100) / 100; }
-    const o = ov[r.id];
+    if (a && a.kind === 'invest') r.broker = true;
+    const o0 = ov[r.id], o = o0 && o0.auto ? P.marginClass(r, { ...o0, sub: o0.sub || '' }) : o0;
     const c = o ? { category: o.category, sub: o.sub || '', kind: o.kind, how: o.auto ? 'auto' : 'manual' } : { ...byRules(rules, r), how: 'pending' };
     const t = { ...r, category: c.category, sub: c.sub, kind: c.kind, how: c.how };
     if (!o) t.ruleTags = Tags.fromRules(st, rules, r);

@@ -10,6 +10,14 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.56.0 — 2026-12-24
+
+- **Margem como dívida.** Quando o saldo de uma conta de investimento fica negativo, é dinheiro emprestado pela corretora e passa a aparecer em «Dívidas»,
+  também nos meses passados do gráfico do Património. Vale para qualquer corretora. O património líquido não muda: antes a margem encolhia os
+  investimentos (ou a liquidez).
+- **Juros da margem.** Os juros que a corretora cobra têm uma subcategoria própria em «Finanças e Estado» e são descontados no lucro total em
+  Investimentos › Carteira › Desempenho. Os que já estavam em «Comissões bancárias» por classificação automática mudam sozinhos; os que puseste à mão ficam.
+
 ## 0.55.1 — 2026-12-24
 
 - **Sincronização dos bancos:** o que mudavas na app enquanto um banco sincronizava já não se perde, incluindo a conta criada ao ligar outro banco.

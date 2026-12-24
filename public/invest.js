@@ -297,16 +297,19 @@
     for (const x of divList || []) if (!accIds || has(x.acc)) F.push([x.date, x.gross + x.tax]);
     return F;
   };
-  // desempenho: lucro/prejuízo desdobrado (mais-valias realizadas e por realizar, dividendos líquidos, comissões) e TIR
+  // desempenho: lucro/prejuízo desdobrado (mais-valias realizadas e por realizar, dividendos líquidos, juros da margem, comissões) e TIR
   I.performance = function (st, dg, movs, opt) {
     const td = (opt && opt.today) || new Date().toISOString().slice(0, 10), accIds = opt && opt.accs;
     const P = I.portfolio(st, dg, { today: td }); let pos = P.positions; if (accIds) pos = pos.filter(x => accIds.includes(x.acc));
     const D = I.dividends(movs, { accs: accIds }), sumN = f => pos.reduce((s, x) => s + (f(x) || 0), 0);
     const open = pos.filter(x => x.open), val = sumN(x => x.open ? (x.val != null ? x.val : x.cost) : 0);
     const F = I.flows(st, dg, D.list, accIds); if (val > 0) F.push([td, val]);
+    // juros da margem: o que as corretoras cobraram pelo dinheiro emprestado (negativo)
+    const inv = new Set((st.accounts || []).filter(a => a.kind === 'invest').map(a => a.id)); let interest = 0;
+    for (const t of movs || []) if (inv.has(t.acc) && (!accIds || accIds.includes(t.acc))) for (const p of t.parts && t.parts.length ? t.parts : [t]) if (p.sub === 'Juros da margem') interest += p.amount;
     const real = sumN(x => x.real), unreal = sumN(x => x.unreal), fees = sumN(x => x.fees);
     return { base: P.base, value: val, unpriced: open.filter(x => x.val == null).length, cost: sumN(x => x.open ? x.cost : 0), bought: sumN(x => x.bought),
-      real, unreal, dividends: D.net, divGross: D.gross, divTax: D.tax, fees, total: real + unreal + D.net, xirr: I.xirr(F), since: F.reduce((d, f) => (!d || f[0] < d ? f[0] : d), null), flows: F.length, positions: pos, div: D };
+      real, unreal, dividends: D.net, divGross: D.gross, divTax: D.tax, fees, interest, total: real + unreal + D.net + interest, xirr: I.xirr(F), since: F.reduce((d, f) => (!d || f[0] < d ? f[0] : d), null), flows: F.length, positions: pos, div: D };
   };
   // alocação das posições abertas: por título, tipo, conta e moeda (valor e peso; sem preço conta pelo custo).
   // `cash` é o dinheiro parado nas contas: só entra na divisão por tipo, junto com o mercado monetário

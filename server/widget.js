@@ -31,8 +31,10 @@ function accountValues(st, movs, P) {
     // sem cotação, uma posição da DEGIRO conta pelo custo, como na página
     if (kind === 'invest') for (const x of P.positions) if (x.open && x.acc === a.id) parts.push(x.val == null && x.src === 'degiro' ? x.cost : x.val);
     const valor = r2(parts.reduce((s, v) => s + (v || 0), 0));
-    const liquidez = kind === 'cash' ? valor : kind === 'invest' && Invest.cashIsLiquid(st) ? r2((cash[a.id] || 0) + P.positions.reduce((s, x) => s + (x.open && x.acc === a.id && x.cls === 'cash' ? x.val ?? (x.src === 'degiro' ? x.cost : 0) : 0), 0)) : 0;
-    return { id: a.id, nome: a.name, tipo: kind, valor, liquidez, escondida: !!a.hidden };
+    const liquidez = kind === 'cash' ? valor : kind === 'invest' && Invest.cashIsLiquid(st) ? r2(Math.max(0, cash[a.id] || 0) + P.positions.reduce((s, x) => s + (x.open && x.acc === a.id && x.cls === 'cash' ? x.val ?? (x.src === 'degiro' ? x.cost : 0) : 0), 0)) : 0;
+    // saldo negativo numa corretora: dinheiro emprestado, que conta nas dívidas e não nos investimentos
+    const margem = kind === 'invest' ? r2(Math.min(0, cash[a.id] || 0)) : 0;
+    return { id: a.id, nome: a.name, tipo: kind, valor, liquidez, margem, escondida: !!a.hidden };
   });
 }
 
@@ -52,10 +54,10 @@ function summary({ settings, batches, quotes = {}, avisos = [], today }) {
   const W = Array.isArray(st.watchlist) ? st.watchlist : [];
   return {
     moeda: R.baseCcy(st), data: hoje, atualizado: new Date().toISOString(),
-    patrimonio: soma(contas, a => a.valor), contas: contas.map(({ escondida, liquidez, ...a }) => a),
+    patrimonio: soma(contas, a => a.valor), contas: contas.map(({ escondida, liquidez, margem, ...a }) => a),
     mes: { mes, despesas: soma(doMes.filter(t => t.kind === 'expense'), t => -t.amount), rendimentos: soma(doMes.filter(t => t.kind === 'income'), t => t.amount),
       categorias: Object.entries(cat).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([nome, v]) => ({ nome, valor: r2(v) })) },
-    investimentos: abertas.length ? { valor: r2((soma(contas.filter(a => a.tipo === 'invest'), a => a.valor - a.liquidez) || 0) + (soma(P.positions.filter(x => x.open && x.acc == null && !(x.cls === 'cash' && Invest.cashIsLiquid(st))), x => x.val ?? x.cost) || 0)), dia: antes > 0 ? r2(ganho) : null, dia_pct: antes > 0 ? pc(ganho / antes) : null,
+    investimentos: abertas.length ? { valor: r2((soma(contas.filter(a => a.tipo === 'invest'), a => a.valor - a.liquidez - a.margem) || 0) + (soma(P.positions.filter(x => x.open && x.acc == null && !(x.cls === 'cash' && Invest.cashIsLiquid(st))), x => x.val ?? x.cost) || 0)), dia: antes > 0 ? r2(ganho) : null, dia_pct: antes > 0 ? pc(ganho / antes) : null,
       posicoes: abertas.slice().sort((a, b) => (b.val || 0) - (a.val || 0)).slice(0, 6).map(x => ({ nome: x.name, simbolo: x.symbol || '', valor: r2(x.val), dia_pct: day(x.symbol) ? pc(day(x.symbol).day) : null })) } : null,
     watchlist: W.slice(0, 8).map(w => { const d = quotes[w.sym] && Invest.watchStats(quotes[w.sym].prices); return { simbolo: w.sym, nome: w.name || w.sym, moeda: (quotes[w.sym] || {}).currency || w.ccy || '', preco: d ? d.last : null, dia_pct: d ? pc(d.day) : null }; }),
     sem_categoria: movs.filter(t => t.category === R.OUT && t.sub === R.NOCAT && t.how !== 'manual').length,

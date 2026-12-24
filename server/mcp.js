@@ -133,7 +133,7 @@ const TOOLS = [
     description: 'Pede ao Yahoo Finance os preços de hoje das posições abertas da DEGIRO e guarda-os (como o botão «Atualizar cotações» da app). Devolve quantas ficaram com preço e as que falharam.',
     inputSchema: S.obj({}) },
   { name: 'desempenho', ro: true, title: 'Desempenho da carteira',
-    description: 'De onde vem o resultado da carteira: mais-valias realizadas e por realizar, dividendos líquidos (brutos e impostos retidos), comissões, o total e a TIR anual (XIRR, com compras, vendas, dividendos e o valor de hoje). Valores na moeda base.',
+    description: 'De onde vem o resultado da carteira: mais-valias realizadas e por realizar, dividendos líquidos (brutos e impostos retidos), juros da margem (o que a corretora cobrou pelo dinheiro emprestado, já descontado no total), comissões, o total e a TIR anual (XIRR, com compras, vendas, dividendos e o valor de hoje). Valores na moeda base.',
     inputSchema: S.obj({ conta: S.str('Só esta conta de investimento (nome ou id).') }) },
   { name: 'alocacao', ro: true, title: 'Alocação da carteira',
     description: 'Como está distribuída a carteira (posições abertas): por título, por classe (security = ações, etf = ETF e fundos, cash = dinheiro, crypto, metal), por conta e por moeda, com valor e peso em %. O cash junta o dinheiro parado nas contas de investimento (dinheiro_na_conta) e os ETF de mercado monetário; esse dinheiro parado só entra em por_classe, não no total nem nas outras divisões. Sem preço, uma posição conta pelo custo.',
@@ -633,14 +633,16 @@ function create(ctx) {
   H.desempenho = async (u, a) => {
     const d = await load(u), st = d.st, X = Invest.performance(st, dgRows(d.batches), R.movements(st, d.batches), { accs: accIdsOf(st, a.conta) });
     return { moeda_base: X.base, valor: r2(X.value), custo: r2(X.cost), comprado_total: r2(X.bought), mais_valias_realizadas: r2(X.real), mais_valias_por_realizar: r2(X.unreal),
-      dividendos_liquidos: r2(X.dividends), dividendos_brutos: r2(X.divGross), impostos_retidos: r2(X.divTax), comissoes: r2(X.fees), total: r2(X.total),
+      dividendos_liquidos: r2(X.dividends), dividendos_brutos: r2(X.divGross), impostos_retidos: r2(X.divTax), juros_margem: r2(X.interest), comissoes: r2(X.fees), total: r2(X.total),
       total_pct_do_comprado: X.bought > 0 ? pc(X.total / X.bought) : null, tir_anual_pct: pc(X.xirr), posicoes_sem_preco: X.unpriced,
       notas: 'As comissões já estão descontadas nas mais-valias. Sem preço, uma posição conta pelo custo. A TWR e a comparação com um índice estão na app (Investimentos › Carteira › Desempenho), porque precisam das cotações diárias.' };
   };
   H.alocacao = async (u, a) => {
     const d = await load(u), st = d.st, ids = accIdsOf(st, a.conta); let P = Invest.portfolio(st, dgRows(d.batches)).positions; if (ids) P = P.filter(x => ids.includes(x.acc));
     const parado = Widget.accountCash(st, R.movements(st, d.batches)), dinheiro = (st.accounts || []).filter(x => x.kind === 'invest' && (!ids || ids.includes(x.id))).reduce((s, x) => s + (parado[x.id] || 0), 0);
-    const A = Invest.allocation(P, dinheiro), o = L => L.map(x => ({ nome: x.k, valor: r2(x.val), peso_pct: pc(x.w) }));
+    // uma conta com saldo negativo (margem) não tira dinheiro às outras
+    const margem = (st.accounts || []).filter(x => x.kind === 'invest' && (!ids || ids.includes(x.id))).reduce((s, x) => s - Math.min(0, parado[x.id] || 0), 0);
+    const A = Invest.allocation(P, dinheiro + margem), o = L => L.map(x => ({ nome: x.k, valor: r2(x.val), peso_pct: pc(x.w) }));
     return { moeda_base: R.baseCcy(st), total: r2(A.total), dinheiro_na_conta: r2(dinheiro), por_titulo: o(A.byTitle), por_classe: o(A.byClass), por_conta: o(A.byAccount), por_moeda: o(A.byCcy) };
   };
   const FIRE_ARGS = { investido: 'inv', investe_por_mes: 'monthly', gasta_por_mes: 'spend', parar_aos: 'goal', outros_rendimentos_mes: 'other', pensao_mes: 'pension', idade_pensao: 'pensionAge', rentabilidade: 'ret', rentabilidade_depois: 'retAfter', custos: 'fee', inflacao: 'infl', taxa_levantamento: 'swr', imposto: 'tax', idade_final: 'endAge', ganho_tempo_parcial_mes: 'part' };
@@ -805,7 +807,7 @@ function create(ctx) {
       let ov;
       if (m.categoria) { const [c, s, cc] = resolveCat(st, m.categoria, m.subcategoria, false); ov = { category: c, sub: s, kind: m.tipo || kindFor(cc, s, amount) }; }
       else if (m.tipo) { const ck = m.tipo === 'transfer' ? ['Transferências', 'Internas'] : m.tipo === 'pass' ? ['Transferências', 'De terceiros'] : [R.OUT, R.NOCAT]; ov = { category: ck[0], sub: ck[1], kind: m.tipo }; }
-      else { const r = R.byRules(rules, { ...row, account: acc.name }); ov = { category: r.category, sub: r.sub, kind: r.kind, auto: true }; }
+      else { const r = R.byRules(rules, { ...row, account: acc.name, broker: acc.kind === 'invest' }); ov = { category: r.category, sub: r.sub, kind: r.kind, auto: true }; }
       const rt = Tags.fromRules(st, rules, { ...row, account: acc.name }); if (Object.keys(rt).length) Tags.setRule(st, id, rt);
       b.rows.push(row); st.overrides[id] = ov; ids.push({ id, categoria: ov.category, subcategoria: ov.sub, tipo: ov.kind });
     }
