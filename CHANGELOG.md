@@ -10,6 +10,10 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.55.1 — 2026-12-24
+
+- **Sincronização dos bancos:** o que mudavas na app enquanto um banco sincronizava já não se perde, incluindo a conta criada ao ligar outro banco.
+
 ## 0.55.0 — 2026-12-24
 
 - **Gráficos em anel.** Mostram as partes de um total no Resumo (despesas por categoria), nas Despesas (por categoria ou por etiqueta), nos
