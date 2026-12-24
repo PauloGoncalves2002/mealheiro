@@ -5,6 +5,7 @@
 const path = require('node:path');
 const crypto = require('node:crypto');
 const Invest = require('../public/invest.js');
+const I18n = require('./i18n.js');
 
 const HOURS = [1, 3, 6, 12, 24], MAX_LOG = 50, RETRY_MS = 24 * 3600e3;
 const DEF = { on: false, every: 1, buy: true, sell: true, enter: true, leave: true, gap: 1, phone: true, ntfy: { on: false, url: 'https://ntfy.sh', topic: '', token: '' }, discord: { on: false, url: '' } };
@@ -71,10 +72,12 @@ function create({ readJson, writeJson, userDir, loadState, watch, facts = async 
     discord: (c, m) => post(c.discord.url, { content: `**${m.title}**\n${m.body}`, allowed_mentions: { parse: [] } }),
   };
   // envia o que falta; o que falhar tenta-se outra vez nas verificações seguintes, durante um dia
-  async function deliver(x) {
+  // l: a língua escolhida na conta
+  const langOf = settings => I18n.pick(((settings || {}).ui || {}).lang), said = (m, l) => ({ title: I18n.msg(l, m.title), body: I18n.msg(l, m.body) });
+  async function deliver(x, l) {
     for (const e of x.log.slice().reverse()) for (const ch of (e.pending || []).slice()) {
       if (!x.cfg[ch].on || now() - Date.parse(e.at) > RETRY_MS) { e.pending = e.pending.filter(c => c !== ch); continue; }
-      try { await SEND[ch](x.cfg, texts(e)); e.pending = e.pending.filter(c => c !== ch); e.failed = (e.failed || []).filter(c => c !== ch); }
+      try { await SEND[ch](x.cfg, said(texts(e), l)); e.pending = e.pending.filter(c => c !== ch); e.failed = (e.failed || []).filter(c => c !== ch); }
       catch (err) { e.failed = [...new Set([...(e.failed || []), ch])]; x.error = `${ch === 'ntfy' ? 'O ntfy' : 'O Discord'} ${err.message}. Tento outra vez na próxima verificação.`; }
     }
   }
@@ -93,7 +96,7 @@ function create({ readJson, writeJson, userDir, loadState, watch, facts = async 
     x.state = r.state; x.last = at;
     x.log = [...r.events.map(e => ({ id: crypto.randomBytes(6).toString('hex'), at, ...e, pending: ['ntfy', 'discord'].filter(c => x.cfg[c].on) })), ...x.log].slice(0, MAX_LOG);
     // grava antes de enviar: se o servidor parar a meio, não repete os avisos todos
-    await writeJson(file(u.id), x); await deliver(x); await writeJson(file(u.id), x);
+    await writeJson(file(u.id), x); await deliver(x, langOf(settings)); await writeJson(file(u.id), x);
     return pub(x);
   });
   const setConfig = (u, b) => lock(u.id, async () => {
@@ -105,13 +108,13 @@ function create({ readJson, writeJson, userDir, loadState, watch, facts = async 
   async function test(u, b) {
     const ch = b && b.channel; if (!Object.hasOwn(SEND, ch)) throw new AlertError('Canal desconhecido');
     const { cfg } = await load(u.id); if (!(ch === 'ntfy' ? cfg.ntfy.topic : cfg.discord.url)) throw new AlertError('Falta configurar este canal');
-    try { await SEND[ch](cfg, { title: 'Aviso de teste do Mealheiro', body: 'Os avisos dos preços-alvo chegam aqui.' }); } catch (e) { throw new AlertError((ch === 'ntfy' ? 'O ntfy ' : 'O Discord ') + e.message, 502); }
+    try { await SEND[ch](cfg, said({ title: 'Aviso de teste do Mealheiro', body: 'Os avisos dos preços-alvo chegam aqui.' }, langOf((await loadState(u)).settings))); } catch (e) { throw new AlertError((ch === 'ntfy' ? 'O ntfy ' : 'O Discord ') + e.message, 502); }
     return { ok: true };
   }
   // para a app de telemóvel: os avisos dos últimos 3 dias (ela sabe quais já mostrou)
-  async function forPhone(u) {
+  async function forPhone(u, settings) {
     const x = await load(u.id); if (!x.cfg.on || !x.cfg.phone) return [];
-    return x.log.filter(e => now() - Date.parse(e.at) < 3 * 864e5).map(e => { const t = texts(e); return { id: e.id, titulo: t.title, texto: t.body }; });
+    return x.log.filter(e => now() - Date.parse(e.at) < 3 * 864e5).map(e => { const t = said(texts(e), langOf(settings)); return { id: e.id, titulo: t.title, texto: t.body }; });
   }
   // o que fica quando o utilizador apaga ou restaura os dados: só as definições
   const keep = async uid => { const x = await readJson(file(uid), null); return x && x.cfg ? () => writeJson(file(uid), { cfg: x.cfg }) : async () => {}; };

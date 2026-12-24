@@ -11,6 +11,7 @@ const Market = require('./market.js');
 const MCP = require('./mcp.js');
 const Banks = require('./banks.js');
 const Widget = require('./widget.js');
+const I18n = require('./i18n.js');
 const Alerts = require('./alerts.js');
 const Sec = require('./sec.js');
 const Calls = require('./calls.js');
@@ -201,7 +202,7 @@ async function deviceWidget(req, res) {
   // as cotações vêm da cache do servidor; se o Yahoo demorar, o widget segue sem as variações do dia
   if (syms.length) { let t; quotes = await Promise.race([market().watch({ items: syms.map(symbol => ({ symbol })) }).then(r => r.items).catch(() => ({})), new Promise(r => { t = setTimeout(r, 8000, {}); })]); clearTimeout(t); }
   const avisos = CFG.banks ? await banks().warnings(x.u) : [];
-  return send(res, 200, { ...Widget.summary({ settings, batches, quotes, avisos }), alvos: CFG.yahoo ? await alerts().forPhone(x.u) : [], utilizador: x.u.username, versao: VERSION });
+  return send(res, 200, { ...Widget.summary({ settings, batches, quotes, avisos }), alvos: CFG.yahoo ? await alerts().forPhone(x.u, settings) : [], utilizador: x.u.username, versao: VERSION });
 }
 
 // limite simples de tentativas de login por IP
@@ -215,9 +216,9 @@ function addFail(ip) { const f = FAILS.get(ip); if (!f || Date.now() - f.t > 15 
 // ---------- HTTP ----------
 function httpErr(status, msg) { const e = new Error(msg); e.status = status; return e; }
 function send(res, status, body, headers = {}) {
-  const isJson = typeof body !== 'string' && !Buffer.isBuffer(body);
+  const isJson = typeof body !== 'string' && !Buffer.isBuffer(body), lang = body && body.batches ? 'pt' : res.lang;
   res.writeHead(status, { 'Content-Type': isJson ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
-  res.end(isJson ? JSON.stringify(body) : body);
+  res.end(isJson ? I18n.json(lang, body) : body);
 }
 function readBody(req, limit = CFG.maxBody) {
   return new Promise((resolve, reject) => {
@@ -248,9 +249,16 @@ async function print(file) {
   const mtime = (await fsp.stat(file)).mtimeMs, c = PRINTS.get(file); if (c && c.mtime === mtime) return c.v;
   const v = crypto.createHash('sha256').update(await fsp.readFile(file)).digest('hex').slice(0, 10); PRINTS.set(file, { mtime, v }); return v;
 }
-async function serveHtml(res, name) {
-  let html = await fsp.readFile(path.join(CFG.publicDir, name), 'utf8');
-  for (const f of new Set([...html.matchAll(/ (?:src|href)="([\w-]+\.(?:js|css))"/g)].map(m => m[1]))) html = html.replaceAll(`="${f}"`, `="${f}?v=${await print(path.join(CFG.publicDir, f))}"`);
+// Os ficheiros .js traduzidos (app.js?l=en) ficam em memória até o ficheiro mudar
+const JS = new Map();          // língua + ficheiro -> { mtime, body }
+async function serveJs(res, file, lang) {
+  let mtime; try { mtime = (await fsp.stat(file)).mtimeMs; } catch (_) { return send(res, 404, 'Não encontrado'); }
+  const k = lang + file; let c = JS.get(k); if (!c || c.mtime !== mtime) { c = { mtime, body: Buffer.from(I18n.js(lang, await fsp.readFile(file, 'utf8'))) }; JS.set(k, c); }
+  res.writeHead(200, { 'Content-Type': MIME['.js'], 'Content-Length': c.body.length, 'Cache-Control': 'no-cache', ...SEC_HEADERS }); res.end(c.body);
+}
+async function serveHtml(res, name, lang) {
+  let html = I18n.html(lang, await fsp.readFile(path.join(CFG.publicDir, name), 'utf8'));
+  for (const f of new Set([...html.matchAll(/ (?:src|href)="([\w-]+\.(?:js|css))"/g)].map(m => m[1]))) html = html.replaceAll(`="${f}"`, `="${f}?v=${await print(path.join(CFG.publicDir, f))}${lang !== 'pt' && f.endsWith('.js') ? `-${I18n.print(lang)}&amp;l=${lang}` : ''}"`);
   res.writeHead(200, { 'Content-Type': MIME['.html'], 'Content-Length': Buffer.byteLength(html), 'Cache-Control': 'no-store', ...SEC_HEADERS }); res.end(html);
 }
 function safeJoin(base, rel) { const p = path.resolve(base, '.' + path.posix.normalize('/' + rel)); return p.startsWith(base + path.sep) || p === base ? p : null; }
@@ -630,23 +638,25 @@ async function handleApi(req, res, url) {
 
 async function handle(req, res) {
   const url = new URL(req.url, 'http://x');
-  const pth = decodeURIComponent(url.pathname);
+  const pth = decodeURIComponent(url.pathname), lang = I18n.pick(parseCookies(req).mealheiro_lang);
   try {
     if (pth === '/healthz') return send(res, 200, 'ok');
+    if (pth.startsWith('/api/')) res.lang = lang;
     if (pth.startsWith('/api/')) return await handleApi(req, res, url);
     if (pth === '/mcp' || pth.startsWith('/mcp/')) return await handleMcp(req, res, pth);
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Método não permitido');
     if (pth === '/' || pth === '/index.html') {
       if (!currentUser(req)) { res.writeHead(302, { Location: 'login', 'Cache-Control': 'no-store' }); return res.end(); }
-      return await serveHtml(res, 'index.html');
+      return await serveHtml(res, 'index.html', lang);
     }
     if (pth === '/app/entrar') return await deviceEnter(req, res);
     if (pth === '/bancos/retorno') return await bankReturn(req, res, url);
-    if (pth === '/login' || pth === '/login.html') return await serveHtml(res, 'login.html');
+    if (pth === '/login' || pth === '/login.html') return await serveHtml(res, 'login.html', lang);
     const vm = pth.match(/^\/vendor\/(pdfjs|xlsx|klinecharts)\/(.+)$/);
     if (vm) { const f = safeJoin(CFG.vendorDirs[vm[1]], vm[2]); return f ? serveFile(res, f, { 'Cache-Control': 'public, max-age=86400' }) : send(res, 404, 'Não encontrado'); }
     const f = safeJoin(CFG.publicDir, pth);
     if (!f) return send(res, 404, 'Não encontrado');
+    const l = I18n.pick(url.searchParams.get('l')); if (l !== 'pt' && f.endsWith('.js')) return await serveJs(res, f, l);
     return serveFile(res, f);
   } catch (e) {
     const st = e.status || 500; if (st >= 500) console.error(e);

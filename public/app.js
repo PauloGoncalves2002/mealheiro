@@ -7,6 +7,8 @@ const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<'
 const eur = (n, d=2) => { if(n==null||isNaN(n)) return '–'; const c=/^[A-Z]{3}$/.test((S.settings||{}).baseCcy||'')?S.settings.baseCcy:'EUR'; try{ return new Intl.NumberFormat('pt-PT',{style:'currency',currency:c,minimumFractionDigits:d,maximumFractionDigits:d}).format(n); }catch(_){ return (+n).toFixed(d)+' '+c; } };
 const pct = n => (n==null||!isFinite(n)) ? '–' : (n*100).toFixed(1).replace('.',',')+'%';
 const MN = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+// datas na língua da página; em inglês os meses levam maiúscula
+const PT=document.documentElement.lang.startsWith('pt'), LOC=PT?'pt-PT':'en-GB', low=s=>PT?s.toLowerCase():s;
 const mLabel = k => MN[+k.slice(5,7)-1]+' '+k.slice(2,4);
 const PTM = {janeiro:1,fevereiro:2,março:3,marco:3,abril:4,maio:5,junho:6,julho:7,agosto:8,setembro:9,outubro:10,novembro:11,dezembro:12};
 const KINDS = {income:'Rendimento',expense:'Despesa',transfer:'Transf. própria',pass:'Terceiros (neutro)'};
@@ -20,6 +22,7 @@ const SEP='\t', OUT='Outros', NOCAT='Sem categoria';
 // formatos de importação incluídos (podem ser desligados em Importar › Formatos de importação) e nome por defeito da conta
 const BUILTIN={degiro:['DEGIRO (corretora) · Transações e Extrato de conta (CSV, Excel ou PDF)','.csv'],ca:['Crédito Agrícola · Excel de movimentos','.xlsx'],moey:['Moey · extrato mensal em PDF','.pdf'],cgd:['Caixa Geral de Depósitos · PDF «Consulta de movimentos»','.pdf']};
 const DEF_ACC={degiro:'DEGIRO',ca:'Crédito Agrícola',moey:'Moey',cgd:'Caixa Geral de Depósitos'};
+// i18n:off (nomes que ficam guardados; ver server/i18n.js)
 const DEFAULT_CATS=[
  {name:'Casa',kind:'expense',subs:['Renda ou prestação','Água, luz e gás','Internet e telemóvel','Manutenção']},
  {name:'Alimentação',kind:'expense',subs:['Supermercado','Restaurantes e cafés','Entregas']},
@@ -101,6 +104,7 @@ const OLD_EXP={
  'Doações\t':['Pessoal','Doações'], 'Doações':['Pessoal'],
  'Finanças':['Finanças e Estado'],
 };
+// i18n:on
 // ---------- regras com condições (estilo filtros de email) ----------
 const norm=x=>String(x==null?'':x).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
 const num=x=>{ const v=parseFloat(String(x).replace(/\s/g,'').replace(',','.')); return isNaN(v)?null:v; };
@@ -137,6 +141,7 @@ function resolveDef(c,s){ const st=S.settings, sk=c+SEP+s; if(st.subAlias[sk]!==
   if(st.catDel.includes(c)) return [OUT,NOCAT]; if(st.catAlias[c]) c=st.catAlias[c]; return [c,s]; }
 function getCat(n){ return S.settings.cats.find(c=>c.name===n); }
 function ensureCat(c,s){ if(!c) return; let x=getCat(c); if(!x){ x={name:c,kind:'expense',subs:[]}; S.settings.cats.push(x); } if(s&&!x.subs.includes(s)) x.subs.push(s); }
+// i18n:off
 // versão das categorias por defeito: sobe quando DEFAULT_CATS muda e há uma migração nova
 const CATS_V=8;
 // 0.5: a categoria única «Rendimento» passa a Salário, Trabalho extra, Investimentos, Estado e Outros rendimentos.
@@ -212,6 +217,7 @@ function migrateTransfers(st){
   c.subs=[...new Set([I,D,...c.subs.map(x=>RN[x]||x)])];
   if(merge) for(const sb of tc.subs) ensureCat(N,sb);
 }
+// i18n:on
 function migrate(){
   const st=S.settings; TG.ensure(st); SB.ensure(st);
   st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.offsets=st.offsets||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.yahoo=st.yahoo||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{}); migrateAccounts(st);
@@ -637,7 +643,7 @@ async function initDb(){
     // (também na primeira vez: as categorias e regras por omissão ficam guardadas, para o servidor MCP as conhecer)
     if(S.migrated||!st.settings){ S.migrated=false; await saveSettings(); }
     // a aparência guardada na conta passa a valer também neste browser
-    if(S.settings.ui&&window.MealheiroUI) MealheiroUI.set(S.settings.ui,true);
+    if(window.MealheiroUI){ if(S.settings.ui) S.settings.ui=MealheiroUI.set(S.settings.ui,true); if(MealheiroUI.syncLang()){ location.reload(); return new Promise(()=>{}); } }
     // as cores escolhidas antes no botão «Cores» do Resumo passam a ser as cores do estilo em uso (claro e escuro)
     const oc=S.settings.colors||{}; if(window.MealheiroUI&&Object.keys(oc).length){ const p=MealheiroUI.get(), m={inc:'ci',exp:'ce',inv:'cv',bal:'cb'}, o={};
       for(const k in m) if(oc[k]) o[m[k]]=oc[k]; const c=JSON.parse(JSON.stringify(p.cores||{})); c[p.estilo]={light:{...o,...((c[p.estilo]||{}).light||{})},dark:{...o,...((c[p.estilo]||{}).dark||{})}};
@@ -1160,7 +1166,7 @@ function vResumo(D){
    <div class="card"><div class="ch"><h2>Despesas por categoria</h2><button type="button" class="lk" data-go2="gastos">Ver tudo</button></div>
     ${topE.slice(0,5).map(([c,o])=>`<div class="hb" data-tip="${esc(c+': '+eur(o.t))}"><div class="hbt"><span>${esc(c)}</span><b>${eur(o.t,0)}</b></div><div class="hbb"><i style="width:${(o.t/maxE*100).toFixed(1)}%"></i></div></div>`).join('')||'<div class="mut">Sem despesas no período.</div>'}</div>
    <div class="card"><div class="ch"><h2>Últimos movimentos</h2><button type="button" class="lk" data-go2="mov">Ver todos</button></div>
-    ${last.map(t=>`<div class="lr"><span class="d">${t.date.slice(8)} ${MN[+t.date.slice(5,7)-1].toLowerCase()}</span><span class="t">${esc(t.desc.slice(0,40))}<small>${esc(t.nparts&&partsOf(t).length>1?'Dividida':(t.sub||t.category||''))}</small></span><b class="${t.amount>0?'pos':''}">${t.amount>0?'+':''}${eur(t.amount)}</b></div>`).join('')||'<div class="mut">Sem movimentos.</div>'}</div>
+    ${last.map(t=>`<div class="lr"><span class="d">${t.date.slice(8)} ${low(MN[+t.date.slice(5,7)-1])}</span><span class="t">${esc(t.desc.slice(0,40))}<small>${esc(t.nparts&&partsOf(t).length>1?'Dividida':(t.sub||t.category||''))}</small></span><b class="${t.amount>0?'pos':''}">${t.amount>0?'+':''}${eur(t.amount)}</b></div>`).join('')||'<div class="mut">Sem movimentos.</div>'}</div>
   </div>
   <div class="cols">
    <div class="card"><div class="ch"><h2>Investimentos</h2><button type="button" class="lk" data-go2="invs">Abrir</button></div>
@@ -1185,7 +1191,7 @@ function emptyState(){
 // movimentos com os filtros do ecrã Movimentos (conta, tipo, categoria, mês, pesquisa)
 function movFiltered(D){
   const f=S.f, hit=t=>partsOf(t).some(p=>p.category===f.cat);
-  return D.bank.filter(t=>(!f.acc||t.account===f.acc)&&(!f.kind||t.kind===f.kind)&&(!f.cat||hit(t))&&(!f.m||t.date.startsWith(f.m))&&(!f.tag||tagHit(t,f.tag))&&(!f.q||([t.desc,t.counterparty,t.memo,t.category,t.sub,...allTags(t).map(x=>x.t.name)].filter(Boolean).join(' ')).toLowerCase().includes(f.q.toLowerCase())));
+  return D.bank.filter(t=>(!f.acc||t.account===f.acc)&&(!f.kind||t.kind===f.kind)&&(!f.cat||hit(t))&&(!f.m||t.date.startsWith(f.m))&&(!f.tag||tagHit(t,f.tag))&&(!f.q||([t.desc,t.counterparty,t.memo,t.category,t.sub,...(PT?[]:[t.category,t.sub].map(Nome)),...allTags(t).map(x=>x.t.name)].filter(Boolean).join(' ')).toLowerCase().includes(f.q.toLowerCase())));
 }
 // tabela limpa para exportar, com uma coluna por grupo de etiquetas: uma linha por movimento (ou por parte, se estiver dividido), da mais antiga para a mais recente
 const expHead=()=>['Data','Conta','Descrição','Notas','Categoria','Subcategoria','Tipo','Valor (€)',...TG.groups(S.settings).map(g=>g.name)];
@@ -1220,7 +1226,7 @@ const noPair=(D,t)=>t.kind==='transfer'&&!t.manual&&!D.paired.has(t.id)&&!P.brok
 const needsReview=(D,t)=>(t.category===OUT&&t.sub===NOCAT&&!t.manual)||noPair(D,t);
 function movRows(D){ const rows=movFiltered(D); return S.sec.mov==='rever'?rows.filter(t=>needsReview(D,t)):rows; }
 const DOWL=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
-const dayLabel=s=>{ const d=pD(s), y=s.slice(0,4); return DOWL[d.getDay()]+', '+(+s.slice(8))+' '+MN[+s.slice(5,7)-1].toLowerCase()+(y!==today().slice(0,4)?' '+y:''); };
+const dayLabel=s=>{ const d=pD(s), y=s.slice(0,4); return DOWL[d.getDay()]+', '+(+s.slice(8))+' '+low(MN[+s.slice(5,7)-1])+(y!==today().slice(0,4)?' '+y:''); };
 // um filtro em forma de pílula: mostra o valor escolhido e abre um menu com as opções
 function fpill(k,label,cur,opts,extra){ const on=cur!=='';
   return `<details class="dd fpill${on?' on':''}"><summary class="b pp">${on?`${label}: <b>${esc((opts.find(o=>o[0]===cur)||[0,cur])[1])}</b>`:label} ${ico('down')}</summary><div class="menu" role="menu">
@@ -1555,7 +1561,7 @@ function vFire(D){
    <div id="fireout">${fireOut(p)}</div></div>`;
 }
 const fireDur=k=>{ if(k===0) return 'já'; const y=Math.floor(k/12), m=k%12; return [y?y+(y===1?' ano':' anos'):'',m?m+(m===1?' mês':' meses'):''].filter(Boolean).join(' e '); };
-const fireWhen=k=>{ const m=Fire.monthAt(today(),k); return MN[+m.slice(5)-1].toLowerCase()+' de '+m.slice(0,4); };
+const fireWhen=k=>{ const m=Fire.monthAt(today(),k); return low(MN[+m.slice(5)-1])+(PT?' de ':' ')+m.slice(0,4); };
 function fireOut(p0){
   let p=p0;
   if(p.missing.length||!(p.spend>0)) return emptyBox('Falta preencher',`Escreve ${p.missing.length?p.missing.map(k=>'«'+FIRE_MAIN.find(f=>f[0]===k)[1]+'»').join(', '):'quanto gastas por mês'} para ver o resultado.`,'');
@@ -1753,7 +1759,7 @@ function vPatGeral(D){
   <details class="card help"><summary>Como funcionam os tipos de conta</summary><div class="mut">Cada conta tem um tipo: <b>Dinheiro</b> (o saldo dos movimentos), <b>Investimento</b> (as posições compradas e vendidas × cotação, mais o dinheiro parado, que podes passar para a liquidez em <a href="#/definicoes/investimentos">Definições › Investimentos</a>), <b>Bem</b> (o valor que registas em datas) ou <b>Dívida</b> (o cartão de crédito vive de movimentos; os empréstimos do capital em dívida que registas). As dívidas contam como património negativo. O gráfico mostra o valor de todas as contas no fim de cada mês, na moeda base com os câmbios atuais.</div></details>`;
 }
 // marcos do património (contas em marcos.js): o cartão mostra o atual e o caminho até ao seguinte; ao tocar, abre a lista com as datas
-const longDate=d=>pD(d).toLocaleDateString('pt-PT',{day:'numeric',month:'long',year:'numeric'});
+const longDate=d=>pD(d).toLocaleDateString(LOC,{day:'numeric',month:'long',year:'numeric'});
 function marcos(D){ if(D.marcos) return D.marcos; const vis=D.wallet.filter(w=>!w.a.hidden);
   return D.marcos=Marcos.calc(vis.map(w=>({name:w.a.name,at:d=>{ const x=w.at(d); return x.liq+x.inv+x.bens+x.div; }})),walletFirst(D),today(),r2(sum(vis,w=>w.val||0))); }
 const marcoWhen=l=>l.start?(l.value?'Já lá estavas a ':'Desde ')+longDate(l.date):'Atingido a '+longDate(l.date);
@@ -2617,7 +2623,10 @@ function vLook(){
   const pv=c=>`<div class="pv">${c.map(x=>`<div class="${x}"><i class="n" style="width:70%"></i><i style="width:45%;background:var(--s1)"></i><i class="n" style="width:55%"></i></div>`).join('')}</div>`;
   const modes=[['light','Claro','Sempre claro',['l']],['auto','Automático','Segue o modo do sistema',['l',p.oled?'o':'d']],['dark','Escuro','Sempre escuro',[p.oled?'o':'d']]];
   const dots=c=>`<span class="dots">${c.map(x=>`<i style="background:${x}"></i>`).join('')}</span>`;
-  return `<div class="card"><h2>Modo</h2><div class="mut" style="margin-bottom:10px">Também mudas o modo no botão do cabeçalho, em qualquer página.</div>
+  const lang=document.documentElement.lang.slice(0,2);
+  return `<div class="card"><h2>Língua</h2><div class="mut" style="margin-bottom:10px">Muda os textos da app. Os teus dados, como descrições, regras e nomes que escreveste, ficam como estão.</div>
+   <div class="opts" role="radiogroup" aria-label="Língua">${UI.LANGS.map(([k,l])=>`<button type="button" class="opt llang" role="radio" data-l="${k}" lang="${k}" aria-checked="${lang===k}"><span><b>${l}</b></span></button>`).join('')}</div></div>
+  <div class="card"><h2>Modo</h2><div class="mut" style="margin-bottom:10px">Também mudas o modo no botão do cabeçalho, em qualquer página.</div>
    <div class="opts" role="radiogroup" aria-label="Modo">${modes.map(([k,l,d,c])=>`<button type="button" class="opt lmode" role="radio" data-m="${k}" aria-checked="${p.mode===k}">${pv(c)}<span><b>${l}</b><br><small>${d}</small></span></button>`).join('')}</div></div>
   <div class="card"><h2>Estilo</h2><div class="mut" style="margin-bottom:10px">Muda as cores, a letra, os cantos e os espaços de toda a app. A arrumação das páginas é a mesma em todos. Cada estilo tem versão clara e escura.</div>
    <div class="opts estilos" role="radiogroup" aria-label="Estilo">${UI.STYLES.map(([k,l,d,lc,dc])=>{ const c=dark?dc:lc;
@@ -2698,7 +2707,7 @@ function renderFmt(){
 function vDef(D){
   const admin=!!(S.me&&S.me.admin), groups=DEF_GROUPS.filter(g=>!g[2]||admin);
   let sec=S.sec.def; const menuOnly=!sec; if(!groups.some(g=>g[1].some(([k])=>k===sec))) sec='look';
-  const P={perfil:[vAccount,'Nome, palavra-passe e sessão'],look:[vLook,'Estilo, modo, cores e largura. Fica guardado na tua conta.'],invc:[vInvCfg,'Como contam o dinheiro e os ETF monetários das contas de investimento'],moeda:[vMoeda,'A moeda em que vês os totais e os câmbios das outras'],subs:[vSubsCfg,'Os pagamentos que se repetem, mensais e anuais, juntos no Resumo'],avisos:[vAlertsCfg,'Quando o preço de um ativo entra ou sai de um preço-alvo'],
+  const P={perfil:[vAccount,'Nome, palavra-passe e sessão'],look:[vLook,'Língua, estilo, modo, cores e largura. Fica guardado na tua conta.'],invc:[vInvCfg,'Como contam o dinheiro e os ETF monetários das contas de investimento'],moeda:[vMoeda,'A moeda em que vês os totais e os câmbios das outras'],subs:[vSubsCfg,'Os pagamentos que se repetem, mensais e anuais, juntos no Resumo'],avisos:[vAlertsCfg,'Quando o preço de um ativo entra ou sai de um preço-alvo'],
     cot:[vQuotesCfg,'De onde vêm os preços dos títulos e das outras moedas'],disp:[vDevices,'Telemóveis com a app do Mealheiro ligados à tua conta'],ebcfg:[vBankCfg,'Ligação direta aos bancos para ir buscar os movimentos'],mcp:[vMcp,'Chaves para um assistente como o Claude ler e mudar os teus dados'],
     data:[()=>vData(D),'Descarregar e restaurar tudo o que é teu'],wipe:[()=>vWipe(D),'Apagar todos os teus dados'],users:[vUsers,'Contas de quem usa este servidor'],mkt:[vMkt,'Registo dos pedidos ao Yahoo Finance e teste de ligação'],about:[vAbout,'Versão, código e licença']}[sec];
   const title=SUBS.def.find(([k])=>k===sec)[1];
@@ -2794,6 +2803,8 @@ function vUsers(){
   <div class="card"><h2>Novo utilizador</h2><div class="row"><input id="nu" placeholder="Nome de utilizador" autocomplete="off"><input type="password" id="np" placeholder="Palavra-passe (mín. 8)" autocomplete="new-password"><label style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="na">Administrador</label><button class="b pri" id="nadd">Criar</button></div></div>`;
 }
 function bindExtra(D,on){
+  // muda a língua: guarda na conta e volta a pedir a página, que o servidor manda já traduzida
+  on('.llang','click',async e=>{ S.settings.ui=MealheiroUI.set({lang:e.currentTarget.dataset.l},true); await saveSettings(); if(MealheiroUI.syncLang()) location.reload(); });
   on('.lmode','click',e=>MealheiroUI.set({mode:e.currentTarget.dataset.m}));
   on('.lest','click',e=>MealheiroUI.set({estilo:e.currentTarget.dataset.e}));
   on('.llogo','click',e=>MealheiroUI.set({logo:e.currentTarget.dataset.l}));
@@ -3003,7 +3014,7 @@ function askRules(ch,n){
 const subsOn=()=>SB.status(S.settings).on;
 const subList=D=>SB.list(S.settings,D.bank,tagParts,today());
 const PER_L={m:'todos os meses',q:'de 3 em 3 meses',s:'de 6 em 6 meses',y:'todos os anos'}, PER_S={m:'/mês',q:'/trimestre',s:'/semestre',y:'/ano'};
-const dayMon=d=>+d.slice(8)+' '+MN[+d.slice(5,7)-1].toLowerCase()+(d.slice(0,4)!==today().slice(0,4)?' '+d.slice(0,4):'');
+const dayMon=d=>+d.slice(8)+' '+low(MN[+d.slice(5,7)-1])+(d.slice(0,4)!==today().slice(0,4)?' '+d.slice(0,4):'');
 function vSubs(D){
   const q=SB.status(S.settings), cfg='<button type="button" class="b" id="sbcfg">Definições das subscrições</button>';
   if(!q.ok) return pageHead('Subscrições',{})+`<div class="warn alrt"><span>${ico('alert')}As subscrições estão ligadas, mas falta escolher a etiqueta que as marca. Até lá não há nada para mostrar.</span><button type="button" class="b pp" id="sbcfg">Escolher ${ico('right')}</button></div>`;

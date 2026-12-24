@@ -69,4 +69,19 @@ escreve as notas no `CHANGELOG.md` de lá. No merge sai a release `movel-vX.Y.Z`
 
 ## Língua
 
-A app, a documentação e os commits estão em português de Portugal.
+O código da app, a documentação e os commits estão em português de Portugal. A página também aparece em inglês.
+
+- Escreve os textos em português no código, como sempre: não há funções de tradução. O servidor troca-os ao entregar a página
+  (`server/i18n.js`), com o dicionário `server/lang/en.json`.
+- Depois de criar ou mudar um texto, corre `node --test test/i18n.test.js`. O teste diz que textos faltam e onde pô-los:
+  - `text`: textos da página. `{0}`, `{1}` são os valores que o código põe lá dentro, e podem mudar de ordem. Se a mesma palavra
+    tiver duas traduções, junta à chave o texto que vem antes no código: `amt>Valor`. Uma palavra só, em minúsculas e sozinha entre
+    plicas, pode ser um código da app, por isso só se traduz com plicas na chave: `'dia'`.
+  - `server`: mensagens da API e avisos.
+  - `names`: nomes que também ficam guardados (categorias por defeito, dados da Super Tabela, camadas do gráfico). Os dados ficam em
+    português e `public/nomes.js` troca só o que se vê. `frames` são as frases à volta deles, como `Hide {}`.
+  - `skip`: o que parece texto mas não se traduz.
+- O teste não apanha palavras soltas em minúsculas. Vê a página nas duas línguas.
+- Entre `// i18n:off` e `// i18n:on` nada se traduz (categorias e regras por defeito, que são dados).
+- Para juntar uma língua: cria `server/lang/<código>.json` com as mesmas chaves e junta-a a `LANGS` em `public/theme.js`.
+- Números, fórmulas, ficheiros do IRS, ferramentas MCP e a app de telemóvel ficam em português.
