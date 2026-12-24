@@ -10,6 +10,15 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.51.0 — 2026-12-24
+
+- **Medição rápida no gráfico.** Shift + clique marca o início, mexes o rato e outro clique marca o fim. Vês a diferença de preço, a percentagem, as velas,
+  o tempo e o volume. Também podes arrastar com o Shift carregado. O clique seguinte, ou Esc, apaga a medição, que nunca fica guardada.
+- **Mudar indicadores de faixa.** Ao passar por cima de um indicador na legenda há um botão com duas setas: leva-o para outra faixa, para o gráfico do
+  preço ou para uma faixa nova. Também dá nas definições de cada um e a arrastar nas camadas. Quem não tem a escala da faixa fica com uma só dele.
+- **Botão «auto» em cada faixa.** Se arrastares o eixo, a escala fica como a deixaste. O botão «auto», no fundo do eixo, volta a ajustá-la ao que se vê.
+- A ferramenta «Medir» da barra da esquerda ganhou as setas, o volume e, nas velas curtas, o tempo em horas e minutos.
+
 ## 0.50.1 — 2026-12-24
 
 - **Valor intrínseco disparatado em algumas empresas.** A McDonald's, por exemplo, entrega à SEC o número de ações em milhões, e a app lia-o como

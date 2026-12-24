@@ -133,6 +133,13 @@
     if (p.d < a.d0) return (g(p.d) - g(a.d0)) * perDay(B, tf); if (p.d > b.d1) return z + (g(p.d) - g(b.d1)) * perDay(B, tf);
     const i = X.at(B, p.d); return X.INTRA[tf] ? X.dayOf(B, i) : i;
   };
+  // tempo entre dois pontos, por extenso: com horas e minutos nas velas curtas, em dias nas outras
+  X.span = function (p, q) {
+    const one = (n, a, b) => `${n.toLocaleString('pt-PT')} ${n === 1 ? a : b}`; if (!p.t || !q.t) return one(Math.round(Math.abs(Date.parse(q.d) - Date.parse(p.d)) / 864e5), 'dia', 'dias');
+    const m = Math.round(Math.abs(q.t - p.t) / 6e4), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60), k = m % 60; return [d ? one(d, 'dia', 'dias') : '', h ? h + ' h' : '', (k && !d) || !m ? k + ' min' : ''].filter(Boolean).join(' ') || one(d, 'dia', 'dias');
+  };
+  // volume das velas de uma posição à outra, com as duas
+  X.volume = (B, i, j) => { let s = 0; for (let k = Math.max(0, Math.round(Math.min(i, j))), z = Math.min(B.length - 1, Math.round(Math.max(i, j))); k <= z; k++) s += B[k].volume || 0; return s; };
   // o contrário: o ponto da posição i, que pode ficar fora das velas
   X.point = function (B, tf, i, v) {
     i = Math.round(i); const z = B.length - 1, t = X.INTRA[tf], from = i < 0 ? B[0] : B[z];
@@ -220,9 +227,28 @@
   X.walk = function (L, f, par) { for (const n of L) { if (f(n, par || null, L) === false) return false; if (n.c && X.walk(n.c, f, n) === false) return false; } return true; };
   X.first = function (T, q) { let r = null; X.walk(T, (n, par, L) => { if (q(n)) { r = { n, par, L, i: L.indexOf(n) }; return false; } }); return r; };
   X.find = (T, id) => X.first(T, n => n.id === id);
-  // os indicadores de X.OSC só vivem no painel deles
-  // painel onde uma camada pode viver: no do preço cabem todas, no do volume também os múltiplos, no da avaliação só eles
-  X.fam = k => (k === 'vol' || k === 'volma' ? 'vol' : k === 'mult' ? 'val' : X.OSC[k] || k === 'fx' ? k : 'price'); X.fits = (k, fam) => (k === 'des' || fam === 'des' ? k === fam : k === 'fx' ? fam === 'price' || fam === 'fx' : X.OSC[k] || X.OSC[fam] || fam === 'fx' ? X.fam(k) === fam : fam === 'price' || X.fam(k) === fam || (fam === 'vol' && X.fam(k) === 'val'));
+  // família de uma camada, que diz a escala dela. Um painel (faixa) tem no eixo a escala da família dele ('px': a do preço, sem as velas);
+  // as camadas de outras famílias desenham-se lá dentro à parte, cada uma com a sua escala
+  X.fam = k => (k === 'vol' || k === 'volma' ? 'vol' : k === 'mult' ? 'val' : X.OSC[k] || k === 'fx' || k === 'cmp' ? k : 'price');
+  // os indicadores que podem mudar de painel; o resto só faz sentido por cima das velas
+  X.MOVE = new Set(['ma', 'vol', 'volma', 'mult', 'corr', 'bb', 'vwap', 'sar', 'ichi', 'fx', 'cmp', ...Object.keys(X.OSC)]);
+  X.fits = (k, fam) => (k === 'des' || fam === 'des' ? k === fam : fam === 'price' || X.MOVE.has(k));
+  const paneFam = k => { const f = X.fam(k); return f === 'price' ? 'px' : f; };
+  // o eixo de um painel é sempre de alguma das camadas que lá estão
+  X.refam = function (T) {
+    for (const p of T) { if (p.fam === 'price') continue; const L = []; X.walk(p.c, n => { if (!n.c) L.push(n); }); if (!L.length) continue;
+      if (!L.some(n => paneFam(n.k) === p.fam)) { p.fam = paneFam(L[0].k); p.n = L[0].n; }
+      const A = L.filter(n => paneFam(n.k) === p.fam); if (A.every(n => n.sc === 'own')) A[0].sc = 'axis'; } return T;
+  };
+  // muda uma camada para o painel com o id to, ou para um novo ('new') por baixo daquele onde estava
+  X.move = function (T, id, to) {
+    const f = X.find(T, id), P = X.paneOf(T, id), Z = to === 'new' ? null : T.find(p => p.id === to); if (!f || !X.MOVE.has(f.n.k) || Z === P || (to !== 'new' && !Z)) return false;
+    const n = f.n, sc = v => { if ('sc' in n) n.sc = v; }; f.L.splice(f.i, 1);
+    if (!Z) { sc('axis'); T.splice(T.indexOf(P) + 1, 0, X.pane(n.n, paneFam(n.k), [n])); }
+    else if (Z.fam === 'price') { sc(n.k === 'cmp' ? 'pct' : n.f === 'd' ? 'axis' : 'own'); X.put(T, n); }
+    else { sc(Z.fam === n.k ? 'own' : 'axis'); Z.on = true; Z.c.unshift(n); }
+    X.prune(T); return true;
+  };
   // uma camada, ou um grupo com tudo o que tem dentro, cabe num painel (ou no grupo dos desenhos, 'des')?
   X.can = (n, fam) => (n.des ? fam === 'price' : n.c ? n.c.every(c => X.can(c, fam)) : X.fits(n.k, fam));
   X.paneOf = (T, id) => T.find(p => p.id === id || !!X.find(p.c, id));
@@ -244,7 +270,7 @@
   // cópia da árvore sem os desenhos
   X.bare = function (T, keep) { const c = JSON.parse(JSON.stringify(T)), f = X.first(c, n => n.des); if (f) { if (keep) f.n.c = []; else f.L.splice(f.i, 1); } return c; };
   // tira os grupos e os painéis que ficaram vazios (os grupos feitos à mão ficam)
-  X.prune = function (T) { const rec = L => { for (let i = L.length - 1; i >= 0; i--) { const n = L[i]; if (!n.c) continue; rec(n.c); if (!n.c.length && !n.user && !n.des && n.fam !== 'price') L.splice(i, 1); } }; rec(T); return T; };
+  X.prune = function (T) { const rec = L => { for (let i = L.length - 1; i >= 0; i--) { const n = L[i]; if (!n.c) continue; rec(n.c); if (!n.c.length && !n.user && !n.des && n.fam !== 'price') L.splice(i, 1); } }; rec(T); return X.refam(T); };
 
   // ---------- o que está guardado ----------
   // só passa o que se conhece, com valores dentro dos limites (as definições também se mudam pelo MCP e por cópias)
@@ -273,11 +299,11 @@
   };
   X.cleanTree = function (T) {
     if (!Array.isArray(T)) return null; const node = cleaner(), out = [], fams = new Set();
-    for (const p of T) { if (!p || p.k !== 'p' || !(['price', 'vol', 'val', 'fx'].includes(p.fam) || (typeof p.fam === 'string' && Object.prototype.hasOwnProperty.call(X.OSC, p.fam))) || (p.fam === 'fx' ? out.length > 20 : fams.has(p.fam)) || !Array.isArray(p.c)) continue; fams.add(p.fam);
+    for (const p of T) { if (!p || p.k !== 'p' || !(['price', 'px', 'vol', 'val', 'fx', 'cmp'].includes(p.fam) || (typeof p.fam === 'string' && Object.prototype.hasOwnProperty.call(X.OSC, p.fam))) || out.length > 20 || (p.fam === 'price' && fams.has('price')) || !Array.isArray(p.c)) continue; fams.add(p.fam);
       out.push({ ...X.pane(name(p.n, 'Painel'), p.fam, []), ...(typeof p.id === 'string' && /^\w{1,40}$/.test(p.id) ? { id: p.id } : {}), on: p.on !== false, op: RULE.op(p.op) ?? 1, open: p.open !== false, ...(p.lock === true ? { lock: true } : {}), c: p.c.map(c => node(c, 1, p.fam)).filter(Boolean) }); }
     const P = out.find(p => p.fam === 'price'); if (!P) return null;
     if (!X.first([P], n => n.k === 'candle' || n.k === 'line')) P.c.push(M.candle());
-    return [P, ...out.filter(p => p !== P)];
+    return X.refam([P, ...out.filter(p => p !== P && p.c.length)]);
   };
   X.clean = function (o) {
     o = o && typeof o === 'object' ? o : {}; const view = { ...X.VIEW }, mine = {};

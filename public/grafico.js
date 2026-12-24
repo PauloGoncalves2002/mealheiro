@@ -17,7 +17,7 @@
     ohlc: '<path d="M8 4v15M5 8h3M8 16h3M16 5v15M13 17h3M16 9h3"/>', line: '<path d="M3 17l5-6 4 4 8-10"/>', area: '<path d="M3 17l5-6 4 4 8-10v15H3z"/>',
     cross: '<path d="M12 3v18M3 12h18"/>', tr: '<path d="M6.500 17.500l11-11"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/>', ray: '<path d="M6.500 17.500L21 3"/><circle cx="5" cy="19" r="2"/><circle cx="12.500" cy="11.500" r="1.500"/>', hl: '<path d="M3 12h6M15 12h6"/><circle cx="12" cy="12" r="2.500"/>', vl: '<path d="M12 3v6M12 15v6"/><circle cx="12" cy="12" r="2.500"/>',
     ch: '<path d="M3 15L17 4M7 20L21 9"/>', fib: '<path d="M3 5h18M3 10h18M3 14h18M3 19h18"/>', rect: '<rect x="4" y="6" width="16" height="12" rx="1"/>', tx: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>', me: '<path d="M3 16L16 3l5 5L8 21z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/>',
-    plus: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>', mag: '<path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4zM6 8h4M14 8h4"/>', pen: '<path d="M4 20l1-4L15 6l3 3L8 19z"/><path d="M14 20h6"/>',
+    move: '<path d="M12 4v16M8 8l4-4 4 4M8 16l4 4 4-4"/>', plus: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>', mag: '<path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4zM6 8h4M14 8h4"/>', pen: '<path d="M4 20l1-4L15 6l3 3L8 19z"/><path d="M14 20h6"/>',
   }, svg = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
   const LOCAL = 'mealheiro_grafico', FT = 'Inter,system-ui,sans-serif', NONE = 'rgba(0,0,0,0)', DASH = { solid: [], dashed: [6, 4], dotted: [1.5, 4] }, MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const RANGES = { '1D': 1, '5D': 5, '1M': 31, '3M': 92, '6M': 183, YTD: 0, '1A': 366, '5A': 1827, Tudo: 1e5 }, narrow = () => root.clientWidth < 700;
@@ -25,7 +25,7 @@
   let root, dlg, chart, K, H = null;            // H: o que a app dá em cada desenho (ver show)
   let St = null, saved = '', timer = 0;         // camadas, vista, favoritos e modelos; o que está guardado na conta
   let C = [], memo = new Map(), sel = null, hist = [], fut = [], hover = null, side = false, rev = 0, view = { tf: 'D', rg: '1A' }, legOpen = null, sig = '', push = null, want = null;
-  let axes = null, tool = null, draft = null, own = '', railOn = false;   // desenhos: escalas do preço, ferramenta, desenho a meio e ativo dos que estão na árvore
+  let axes = null, tool = null, draft = null, own = '', railOn = false, quick = null;   // desenhos: escalas do preço, ferramenta, desenho a meio e ativo dos que estão na árvore; quick: a medição de Shift + clique, { a, b, done }
   const live = new Map();
   try { const v = JSON.parse(localStorage.getItem(LOCAL) || '{}'); if (X.TF[v.tf]) view.tf = v.tf; if (v.rg === '' || v.rg in RANGES) view.rg = v.rg; if (X.INTRA[view.tf]) { want = { ...view }; view = { tf: 'D', rg: '1A' }; } if (typeof v.leg === 'boolean') legOpen = v.leg; } catch (_) {}
   const keepLocal = () => { try { localStorage.setItem(LOCAL, JSON.stringify({ ...(want || view), leg: legOpen })); } catch (_) {} };
@@ -59,7 +59,11 @@
   // ---------- camadas ----------
   const T = () => St.tree, first = q => X.first(T(), q), find = id => X.find(T(), id), locked = id => X.locked(T(), id), main = () => T().find(p => p.fam === 'price');
   const vis = n => n.on && (!n.tf || n.tf.includes(view.tf)), isPrice = n => n.k === 'candle' || n.k === 'line';
-  const hasVol = () => C.some(b => b.volume), drawn = P => P.fam === 'price' || (vis(P) && (X.OSC[P.fam] ? flat(P).some(({ n }) => lines(n).some(([V]) => V.some(v => v != null))) : P.fam === 'val' || P.fam === 'fx' ? flat(P).some(({ n }) => series(n).some(v => v != null)) : hasVol() || flat(P).some(({ n }) => n.k === 'mult' && series(n).some(v => v != null))));
+  const hasVol = () => C.some(b => b.volume), drawn = P => P.fam === 'price' || (vis(P) && flat(P).some(({ n }) => (X.fam(n.k) === 'vol' ? hasVol() : extent(n).some(V => V.some(v => v != null)))));
+  // a escala de uma camada num painel: a do eixo (axisOf) ou, com outra chave, uma à parte. As médias e as bandas partilham a mesma
+  const axisOf = P => (P.fam === 'px' ? 'price' : P.fam), scaleOf = (n, P) => { const f = X.fam(n.k), ax = axisOf(P); return n.sc === 'own' ? n.id : f === ax || (P.fam === 'price' && (n.k === 'cmp' || n.k === 'fx')) ? ax : ['val', 'fx', 'cmp'].includes(f) ? n.id : f; };
+  // listas de valores que têm de caber na escala de uma camada
+  const extent = n => (n.k === 'avg' ? [C.map(() => avgOf(n))] : n.k === 'tgt' ? targets(n.side).map(t => t.v) : n.k === 'corr' ? [bandOf(n, 0), bandOf(n, 1)] : n.k === 'sar' ? [tech(n).map(v => v && v.v)] : n.k === 'cmp' && same(n.sym) ? [] : LINED.has(n.k) ? [...lines(n).map(l => l[0]), ...(n.k === 'macd' ? [tech(n).h, C.map(() => 0)] : 'lo' in n ? [C.map(() => n.lo), C.map(() => n.hi)] : [])] : [series(n)]).filter(Boolean);
   const flat = P => { const out = [], rec = (L, op) => { for (const n of L) if (vis(n)) { if (n.c) rec(n.c, op * n.op); else out.push({ n, op: op * n.op }); } }; if (P && vis(P)) rec(P.c, P.op); return out; };
   const once = (k, f) => { if (!memo.has(k)) memo.set(k, f()); return memo.get(k); }, closes = () => once('c', () => C.map(b => b.close));
   const targets = sd => once('t' + sd, () => (H.targets || []).filter(t => t.side === sd).map(t => ({ name: t.name, step: t.step, v: C.reduce((A, b, i) => { const now = i === C.length - 1; A.push(i && !now && C[i - 1].d1 === b.d1 ? A[i - 1] : t.at(b.d1, now)); return A; }, []) })).filter(t => t.v.some(v => v != null)));
@@ -98,10 +102,11 @@
       x.save(); x.globalAlpha = op;
       let Y = v => yAxis.convertToPixel(v); const S = series(n), pen = c => { x.strokeStyle = hex(c || n.color); x.lineWidth = n.w || 1; x.setLineDash(DASH[n.dash] || []); };
       const hline = y => { x.beginPath(); x.moveTo(0, y); x.lineTo(W, y); x.stroke(); }, vline = q => { x.beginPath(); x.moveTo(q, 0); x.lineTo(q, Ht); x.stroke(); }, tag = (v, t, c, secret, s) => { if (St.view.tags && top && v != null) tags.push({ y: Y(v), v, t: t ?? n.n, c: hex(c || n.color), secret, s }); };
-      // o volume por cima do preço tem a sua escala, no quarto de baixo
-      if (S && top && X.fam(n.k) === 'vol') { const hi = Math.max(1, ...S.slice(a, b)); Y = v => Ht - v / hi * Ht * 0.25; }
-      // um múltiplo fora do seu painel também, tal como o que se pôs à parte: o mínimo e o máximo do que se vê
-      if ((n.k === 'mult' && P.fam !== 'val') || (top && S && n.sc === 'own')) { const V = S.slice(a, b).filter(v => v != null), l = Math.min(...V), h = Math.max(...V); Y = v => Ht * 0.92 - (h > l ? (v - l) / (h - l) : 0.5) * Ht * 0.8; }
+      // fora da escala do eixo: o volume parte do fundo (por cima do preço, só no quarto de baixo), o resto vai do mínimo ao máximo do que se vê
+      if (X.MOVE.has(n.k) && scaleOf(n, P) !== axisOf(P)) {
+        const k = scaleOf(n, P); let l = Infinity, h = -Infinity; for (const { n: m } of list) if (X.MOVE.has(m.k) && scaleOf(m, P) === k) for (const V of extent(m)) for (let i = a; i < b; i++) if (V[i] != null) { l = Math.min(l, V[i]); h = Math.max(h, V[i]); }
+        Y = k === 'vol' ? v => Ht - v / (h > 0 ? h : 1) * Ht * (top ? 0.25 : 0.85) : v => Ht * 0.92 - (h > l ? (v - l) / (h - l) : 0.5) * Ht * 0.8;
+      }
       const trace = V => { x.beginPath(); let up = true; for (let i = a; i < b; i++) { if (V[i] == null) { up = true; continue; } x[up ? 'moveTo' : 'lineTo'](PX(i), Y(V[i])); up = false; } x.stroke(); };
       const each = () => { for (const [V, c] of lines(n)) { pen(c); trace(V); } };
       const between = (A, Z, c, k, sh = 0, from = a) => { x.globalAlpha = op * k; for (let i = from; i < b - 1; i++) { if (A[i] == null || Z[i] == null || A[i + 1] == null || Z[i + 1] == null) continue; const q = PX(i + sh), e = PX(i + sh + 1) + 0.3; x.fillStyle = hex(c(i)); x.beginPath(); x.moveTo(q, Y(A[i])); x.lineTo(e, Y(A[i + 1])); x.lineTo(e, Y(Z[i + 1])); x.lineTo(q, Y(Z[i])); x.fill(); } x.globalAlpha = op; };
@@ -120,7 +125,7 @@
         },
         line() { pen(); trace(S); if (n.fill) { x.setLineDash([]); x.lineTo(PX(b - 1), Ht); x.lineTo(PX(a), Ht); x.globalAlpha = op * 0.12; x.fillStyle = hex(n.color); x.fill(); } },
         ma() { pen(); trace(S); }, fx() { if (S) { pen(); trace(S); } },
-        cmp() { const z = S && !same(n.sym) && baseOf(n); if (!z) return; if (n.sc !== 'own') Y = v => yAxis.convertToPixel(v * z.k); pen(); trace(S); const v = S[C.length - 1]; tag(v, null, null, false, v == null ? '' : pct(v / S[z.j] - 1)); }, volma() { pen(); trace(S); },
+        cmp() { const z = S && !same(n.sym) && baseOf(n); if (!z) return; if (top && n.sc !== 'own') Y = v => yAxis.convertToPixel(v * z.k); pen(); trace(S); const v = S[C.length - 1]; tag(v, null, null, false, v == null ? '' : pct(v / S[z.j] - 1)); }, volma() { pen(); trace(S); },
         vol() { const z = Y(0); for (let i = a; i < b; i++) { x.fillStyle = hex(C[i].close >= C[i].open ? n.up : n.down); const y = Y(S[i]); if (S[i]) x.fillRect(PX(i) - hb, y, hb * 2, Math.max(1, z - y)); } },
         ops() { const k = n.side === 'buy' ? 1 : -1, z = n.size; x.fillStyle = hex(n.color); x.strokeStyle = hex('surface'); x.lineWidth = 2;
           for (const m of marks(n.side)) { if (m.i < a || m.i >= b) continue; const q = PX(m.i), y = Y(k > 0 ? C[m.i].low : C[m.i].high); x.beginPath(); x.moveTo(q, y + k * 4); x.lineTo(q + z, y + k * (4 + z * 1.7)); x.lineTo(q - z, y + k * (4 + z * 1.7)); x.closePath(); x.stroke(); x.fill(); } },
@@ -129,7 +134,7 @@
           // os alvos pelas contas mudam em degraus; os outros são uma reta
           x.beginPath(); let o = null; for (let i = a; i < b; i++) { const v = t.v[i]; if (v == null) { o = null; continue; } const y = Y(v), q = PX(i); if (o == null) x.moveTo(q, y); else if (t.step) { x.lineTo(q, o); x.lineTo(q, y); } else x.lineTo(q, y); o = y; }
           if (o != null && b >= C.length) x.lineTo(W, o); x.stroke(); tag(t.v[C.length - 1], t.name); } },
-        mult() { pen(); trace(S); const u = n.med && usual(n.m); if (u && P.fam === 'val') { x.lineWidth = 1; x.setLineDash(DASH.dashed); x.globalAlpha = op * 0.7; hline(Y(u.med)); } },
+        mult() { pen(); trace(S); const u = n.med && usual(n.m); if (u && scaleOf(n, P) === axisOf(P)) { x.lineWidth = 1; x.setLineDash(DASH.dashed); x.globalAlpha = op * 0.7; hline(Y(u.med)); } },
         corr() {
           // depois da última vela, os dois preços crescem gr % por ano
           const L = [bandOf(n, 0), bandOf(n, 1)], z = C.length - 1, day = { D: 252, S: 52, M: 12 }[view.tf], k = q => (1 + n.gr / 100) ** ((q - z) / day), end = day ? Math.max(z, R.realTo + 1) : z, at = (V, i) => (i <= z ? V[i] : V[z] == null ? null : V[z] * k(i));
@@ -161,7 +166,10 @@
     for (const t of L) { t.z = Math.max(y0, Math.min(low - 34, t.y - 9)); y0 = t.z + 19; const val = t.s || price(t.v); t.s = (narrow() ? [t.secret && H.hidden() ? t.t : val] : t.secret && H.hidden() ? [t.t] : [t.t, val].filter(Boolean)).join('  ') + (t.y < 0 ? ' ↑' : t.y > Ht ? ' ↓' : ''); }
     for (const t of L.slice().reverse()) { t.z = Math.min(t.z, m - 18); m = t.z - 1; }
     for (const t of L) { const w = x.measureText(t.s).width + 12; x.globalAlpha = 0.92; x.fillStyle = hex('surface'); x.fillRect(W - w - 3, t.z, w, 17); x.globalAlpha = 1; x.fillStyle = t.c; x.fillRect(W - 3, t.z, 3, 17); x.fillText(t.s, W - w + 3, t.z + 9); }
-    x.restore(); return true;
+    x.restore();
+    // a medição rápida fica por cima de tudo, também das etiquetas
+    if (top && quick) { const n = { ...X.MK.des('me', [quick.a, quick.b]), id: 'medir' }; x.save(); sketch(x, n, 1, () => { x.strokeStyle = hex(n.color); x.lineWidth = n.w; x.setLineDash([]); }, () => {}); x.restore(); }
+    return true;
   }
 
   // ---------- desenhos ----------
@@ -190,9 +198,12 @@
     if (n.t === 'hl') tag(n.pts[0].v, n.n === X.DRAW.hl[0] ? '' : n.n);
     if (n.t === 'tx') { const [q, y] = o.P[0]; x.font = `${n.size}px ${FT}`; const T = n.txt.split('\n'); n.txt.trim() ? T.forEach((t, i) => x.fillText(t, q + 4, y + (i + 0.5) * n.size * 1.25)) : 0; }
     if (me && o.box[2] > 0 && o.box[0] < W) {
-      const [p, q] = n.pts, up = q.v >= p.v, k = Math.abs(X.pos(C, view.tf, q) - X.pos(C, view.tf, p)), days = Math.round(Math.abs(Date.parse(q.d) - Date.parse(p.d)) / 864e5), T = [`${q.v < p.v ? '−' : '+'}${price(Math.abs(q.v - p.v))}  (${pct(p.v ? q.v / p.v - 1 : null)})`, `${num(Math.round(k), 0)} ${Math.round(k) === 1 ? 'vela' : 'velas'}, ${num(days, 0)} ${days === 1 ? 'dia' : 'dias'}`];
-      x.font = `600 12px ${FT}`; const w = Math.max(...T.map(t => x.measureText(t).width)) + 16, bx = Math.max(2, Math.min(W - w - 2, (o.box[0] + o.box[2]) / 2 - w / 2)), by = Math.max(2, Math.min(Ht - 42, up ? o.box[1] - 46 : o.box[3] + 6));
-      x.fillStyle = hex(up ? 'good' : 'bad'); x.fillRect(bx, by, w, 40); x.fillStyle = dark(x.fillStyle) ? '#ffffff' : '#0b0c0e'; x.textAlign = 'center'; T.forEach((t, i) => x.fillText(t, bx + w / 2, by + 12 + i * 17));
+      const [p, q] = n.pts, up = q.v >= p.v, i = X.pos(C, view.tf, p), j = X.pos(C, view.tf, q), k = Math.round(Math.abs(j - i)), vol = X.volume(C, i, j), T = [`${q.v < p.v ? '−' : '+'}${price(Math.abs(q.v - p.v))}  (${pct(p.v ? q.v / p.v - 1 : null)})`, `${j < i ? '−' : ''}${num(k, 0)} ${k === 1 ? 'vela' : 'velas'}, ${j < i ? '−' : ''}${X.span(p, q)}`, ...(vol ? ['Volume ' + big(vol)] : [])], h = T.length * 17 + 6, ink2 = hex(up ? 'good' : 'bad');
+      // as setas do meio dizem o sentido em que se mediu
+      const [[x1, y1], [x2, y2]] = o.P, mx = (x1 + x2) / 2, my = (y1 + y2) / 2, arrow = (a, b, c, d, dx, dy) => { x.moveTo(a, b); x.lineTo(c, d); if (Math.abs(c - a) + Math.abs(d - b) > 12) { x.moveTo(c - dx * 5 - dy * 4, d - dy * 5 - dx * 4); x.lineTo(c, d); x.lineTo(c - dx * 5 + dy * 4, d - dy * 5 + dx * 4); } };
+      x.strokeStyle = ink2; x.lineWidth = 1.5; x.beginPath(); arrow(x1, my, x2, my, Math.sign(x2 - x1), 0); arrow(mx, y1, mx, y2, 0, Math.sign(y2 - y1)); x.stroke();
+      x.font = `600 12px ${FT}`; const w = Math.max(...T.map(t => x.measureText(t).width)) + 16, bx = Math.max(2, Math.min(W - w - 2, (o.box[0] + o.box[2]) / 2 - w / 2)), by = Math.max(2, Math.min(Ht - h - 2, up ? o.box[1] - h - 6 : o.box[3] + 6));
+      x.fillStyle = ink2; x.fillRect(bx, by, w, h); x.fillStyle = dark(x.fillStyle) ? '#ffffff' : '#0b0c0e'; x.textAlign = 'center'; T.forEach((t, i) => x.fillText(t, bx + w / 2, by + 12 + i * 17));
     }
     if (on) { x.lineWidth = 2; x.strokeStyle = hex('s1'); x.fillStyle = hex('surface'); for (const [q, y] of o.P) { x.beginPath(); x.arc(q, y, 5, 0, 7); x.fill(); x.stroke(); } }
   }
@@ -210,7 +221,8 @@
   // volta a pintar sem refazer contas nem barras: chega para seguir o dedo ou o rato
   let raf2 = 0; const repaint = () => { cancelAnimationFrame(raf2); raf2 = requestAnimationFrame(() => chart.resize()); };
   const pick = id => { if (sel === id) return; sel = id; layers(); legend(); dbar(); repaint(); };
-  function setTool(t) { tool = t; draft = null; if (t) { if (isDes(sel)) sel = null; const n = X.DRAW[t][1]; say(n > 1 ? `${X.DRAW[t][0]}: marca ${n} pontos no gráfico.` : `${X.DRAW[t][0]}: carrega no gráfico.`); } else $('say').hidden = true; root.classList.toggle('desenha', !!t); layers(); bars(); dbar(); repaint(); }
+  const unmeasure = () => { if (!quick) return false; quick = null; root.classList.remove('mede'); repaint(); return true; };
+  function setTool(t) { tool = t; draft = null; unmeasure(); if (t) { if (isDes(sel)) sel = null; const n = X.DRAW[t][1]; say(n > 1 ? `${X.DRAW[t][0]}: marca ${n} pontos no gráfico.${t === 'me' && !narrow() ? ' Para uma medição que não fica guardada, usa Shift + clique.' : ''}` : `${X.DRAW[t][0]}: carrega no gráfico.`); } else $('say').hidden = true; root.classList.toggle('desenha', !!t); layers(); bars(); dbar(); repaint(); }
   const today = () => new Date().toISOString().slice(0, 10);
   function put(p) {
     draft = draft || { n: X.MK.des(tool, [], today()), pts: [] }; draft.pts.push(p); draft.cur = null; if (draft.pts.length < X.DRAW[tool][1]) return repaint();
@@ -221,10 +233,13 @@
     const k = $('k'); let g = null, stop = false;
     const xy = e => { const b = k.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }, inside = ([q, y]) => axes && C.length && q >= 0 && y >= 0 && q < axes.W && y < axes.Ht;
     // a biblioteca ouve o rato e o dedo depois disto: quando o gesto é de um desenho, não o recebe
-    const mute = e => { if (!stop) return; e.stopImmediatePropagation(); if (e.type === 'touchstart') e.preventDefault(); };
+    const mute = e => { if (!stop) return; e.stopImmediatePropagation(); if (e.type === 'touchstart' || e.shiftKey) e.preventDefault(); };
     k.addEventListener('mousedown', mute, true); k.addEventListener('touchstart', mute, { capture: true, passive: false });
     k.addEventListener('pointerdown', e => {
       stop = false; if (!e.isPrimary) { g = null; return; } if (e.button || !H) return; const p = xy(e), touch = e.pointerType !== 'mouse'; if (!inside(p)) return;
+      // medição rápida: Shift + clique marca o início, outro clique o fim (ou arrasta-se), e o seguinte apaga-a
+      if (quick && !quick.done) { quick.b = spot(...p); quick.done = true; stop = true; g = null; root.classList.remove('mede'); return repaint(); }
+      unmeasure(); if (e.shiftKey && !tool && !touch) { const a = spot(...p); quick = { a, b: a }; stop = true; g = { p, quick }; root.classList.add('mede'); return repaint(); }
       if (tool) { stop = true; g = { p, tool }; return put(spot(...p)); }
       const h = hit(...p, touch ? 14 : 6, touch); if (h && !locked(h.n.id) && (!touch || h.n.id === sel)) { stop = true; g = { p, id: h.n.id, i: h.i, pts: h.n.pts, px: shape(h.n).P }; pick(h.n.id); } else g = { p, tap: h ? h.n.id : '' };
     }, true);
@@ -233,6 +248,7 @@
       // uma janela que se abre por baixo do rato deixava a mira esquecida no gráfico
       if (hover != null && e.pointerType === 'mouse' && !g && !e.buttons && !k.contains(e.target)) { chart.executeAction('onCrosshairChange', null); hover = null; legend(); tip(0); }
       const p = xy(e), far = g && Math.hypot(p[0] - g.p[0], p[1] - g.p[1]) > 4;
+      if (quick && !quick.done) { if (inside(p)) { quick.b = spot(...p); repaint(); } return; }
       if (tool) { if (draft && inside(p)) { draft.cur = spot(...p); repaint(); } return; }
       if (!g) { if (e.pointerType === 'mouse') root.classList.toggle('sobre', k.contains(e.target) && inside(p) && !!hit(...p, 6)); return; }
       if (far) g.moved = true; if (!g.id || !g.moved) return; const n = isDes(g.id); if (!n) { g = null; return; }
@@ -244,9 +260,10 @@
     addEventListener('pointermove', move); addEventListener('pointercancel', () => { g = null; });
     addEventListener('pointerup', e => { const f = g; g = null; if (!f || !e.isPrimary) return; const p = xy(e);
       // arrastar de um ponto ao outro também serve para desenhar
+      if (f.quick) { if (quick === f.quick && Math.hypot(p[0] - f.p[0], p[1] - f.p[1]) > 12) { quick.done = true; root.classList.remove('mede'); } return; }
       if (f.tool) { if (tool && draft && Math.hypot(p[0] - f.p[0], p[1] - f.p[1]) > 12 && inside(p)) put(spot(...p)); return; }
       if (f.kept) { store(); return all(); } if (f.tap != null && !f.moved) { if (f.tap) pick(f.tap); else if (isDes(sel)) pick(null); } });
-    k.addEventListener('dblclick', e => { const p = xy(e), h = !tool && inside(p) && hit(...p, 6); if (h) { e.stopImmediatePropagation(); edit(h.n.id); } }, true);
+    k.addEventListener('dblclick', e => { const p = xy(e), h = !tool && !e.shiftKey && inside(p) && hit(...p, 6); if (h) { e.stopImmediatePropagation(); edit(h.n.id); } }, true);
   }
   // barra pequena do desenho escolhido
   function dbar() {
@@ -267,11 +284,11 @@
   const dayChg = () => { if (intra()) return X.change(C, H.rows); const R = H.rows, n = R.length; return n > 1 ? R[n - 1][4] / R[n - 2][4] - 1 : 0; }, dayUp = () => dayChg() >= 0;
 
   // ---------- KLineChart ----------
-  const nameOf = P => 'MEALHEIRO_' + (P.fam === 'fx' ? P.id : P.fam);   // pode haver vários painéis de fórmulas
+  const nameOf = P => 'MEALHEIRO_' + (P.fam === 'price' ? P.fam : P.id);
   const scene = P => ({
-    name: nameOf(P), series: 'price', precision: P.fam === 'price' ? dec() : P.fam === 'fx' ? Math.max(2, ...flat(P).map(({ n }) => { const V = series(n), v = V && V[V.length - 1]; return v == null ? 2 : small(v); })) : P.fam === 'val' || ['rsi', 'sto', 'adx'].includes(P.fam) ? 1 : ['atr', 'macd'].includes(P.fam) ? dec() : 0, calcParams: [++rev], figures: [{ key: 'lo', type: 'line' }, { key: 'hi', type: 'line' }],
+    name: nameOf(P), series: 'price', precision: ['price', 'px', 'atr', 'macd'].includes(P.fam) ? dec() : ['fx', 'cmp'].includes(P.fam) ? Math.max(2, ...flat(P).filter(({ n }) => scaleOf(n, P) === P.fam).map(({ n }) => { const V = series(n), v = V && V[V.length - 1]; return v == null ? 2 : small(v); })) : ['val', 'rsi', 'sto', 'adx'].includes(P.fam) ? 1 : 0, calcParams: [++rev], figures: [{ key: 'lo', type: 'line' }, { key: 'hi', type: 'line' }],
     // valores que entram na escala, além das velas: nenhum, a não ser que se peça (um alvo distante esmagava o preço)
-    calc: L => { const p = T().find(q => q.id === P.id) || P, vol = p.fam === 'vol', own = p.fam !== 'price', F = !own && !St.view.all ? [] : flat(p).flatMap(({ n }) => (n.k === 'avg' ? [C.map(() => avgOf(n))] : n.k === 'tgt' ? targets(n.side).map(t => t.v) : n.k === 'corr' ? [bandOf(n, 0), bandOf(n, 1)] : vol && n.k === 'mult' ? [] : LINED.has(n.k) ? [...lines(n).map(l => l[0]), ...(n.k === 'macd' ? [tech(n).h, C.map(() => 0)] : 'lo' in n ? [C.map(() => n.lo), C.map(() => n.hi)] : [])] : n.k === 'ma' || own || (n.k === 'fx' && n.sc !== 'own') ? [series(n)] : [])).filter(Boolean);
+    calc: L => { const p = T().find(q => q.id === P.id) || P, vol = p.fam === 'vol', own = p.fam !== 'price', F = !own && !St.view.all ? [] : flat(p).filter(({ n }) => scaleOf(n, p) === axisOf(p) && (own || ['avg', 'tgt', 'corr', 'ma', 'fx'].includes(n.k) || LINED.has(n.k))).flatMap(({ n }) => extent(n));
       return L.map((_, i) => { const v = F.map(A => A[i]).filter(q => q != null); return v.length ? { lo: vol ? 0 : Math.min(...v), hi: Math.max(...v) } : {}; }); },
     draw: q => { const p = T().find(z => z.id === P.id); return p && C.length ? paint(q, p) : true; },
   });
@@ -287,7 +304,7 @@
   }
   const setAxis = () => { if (chart) chart.overrideYAxis({ paneId: 'candle_pane', name: St.view.pct ? 'preco_pct' : St.view.log ? 'preco_log' : 'preco' }); };
   // com a primeira comparação o eixo passa a percentagem, e volta ao preço quando sai a última
-  let nCmp = null; const cmps = () => { const L = []; X.walk(T(), n => { if (n.k === 'cmp') L.push(n); }); return L; }, autoPct = () => { const k = cmps().length > 0; if (nCmp != null && k !== nCmp && St.view.pct !== k) { St.view.pct = k; if (k) St.view.log = false; setAxis(); } nCmp = k; };
+  let nCmp = null; const cmps = () => { const L = []; X.walk(T(), n => { if (n.k === 'cmp') L.push(n); }); return L; }, autoPct = () => { const k = !!X.first(main().c, n => n.k === 'cmp' && n.sc !== 'own'); if (nCmp != null && k !== nCmp && St.view.pct !== k) { St.view.pct = k; if (k) St.view.log = false; setAxis(); } nCmp = k; };
   const paneId = P => (P.fam === 'price' ? 'candle_pane' : (chart.getIndicators({ id: live.get(P.id) })[0] || {}).paneId);
   function sync() {
     const need = T().filter(drawn), low = need.slice(1); let fresh = false; for (const [id, o] of live) if (!need.some(p => p.id === id)) { chart.removeIndicator({ id: o }); live.delete(id); }
@@ -298,6 +315,13 @@
     // com muitos painéis, o preço fica com metade da altura
     const h = $('k').clientHeight / 2, sum = low.reduce((s, P) => s + ((chart.getSize(paneId(P)) || {}).height || 0), 0); if (fresh && h && sum > h) for (const P of low) chart.setPaneOptions({ id: paneId(P), height: Math.max(50, Math.floor(h / low.length)) });
   }
+  // botão «auto» no fundo do eixo de cada painel: a escala segue o que se vê, ou fica como se deixou ao arrastar o eixo
+  const yOf = P => chart.getYAxes({ paneId: paneId(P) })[0];
+  function autos() {
+    if (!chart || !root.isConnected || !C.length) return; const box = $('wrap').getBoundingClientRect(), h = T().filter(drawn).map(P => { const d = chart.getDom(paneId(P), 'main'), y = yOf(P); if (!d || !y) return ''; const b = d.getBoundingClientRect(), on = y.getAutoCalcTickFlag(), t = on ? 'Escala automática: segue o que se vê' : 'Escala parada: carrega para voltar à automática'; return `<button type="button" data-au="${P.id}" style="left:${(b.right - box.left + 3).toFixed(0)}px;top:${(b.bottom - box.top).toFixed(0)}px;width:${Math.max(36, box.right - b.right - 6).toFixed(0)}px" aria-pressed="${on}" title="${t}" aria-label="Escala automática: ${esc(label(P))}">auto</button>`; }).join('');
+    if (autos.h !== h) { autos.h = h; $('autos').innerHTML = h; }
+  }
+  const label = P => { if (P.fam === 'price') return 'Preço'; const L = flat(P).map(({ n }) => n.n), t = (L.length ? L : [P.n]).join(', '); return t.length > 44 ? t.slice(0, 43) + '…' : t; };
   function look() {
     const on = q => { let r = null; X.walk(T(), (n, par) => { if (!r && q(n)) r = vis(n) && (!par || vis(par)) ? n : null; }); return r; }, bg = on(n => n.k === 'bg'), cs = bg && bg.color[0] === '#' ? (dark(bg.color) ? 'dark' : 'light') : '';
     // um fundo escolhido à mão muda também as cores das barras, para se lerem
@@ -348,7 +372,7 @@
   const load = () => { C = intra() ? X.intra(raw.get(rawOf(view.tf)).rows, view.tf, St.view.ext) : X.bars(H.rows, view.tf); chart.setTimezone(intra() ? zone() : 'UTC'); chart.setStyles({ yAxis: { size: axisW() } }); memo = new Map(); hover = null; chart.setSymbol({ ticker: H.sym, pricePrecision: dec(), volumePrecision: 0 }); chart.setPeriod(intra() ? { type: /h/.test(view.tf) ? 'hour' : 'minute', span: parseInt(view.tf, 10) } : { type: { D: 'day', S: 'week', M: 'month' }[view.tf], span: 1 }); chart.resetData(); };
   let ask = 0;
   async function setTf(tf, rg) {
-    const me = ++ask, sym = H.sym; want = null;
+    const me = ++ask, sym = H.sym; want = null; unmeasure();
     // enquanto as velas não chegam fica o que lá estava
     if (intra(tf)) {
       const old = raw.get(rawOf(tf)); if (!old || Date.now() - old.fetched > 60e3) { say(`A pedir as velas de ${X.TF[tf]}…`);
@@ -388,10 +412,10 @@
     for (const P of T()) {
       if (!drawn(P)) continue; const dom = chart.getDom(paneId(P), 'main'); if (!dom) continue; const pr = P.fam === 'price', U = units(P.c, !vis(P), []), one = view.tf === 'D' && i === C.length - 1, ch = one ? dayChg() : i ? d.close / C[i - 1].close - 1 : null, cc = ch < 0 ? 'bad' : 'good', V = St.view, q = v => `<span style="color:var(--${cc})">${price(v)}</span>`, r = chart.getVisibleRange(), f = C[Math.min(C.length - 1, Math.max(0, Math.ceil(r.realFrom ?? r.from)))];
       const head = pr ? `<div class="h"><b>${esc(H.name)}</b><span class="xw">${X.TF[view.tf]}${d.ph ? ', ' + PH[d.ph] : ''}</span>${V.ohlc ? (ohlc() ? `<span class="xw">A ${q(d.open)}</span><span class="xw">Máx ${q(d.high)}</span><span class="xw">Mín ${q(d.low)}</span>` : '') + `<span>F ${q(d.close)}</span>` : ''}${V.chg && ch != null ? `<span style="color:var(--${cc})">${pct(ch)}</span>` : ''}${V.chg && f && f !== d ? `<span class="xw" title="Desde a primeira vela que se vê">no período ${pct(d.close / f.close - 1)}</span>` : ''}</div>` : '';
-      const rows = pr && !open ? '' : U.map(([n, off]) => `<div class="pli${off ? ' off' : ''}${sel === n.id ? ' sel' : ''}" data-id="${n.id}"><span>${esc(n.n)}</span>${off ? '' : values(n, i)}<div class="a">${iconBtn('eye', n.on ? 'eye' : 'no', (n.on ? 'Ocultar ' : 'Mostrar ') + n.n)}${iconBtn('edit', 'gear', 'Definições de ' + n.n)}${iconBtn('del', 'x', 'Tirar ' + n.n)}</div></div>`).join('');
+      const rows = pr && !open ? '' : U.map(([n, off]) => `<div class="pli${off ? ' off' : ''}${sel === n.id ? ' sel' : ''}" data-id="${n.id}"><span>${esc(n.n)}</span>${off ? '' : values(n, i)}<div class="a">${iconBtn('eye', n.on ? 'eye' : 'no', (n.on ? 'Ocultar ' : 'Mostrar ') + n.n)}${X.MOVE.has(n.k) ? iconBtn('move', 'move', 'Mudar de faixa: ' + n.n) : ''}${iconBtn('edit', 'gear', 'Definições de ' + n.n)}${iconBtn('del', 'x', 'Tirar ' + n.n)}</div></div>`).join('');
       out.push(`<div class="pleg" style="top:${(dom.getBoundingClientRect().top - box.top + 4).toFixed(0)}px">${head}${rows}${pr && U.length ? `<button type="button" class="cl" data-a="leg" aria-expanded="${open}" aria-label="${open ? 'Encolher' : 'Abrir'} a legenda">${svg(open ? 'up' : 'open')}${open ? '' : U.length}</button>` : ''}</div>`);
     }
-    const h = out.join(''); if (legend.h !== h) { legend.h = h; $('legs').innerHTML = h; }
+    const h = out.join(''); if (legend.h !== h) { legend.h = h; $('legs').innerHTML = h; } autos();
   }
   // compras, vendas e acontecimentos da vela debaixo da mira, ou de uma encostada a ela
   function tip(x) {
@@ -455,7 +479,7 @@
     fvg: [nr('min', 'Tamanho mínimo (% do preço)', 0, 20, 0.05), nr('max', 'Quantas mostrar, das mais recentes', 1, 60), ['by', 'Dá-se por fechada com', 'select', { close: 'O fecho da vela', wick: 'Só a sombra' }], ['old', 'Mostrar também as que já fecharam', 'check'], ['mid', 'Linhas a 50% e 61,8%', 'check']],
     rsi: [PER, ...LEV], macd: [nr('fast', 'Média rápida (velas)', 1, 400), nr('slow', 'Média lenta (velas)', 2, 400), nr('sig', 'Sinal (velas)', 1, 100)], sto: [PER, nr('sig', 'Suavização', 1, 100), nr('dper', 'Média do sinal', 1, 100), ...LEV], atr: [PER], adx: [PER], candle: [['t', 'Tipo', 'select', { candle: 'Velas', hollow: 'Velas ocas', ohlc: 'Barras' }]], ma: [['t', 'Tipo', 'select', { sma: 'Simples', ema: 'Exponencial' }], PER], volma: [PER], mult: [['m', 'Múltiplo', 'select', X.MULT], ['med', 'Mediana do histórico', 'check']], corr: [['m', 'Múltiplo', 'select', X.MULT], ['auto', 'Usar os múltiplos habituais deste ativo', 'check'], ['lo', 'Múltiplo baixo, sem os habituais', 'number', 0.1, 1000, 0.1], ['hi', 'Múltiplo alto, sem os habituais', 'number', 0.1, 1000, 0.1], ['gr', 'Crescimento na projeção (% por ano)', 'number', -50, 100, 0.5]] };
   const EXTS = ['ext', 'Continua', 'select', { no: 'Não', r: 'Para a direita', l: 'Para a esquerda', both: 'Para os dois lados' }], FILL = ['fill', 'Preencher', 'check'];
-  const dataOf = n => (n.k !== 'des' ? DATA[n.k] || [] : [...(n.t === 'tx' ? [['txt', 'Texto', 'area']] : []), ...(n.ext ? [EXTS] : []), ...n.pts.flatMap((p, i) => { const w = n.pts.length > 1 ? ` do ${i + 1}.º ponto` : ''; return [...(n.t === 'vl' ? [] : [['v' + i, 'Preço' + w, 'number', '', '', 'any']]), ...(n.t === 'hl' ? [] : [['d' + i, 'Dia' + w, 'date']])]; })]), styleOf = n => (n.k !== 'des' ? STYLE[n.k] || (n.color ? [...COL, ...LINE] : []) : n.t === 'tx' ? [...COL, ['size', 'Tamanho', 'number', 8, 40, 1]] : [...COL, ...LINE, ...('fill' in n && n.t !== 'fib' ? [FILL] : [])]);
+  const dataOf = n => (n.k === 'cmp' && X.inside(T(), n.id) !== 'price' ? [] : n.k !== 'des' ? DATA[n.k] || [] : [...(n.t === 'tx' ? [['txt', 'Texto', 'area']] : []), ...(n.ext ? [EXTS] : []), ...n.pts.flatMap((p, i) => { const w = n.pts.length > 1 ? ` do ${i + 1}.º ponto` : ''; return [...(n.t === 'vl' ? [] : [['v' + i, 'Preço' + w, 'number', '', '', 'any']]), ...(n.t === 'hl' ? [] : [['d' + i, 'Dia' + w, 'date']])]; })]), styleOf = n => (n.k !== 'des' ? STYLE[n.k] || (n.color ? [...COL, ...LINE] : []) : n.t === 'tx' ? [...COL, ['size', 'Tamanho', 'number', 8, 40, 1]] : [...COL, ...LINE, ...('fill' in n && n.t !== 'fib' ? [FILL] : [])]);
   const ptOf = k => /^([vd])(\d)$/.exec(k);
   const C2 = ['color2', 'Cor do sinal', 'color'];
   const STYLE = { bb: [...COL, ...LINE, FILL], sar: [...UD, ['size', 'Tamanho', 'number', 3, 40, 1]], fvg: UD, macd: [['color', 'Cor do MACD', 'color'], C2, ...UD, ...LINE], sto: [...COL, C2, ...LINE], adx: [['color', 'Cor do ADX', 'color'], ['up', 'Cor do +DI', 'color'], ['down', 'Cor do −DI', 'color'], ...LINE], ichi: [['color', 'Cor da linha rápida', 'color'], ['color2', 'Cor da linha base', 'color'], ['color3', 'Cor dos fechos', 'color'], ['up', 'Cor da nuvem a subir', 'color'], ['down', 'Cor da nuvem a descer', 'color'], ...LINE, FILL], candle: UD, vol: UD, last: [...UD, ...LINE], line: [...COL, ...LINE, ['fill', 'Preencher por baixo', 'check']], ops: [...COL, ['size', 'Tamanho', 'number', 3, 40, 1]], corr: [['up', 'Cor de cima', 'color'], ['down', 'Cor de baixo', 'color'], ...LINE, ['fill', 'Preencher', 'check']], ev: COL, cross: COL, ax: COL, bg: [...COL, ['grad', 'Degradê', 'check'], ['color2', 'Cor em baixo', 'color']] };
@@ -468,7 +492,7 @@
   const show = (cls, h) => { dlg.className = 'pgd ' + cls; dlg.innerHTML = h; if (!dlg.open) dlg.showModal(); };
   function edit(id, tab) {
     const f = find(id); if (!f) return; const n = f.n, dis = locked(id) ? 'disabled' : '', st = styleOf(n);
-    const L = [['dados', 'Dados', n.k === 'fx' ? fxBody({ ...n, at: placeOf(n) }, dis) : dataOf(n).map(q => field(n, q, dis)).join('')], ['estilo', 'Estilo', (['ax', 'cross', 'bg'].includes(n.k) ? '' : field(n, ['op', 'Opacidade', 'range', 0.05, 1, 0.05], dis)) + st.map(q => field(n, q, dis)).join('')], ['vis', 'Visibilidade', `<h2>Mostrar nas velas de</h2><div class="chips">${Object.entries(X.TF).map(([k, t]) => `<button type="button" data-tf="${k}" aria-pressed="${!n.tf || n.tf.includes(k)}" ${dis}>${t}</button>`).join('')}</div>`]].filter(t => t[2]);
+    const L = [['dados', 'Dados', n.k === 'fx' ? fxBody({ ...n, at: placeOf(n) }, dis) : dataOf(n).map(q => field(n, q, dis)).join('') + (X.MOVE.has(n.k) ? `<label><span>Faixa</span><select data-mv="${id}" ${dis}><option value="">${esc(label(X.paneOf(T(), id)))}</option>${places(id).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</select></label>` : '')], ['estilo', 'Estilo', (['ax', 'cross', 'bg'].includes(n.k) ? '' : field(n, ['op', 'Opacidade', 'range', 0.05, 1, 0.05], dis)) + st.map(q => field(n, q, dis)).join('')], ['vis', 'Visibilidade', `<h2>Mostrar nas velas de</h2><div class="chips">${Object.entries(X.TF).map(([k, t]) => `<button type="button" data-tf="${k}" aria-pressed="${!n.tf || n.tf.includes(k)}" ${dis}>${t}</button>`).join('')}</div>`]].filter(t => t[2]);
     const cur = L.find(t => t[0] === tab) || L[0]; win = { id }; if (n.k === 'fx' && cur[0] === 'dados') win.x = { ...n, at: placeOf(n) }; show('sm', head(n.n + (dis ? ' (bloqueada)' : '')) + `<div class="ptabs">${tabs(L, cur[0], 'tab')}</div><div class="fm">${cur[2]}</div>`);
     if (n.t === 'tx' && n.k === 'des' && !tab) { const q = dlg.querySelector('textarea'); if (q) q.select(); } if (win.x) fxSay(win.x);
   }
@@ -476,13 +500,13 @@
   // [nome, categoria, explicação, juntar, já está no gráfico]
   const LIB = [
     ['Média simples', 'Técnicos', 'Média dos fechos, com o período que quiseres', addTo(() => M.ma(50, 'amber')), has(n => n.k === 'ma' && n.t === 'sma')], ['Média exponencial', 'Técnicos', 'Dá mais peso às velas recentes', addTo(() => M.ma(21, 'teal', 'ema')), has(n => n.k === 'ma' && n.t === 'ema')],
-    ['Volume', 'Técnicos', 'Num painel por baixo, com a média de 20', () => change(() => { const p = T().find(q => q.fam === 'vol'); if (p) { p.on = true; p.c.unshift(M.volma(), M.vol()); } else T().push(X.pane('Volume', 'vol', [M.volma(), M.vol()])); }), () => T().some(p => p.fam === 'vol')], ['Volume por cima do preço', 'Técnicos', 'No fundo do gráfico do preço', addTo(() => ({ ...M.vol(), op: 0.35 })), () => !!X.first(main().c, n => n.k === 'vol')],
+    ['Volume', 'Técnicos', 'Numa faixa por baixo, com a média de 20', () => change(() => { const p = T().find(q => q.fam === 'vol'); if (p) { p.on = true; p.c.unshift(M.volma(), M.vol()); } else T().push(X.pane('Volume', 'vol', [M.volma(), M.vol()])); }), () => T().some(p => p.fam === 'vol')], ['Volume por cima do preço', 'Técnicos', 'No fundo do gráfico do preço', addTo(() => ({ ...M.vol(), op: 0.35 })), () => !!X.first(main().c, n => n.k === 'vol')],
     ...[['FVG com Fibonacci', 'Falhas entre três velas, com linhas a 50% e 61,8%', 'fvg'], ['Bollinger', 'Média de 20 e dois desvios para cada lado', 'bb'], ['VWAP', 'Preço médio ponderado pelo volume', 'vwap']].map(([t, d, k]) => [t, 'Técnicos', d, addTo(M[k]), has(n => n.k === k)]),
-    ...[['RSI', 'Força das subidas face às descidas, de 0 a 100', 'rsi'], ['MACD', 'Diferença entre duas médias, com sinal', 'macd'], ['Estocástico', 'Onde está o fecho entre o mínimo e o máximo recentes', 'sto'], ['ATR', 'Quanto o preço costuma mexer em cada vela', 'atr'], ['ADX', 'Força da tendência, com +DI e −DI', 'adx'], ['OBV', 'Volume somado nas subidas e tirado nas descidas', 'obv']].map(([t, d, k]) => [t, 'Técnicos', d + ', num painel por baixo', () => change(() => { const p = T().find(q => q.fam === k); if (p) { p.on = true; p.c.unshift(M[k]()); } else T().push(X.osc(k)); }), () => T().some(p => p.fam === k)]),
+    ...[['RSI', 'Força das subidas face às descidas, de 0 a 100', 'rsi'], ['MACD', 'Diferença entre duas médias, com sinal', 'macd'], ['Estocástico', 'Onde está o fecho entre o mínimo e o máximo recentes', 'sto'], ['ATR', 'Quanto o preço costuma mexer em cada vela', 'atr'], ['ADX', 'Força da tendência, com +DI e −DI', 'adx'], ['OBV', 'Volume somado nas subidas e tirado nas descidas', 'obv']].map(([t, d, k]) => [t, 'Técnicos', d + ', numa faixa por baixo', () => change(() => { const p = T().find(q => q.fam === k); if (p) { p.on = true; p.c.unshift(M[k]()); } else T().push(X.osc(k)); }), () => T().some(p => p.fam === k)]),
     ...[['SAR parabólico', 'Pontos que seguem a tendência e mudam de lado com ela', 'sar'], ['Ichimoku', 'Nuvem, linha rápida, linha base e fechos', 'ichi']].map(([t, d, k]) => [t, 'Técnicos', d, addTo(M[k]), has(n => n.k === k)]),
     ['Máximo e mínimo', 'Técnicos', 'Do período que se vê', addTo(M.hilo), has(n => n.k === 'hilo')], ['Pré-abertura e pós-fecho', 'Técnicos', 'Fundo mais escuro fora da sessão, nas velas de minutos e horas', addTo(M.sess, X.BG), has(n => n.k === 'sess')],
-    ...[['pe', 'Preço a dividir pelo lucro por ação dos últimos 12 meses'], ['pfcf', 'Preço a dividir pelo fluxo de caixa livre por ação'], ['ps', 'Preço a dividir pelas vendas por ação']].map(([m, t]) => [X.MULT[m], 'Empresa', t + ', num painel por baixo', () => change(() => { const p = T().find(q => q.fam === 'val'), c = p ? { pe: 's1', pfcf: 'teal', ps: 'pink' }[m] : 's1'; if (p) { p.on = true; p.c.unshift(M.mult(m, c)); } else T().splice(1, 0, X.pane('Avaliação', 'val', [M.mult(m, c)])); }), () => T().some(p => p.fam === 'val' && X.first(p.c, n => n.m === m))]),
-    ['P/E no painel do volume', 'Empresa', 'Com a sua própria escala', () => change(() => { const p = T().find(q => q.fam === 'vol'); if (p) { p.on = true; p.c.unshift(M.mult('pe', 's1')); } else T().push(X.pane('Volume', 'vol', [M.mult('pe', 's1'), M.volma(), M.vol()])); }), () => T().some(p => p.fam === 'vol' && X.first(p.c, n => n.k === 'mult'))],
+    ...[['pe', 'Preço a dividir pelo lucro por ação dos últimos 12 meses'], ['pfcf', 'Preço a dividir pelo fluxo de caixa livre por ação'], ['ps', 'Preço a dividir pelas vendas por ação']].map(([m, t]) => [X.MULT[m], 'Empresa', t + ', numa faixa por baixo', () => change(() => { const p = T().find(q => q.fam === 'val'), c = p ? { pe: 's1', pfcf: 'teal', ps: 'pink' }[m] : 's1'; if (p) { p.on = true; p.c.unshift(M.mult(m, c)); } else T().splice(1, 0, X.pane('Avaliação', 'val', [M.mult(m, c)])); }), () => T().some(p => p.fam === 'val' && X.first(p.c, n => n.m === m))]),
+    ['P/E na faixa do volume', 'Empresa', 'Com a sua própria escala', () => change(() => { const p = T().find(q => q.fam === 'vol'); if (p) { p.on = true; p.c.unshift(M.mult('pe', 's1')); } else T().push(X.pane('Volume', 'vol', [M.mult('pe', 's1'), M.volma(), M.vol()])); }), () => T().some(p => p.fam === 'vol' && X.first(p.c, n => n.k === 'mult'))],
     ['Corredor de múltiplos', 'Empresa', 'O preço a um múltiplo baixo e a um alto, com projeção', addTo(() => M.corr('pe')), has(n => n.k === 'corr')],
     ...[['Resultados', 'Dia em que as contas foram entregues', 'res'], ['Dividendos', 'Por ação, no primeiro dia sem direito a eles', 'div'], ['Desdobramentos', 'Divisões das ações', 'spl']].map(([n, t, e]) => [n, 'Empresa', t, addTo(() => M.ev(e), X.EV), has(q => q.k === 'ev' && q.e === e)]),
     ...[['Compras', 'As tuas compras deste ativo', 'ops', 'buy'], ['Vendas', 'As tuas vendas deste ativo', 'ops', 'sell'], ['Preço médio de compra', 'Das unidades que ainda tens', 'avg', 'buy'], ['Preço médio de venda', 'De todas as vendas', 'avg', 'sell']].map(([n, t, k, s]) => [n, 'A minha carteira', t, addTo(() => M[k](s), X.OPS), has(q => q.k === k && q.side === s)]),
@@ -501,7 +525,7 @@
     find0 = ''; win = { ind: true }; show('', head('Indicadores') + `<input class="psrch" type="search" placeholder="Procurar" aria-label="Procurar indicadores"><div class="two"><div class="cats">${tabs(['Favoritos', 'Técnicos', 'Empresa', 'Fórmulas', 'A minha carteira'].map(c => [c, c]), cat, 'cat')}</div><div class="list">${indList()}</div></div>`); if (!narrow()) dlg.querySelector('.psrch').focus();
   }
   // ---------- fórmulas ----------
-  const placeOf = n => (X.inside(T(), n.id) === 'fx' ? 'pane' : n.sc === 'own' ? 'own' : 'axis'), AT = { pane: 'Num painel por baixo', axis: 'Com o preço, na mesma escala', own: 'Com o preço, noutra escala' };
+  const placeOf = n => (X.inside(T(), n.id) !== 'price' ? 'pane' : n.sc === 'own' ? 'own' : 'axis'), AT = { pane: 'Numa faixa por baixo', axis: 'Com o preço, na mesma escala', own: 'Com o preço, noutra escala' };
   const refList = q => { const D = defs(), a = [...new Set(['Preço', ...Graf.BARS.map(b => b.k), ...[...new Set(['^GSPC', ...cmps().map(n => n.sym)])].map(s => 'Preço: ' + s), ...Object.keys(D).filter(k => D[k].own), ...Object.keys(D)])]; return a.filter(k => norm(k).includes(norm(q || ''))).map(k => `<button type="button" class="b" data-ref="${esc(k)}">${esc(k)}</button>`).join('') || '<span class="mut">Nenhum dado com esse nome.</span>'; };
   const sel1 = (k, t, L, v, dis) => `<label><span>${t}</span><select data-x="${k}" ${dis}>${Object.entries(L).map(([a, l]) => `<option value="${a}" ${a === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
   const fxBody = (x, dis = '') => `<label class="ar"><span>Fórmula</span><textarea data-x="src" rows="3" maxlength="500" spellcheck="false" placeholder="ex.: [Preço] / media([Preço]; 200)" ${dis}>${esc(x.src)}</textarea></label><p class="fxs" data-fxs aria-live="polite"></p>${sel1('f', 'Mostrar como', Graf.FORMATS, x.f, dis)}${sel1('at', 'Onde', AT, x.at, dis)}<label><span>Nome</span><input type="text" data-x="n" maxlength="60" value="${esc(x.n === x.src.slice(0, 60) ? '' : x.n)}" placeholder="A própria fórmula" ${dis}></label>${dis ? '' : `<input type="search" class="psrch" data-xq placeholder="Procurar um dado para juntar" aria-label="Procurar um dado para juntar à fórmula"><div class="chips fxl">${refList()}</div>`}<details><summary>O que posso escrever</summary><p class="mut">Os dados vão entre [ ], com + − * / ^, parêntesis e < >. Para outro ativo escreve [Preço: SÍMBOLO], com o símbolo do Yahoo, na moeda dele. As funções separam os valores com «;»:<br>${Object.values(Graf.FN).map(f => esc(f[2])).join('<br>')}</p><p class="mut">«media» e «anterior» contam velas. Só com dados das contas lá dentro, contam trimestres. As contas são as dos 12 meses que já se conheciam em cada dia.</p></details>`;
@@ -539,7 +563,7 @@
   function dialogEvents() {
     dlg = document.createElement('dialog'); document.body.append(dlg); dlg.addEventListener('close', () => { win = null; if (H) all(); }); addEventListener('hashchange', () => dlg.close());
     dlg.addEventListener('input', e => { if (e.target.dataset.x || e.target.dataset.xq != null) return fxIn(e.target); if (win && win.cmp) { cq = { t: e.target.value.trim() }; return cmpDraw(); } if (e.target.matches('.psrch')) { find0 = e.target.value.trim(); list(); } else onField(e); });
-    dlg.addEventListener('change', e => { const d = e.target.dataset; if (d.v) { setView(d.v, e.target.checked); for (const k of ['log', 'pct']) { const q = dlg.querySelector(`[data-v=${k}]`); if (q) q.checked = St.view[k]; } } if (d.part != null) { const p = PARTS[+d.part], f = first(p[3]); change(() => { if (f) f.n.on = e.target.checked; else X.put(T(), p[1](), p[2]); }); } });
+    dlg.addEventListener('change', e => { const d = e.target.dataset; if (d.mv && e.target.value) { moveTo(d.mv, e.target.value); return edit(d.mv, 'dados'); } if (d.v) { setView(d.v, e.target.checked); for (const k of ['log', 'pct']) { const q = dlg.querySelector(`[data-v=${k}]`); if (q) q.checked = St.view[k]; } } if (d.part != null) { const p = PARTS[+d.part], f = first(p[3]); change(() => { if (f) f.n.on = e.target.checked; else X.put(T(), p[1](), p[2]); }); } });
     dlg.addEventListener('submit', e => { e.preventDefault(); if (e.target.dataset.cq != null) return cmpFind(); if (e.target.dataset.fxf != null) return fxAdd(); const v = dlg.querySelector('[name=nome]').value.trim().slice(0, 60); if (!v) return; St.mine[v] = X.bare(T()); store(); dlg.close(); say(`Modelo «${v}» guardado.`); });
     dlg.addEventListener('click', e => { if (e.target === dlg) return dlg.close(); const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
       if (d.a === 'fechar') dlg.close(); if (d.ref) fxRef(d.ref); if (d.cmp) cmpAdd(d.cmp, d.nm); if (d.cx) { del(d.cx); cmpDraw(); } if (d.tab) edit(win.id, d.tab); if (d.cfg) config(d.cfg);
@@ -553,6 +577,10 @@
   const TYPES = [['Velas', 'candle'], ['Velas ocas', 'hollow'], ['Barras', 'ohlc'], ['Linha', 'line'], ['Área', 'area']], typeNow = () => { const f = first(isPrice); return f.n.k === 'candle' ? f.n.t : f.n.fill ? 'area' : 'line'; };
   const setType = t => change(() => { const f = first(isPrice), n = t === 'line' || t === 'area' ? M.line(t === 'area') : M.candle(t); if (f.n.k === n.k) { f.n.t = n.t; if (n.k === 'line') f.n.fill = n.fill; if (['Linha', 'Área'].includes(f.n.n)) f.n.n = n.n; f.n.on = true; } else f.L.splice(f.i, 1, n); });
   const apply = (name, f) => { change(() => { St.tree = X.withDes(f(), X.des(T())); sel = null; }); say(`Modelo «${name}» aplicado. Podes desfazer, em cima.`); };
+  // para onde uma camada pode ir: [id do painel ou 'new', nome]. Sozinha no painel dela, uma faixa nova não mudava nada
+  const places = id => { const P = X.paneOf(T(), id); let k = 0; X.walk(P.c, n => { if (!n.c) k++; }); return [...T().filter(p => p !== P).map(p => [p.id, label(p)]), ...(P.fam !== 'price' && k < 2 ? [] : [['new', 'Faixa nova']])]; };
+  function moveTo(id, to) { if (locked(id)) return say('Esta camada está bloqueada.'); const n = find(id).n; change(() => { X.move(T(), id, to); }); say(`«${n.n}» mudou de faixa. Podes desfazer, em cima.`); }
+  const moveMenu = (b, id) => pop(b, [{ t: 'Mudar para a faixa' }, ...places(id).map(([k, t]) => ({ t, ic: k === 'new' ? 'plus' : 'line', act: () => moveTo(id, k) }))]);
   let popBtn = null; const shut = () => { $('pop').hidden = true; if (popBtn) popBtn.setAttribute('aria-expanded', 'false'); popBtn = null; };
   function pop(b, L, side) {
     if (popBtn === b) return shut(); shut(); popBtn = b; b.setAttribute('aria-expanded', 'true'); const q = $('pop');
@@ -571,21 +599,24 @@
     const top = `<b class="sym">${esc(H.sym)}</b>${b('cmp', 'plus', 'Comparar com outros ativos', 'aria-haspopup="dialog"')}<i></i><button type="button" data-t="tf" class="car" title="Velas de minutos e horas" aria-label="Velas de minutos e horas${intra() ? ': ' + X.TF[view.tf] : ''}" aria-haspopup="menu" aria-pressed="${intra()}">${intra() ? view.tf : 'min'}${svg('open')}</button>${['D', 'S', 'M'].map(k => `<button type="button" data-tf="${k}" aria-pressed="${k === view.tf}" aria-label="Velas de ${X.TF[k]}">${k}</button>`).join('')}<i></i>${b('type', typeNow(), 'Tipo de gráfico', 'aria-haspopup="menu"')}<i></i>${b('ind', 'fx', 'Indicadores', '', 'Indicadores')}${b('tpl', 'tpl', 'Modelos', 'aria-haspopup="menu"')}${b('tgt', 'alvo', 'Preços-alvo', '', 'Preços-alvo')}<i></i>${b('undo', 'undo', 'Desfazer', hist.length ? '' : 'disabled')}${b('redo', 'redo', 'Refazer', fut.length ? '' : 'disabled')}${n ? b('pen', 'pen', 'Desenhar', `aria-pressed="${railOn}"`) : ''}<span class="sp"></span>${b('lay', 'lay', 'Camadas', `aria-pressed="${side}"`)}${b('cfg', 'gear', 'Definições do gráfico')}${b('full', 'full', root.classList.contains('cheio') ? 'Sair do ecrã inteiro' : 'Ecrã inteiro', `aria-pressed="${root.classList.contains('cheio')}"`)}`;
     const bot = Object.keys(RANGES).map(k => `<button type="button" data-rg="${k}" aria-pressed="${k === view.rg}">${k}</button>`).join('') + `<span class="sp"></span>${outside() ? `<button type="button" data-v="ext" aria-pressed="${St.view.ext}" title="Mostrar a pré-abertura e o pós-fecho">Pré/pós</button>` : ''}<button type="button" data-v="all" aria-pressed="${!St.view.all}" title="A escala segue só o preço, e não as médias e os alvos">Só preço</button><button type="button" data-v="pct" aria-pressed="${St.view.pct}" title="Eixo em percentagem, desde a primeira vela que se vê" aria-label="Eixo em percentagem">%</button><button type="button" data-v="log" aria-pressed="${St.view.log}" title="Escala logarítmica">log</button>`;
     const G = X.des(T()), R = (k, ic, t, on, x) => `<button type="button" data-r="${k}" title="${t}" aria-label="${t}" aria-pressed="${!!on}" ${x || ''}>${svg(ic)}</button>`, none = G.c.length ? '' : 'disabled';
-    const rail = R('cur', 'cross', 'Mira', !tool) + RAIL.map((L, i) => { const t = L.includes(tool) ? tool : last[i]; return R('g' + i, t, L.length > 1 ? 'Linhas: ' + X.DRAW[t][0] : X.DRAW[t][0] + (KEY[t] ? ` (Alt+${KEY[t]})` : ''), L.includes(tool), L.length > 1 ? 'class="mo" aria-haspopup="menu"' : ''); }).join('') + '<i></i>' + R('mag', 'mag', 'Íman: prende os desenhos às velas', St.view.mag) + R('more', 'pen', 'Continuar a desenhar', St.view.more) + R('lock', 'lock', G.lock ? 'Desbloquear os desenhos' : 'Bloquear os desenhos', G.lock, none) + R('hide', G.on ? 'eye' : 'no', G.on ? 'Ocultar os desenhos' : 'Mostrar os desenhos', !G.on, none) + '<i></i>' + R('clear', 'del', 'Apagar os desenhos deste ativo', false, none);
+    const rail = R('cur', 'cross', 'Mira', !tool) + RAIL.map((L, i) => { const t = L.includes(tool) ? tool : last[i]; return R('g' + i, t, L.length > 1 ? 'Linhas: ' + X.DRAW[t][0] : X.DRAW[t][0] + (KEY[t] ? ` (Alt+${KEY[t]})` : t === 'me' ? ' (medição rápida: Shift + clique)' : ''), L.includes(tool), L.length > 1 ? 'class="mo" aria-haspopup="menu"' : ''); }).join('') + '<i></i>' + R('mag', 'mag', 'Íman: prende os desenhos às velas', St.view.mag) + R('more', 'pen', 'Continuar a desenhar', St.view.more) + R('lock', 'lock', G.lock ? 'Desbloquear os desenhos' : 'Bloquear os desenhos', G.lock, none) + R('hide', G.on ? 'eye' : 'no', G.on ? 'Ocultar os desenhos' : 'Mostrar os desenhos', !G.on, none) + '<i></i>' + R('clear', 'del', 'Apagar os desenhos deste ativo', false, none);
     $('rail').hidden = n && !railOn;
     for (const [k, h] of [['top', top], ['bot', bot], ['rail', rail]]) { const q = $(k); if (q.h === h) continue; q.h = h; const x = q.scrollLeft, f = q.contains(document.activeElement) && Object.entries(document.activeElement.dataset)[0]; q.innerHTML = h; q.scrollLeft = x; if (f) { const e = q.querySelector(`[data-${f[0]}="${f[1]}"]`); if (e) e.focus(); } }
   }
   const full = v => { root.classList.toggle('cheio', v); bars(); };
   function build() {
     root = document.createElement('div'); root.className = 'pg';
-    root.innerHTML = `<div class="pbar" data-p="top" role="toolbar" aria-label="Gráfico"></div><div class="prail" data-p="rail" role="toolbar" aria-label="Desenhos" aria-orientation="vertical"></div><div class="pwrap" data-p="wrap"><div class="pk" data-p="k"></div><div class="pdbar" data-p="dbar" role="toolbar" aria-label="Desenho escolhido" hidden></div><div data-p="legs"></div><div class="ptip" data-p="tip" hidden></div><div class="psay" data-p="say" role="status" hidden></div></div>
+    root.innerHTML = `<div class="pbar" data-p="top" role="toolbar" aria-label="Gráfico"></div><div class="prail" data-p="rail" role="toolbar" aria-label="Desenhos" aria-orientation="vertical"></div><div class="pwrap" data-p="wrap"><div class="pk" data-p="k"></div><div class="pdbar" data-p="dbar" role="toolbar" aria-label="Desenho escolhido" hidden></div><div data-p="legs"></div><div class="pautos" data-p="autos"></div><div class="ptip" data-p="tip" hidden></div><div class="psay" data-p="say" role="status" hidden></div></div>
       <div class="pside" data-p="side" hidden><header><b>Camadas</b>${[['grp', 'Agrupar'], ['dup', 'Duplicar'], ['del', 'Apagar'], ['x', 'Fechar']].map(([k, t]) => `<button type="button" data-l="${k}" title="${t}" aria-label="${t}">${svg(k)}</button>`).join('')}</header><div class="ptree" data-p="tree" role="tree" aria-label="Camadas"></div></div><div class="pbar bot" data-p="bot" role="toolbar" aria-label="Período e escala"></div><div class="ppop" data-p="pop" role="menu" hidden></div>`;
     $('top').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.tf) return setTf(b.dataset.tf);
       ({ tf: () => pop(b, Object.entries(X.INTRA).map(([k, t]) => ({ t, act: () => setTf(k) }))), type: () => pop(b, TYPES.map(([t, k]) => ({ t, ic: k, act: () => setType(k) }))), ind: indicators, cmp: compare, tpl: () => models(b), tgt: () => H.editTargets(), pen: () => { railOn = !railOn; if (!railOn && tool) setTool(null); bars(); }, undo: () => back(hist, fut), redo: () => back(fut, hist), lay: () => { side = !side; all(); }, cfg: () => config(), full: () => full(!root.classList.contains('cheio')) })[b.dataset.t](); };
     $('rail').onclick = e => { const b = e.target.closest('button'); if (b) railGo(b); };
     $('dbar').addEventListener('input', onField); $('dbar').onclick = e => { const b = e.target.closest('[data-a]'), n = isDes(sel); if (!b || !n) return; if (b.dataset.a === 'alvo') return toTarget(n); if (b.dataset.a === 'lock' && !n.lock && locked(n.id)) return say('Todos os desenhos estão bloqueados. Desbloqueia-os na barra da esquerda.'); act(b.dataset.a, n.id); };
     $('bot').onclick = e => { const d = e.target.dataset; if (d.rg) setRange(d.rg); if (d.v) setView(d.v, !St.view[d.v]); };
-    $('legs').onclick = e => { const b = e.target.closest('[data-a]'), r = e.target.closest('.pli'); if (b && b.dataset.a === 'leg') { legOpen = !(legOpen ?? !narrow()); keepLocal(); return legend(); } if (!r) return; if (b) return act(b.dataset.a, r.dataset.id); sel = sel === r.dataset.id ? null : r.dataset.id; layers(); legend(); dbar(); repaint(); };
+    $('legs').onclick = e => { const b = e.target.closest('[data-a]'), r = e.target.closest('.pli'); if (b && b.dataset.a === 'leg') { legOpen = !(legOpen ?? !narrow()); keepLocal(); return legend(); } if (!r) return; if (b && b.dataset.a === 'move') return moveMenu(b, r.dataset.id); if (b) return act(b.dataset.a, r.dataset.id); sel = sel === r.dataset.id ? null : r.dataset.id; layers(); legend(); dbar(); repaint(); };
+    $('autos').onclick = e => { const b = e.target.closest('button'), P = b && T().find(p => p.id === b.dataset.au), y = P && yOf(P); if (!y) return; y.setAutoCalcTickFlag(!y.getAutoCalcTickFlag()); chart.resize(); autos(); };
+    // arrastar o eixo pára a escala, e dois cliques nele voltam à automática
+    for (const t of ['pointerup', 'pointermove', 'wheel', 'dblclick']) $('k').addEventListener(t, e => { if (t !== 'pointermove' || e.buttons) setTimeout(autos, 0); }, { passive: true });
     $('legs').ondblclick = e => { const r = e.target.closest('.pli'); if (r && !e.target.closest('button')) edit(r.dataset.id); };
     $('side').querySelector('header').onclick = e => { const b = e.target.closest('[data-l]'); if (b) layerTool(b.dataset.l); };
     const t = $('tree'); t.onclick = e => { const r = e.target.closest('.prow'), b = e.target.closest('[data-a]'); if (!r || e.target.tagName === 'INPUT') return; if (b) return act(b.dataset.a, r.dataset.id); if (sel !== r.dataset.id) pick(r.dataset.id); };
@@ -594,7 +625,7 @@
     document.addEventListener('pointerdown', e => { if (popBtn && !e.target.closest('.ppop') && !popBtn.contains(e.target)) shut(); });
     document.addEventListener('keydown', e => { if (!root.isConnected || dlg.open || document.querySelector('.modal') || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return; if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) back(fut, hist); else back(hist, fut); } const key = e.altKey && !e.ctrlKey && !e.metaKey && Object.keys(KEY).find(t => e.code === 'Key' + KEY[t]); if (key) { e.preventDefault(); return setTool(key); }
       if ((e.key === 'Delete' || e.key === 'Backspace') && isDes(sel) && !e.target.closest('.prow')) { e.preventDefault(); return del(sel); }
-      if (e.key === 'Escape') { if (popBtn) shut(); else if (tool) setTool(null); else if (isDes(sel)) pick(null); else if (root.classList.contains('cheio')) full(false); } });
+      if (e.key === 'Escape') { if (popBtn) shut(); else if (unmeasure()) return; else if (tool) setTool(null); else if (isDes(sel)) pick(null); else if (root.classList.contains('cheio')) full(false); } });
     addEventListener('pagehide', () => { if (timer) flush(); }); gestures(); dialogEvents();
   }
 
@@ -605,7 +636,7 @@
     // own() → as fórmulas da Super Tabela, saved (settings.chart), save(o), editTargets(), hidden(),
     // newTarget({ side, px, g }): abre os alvos com mais um, splitsAfter(dia): por quanto se dividiram as ações desde esse dia }
     show(host, o) {
-      if (!root) build(); const other = !H || H.sym !== o.sym, was = H; if (St) { stash(); if (other && tool) setTool(null); } H = o; const s = JSON.stringify(o.saved || null);
+      if (!root) build(); const other = !H || H.sym !== o.sym, was = H; if (St) { stash(); if (other) unmeasure(); if (other && tool) setTool(null); } H = o; const s = JSON.stringify(o.saved || null);
       // as definições mudaram noutra página (ou é a primeira vez)
       if (!St || (!timer && s !== saved)) { St = X.clean(o.saved); own = ''; saved = s; hist = []; fut = []; sel = null; nCmp = null; setAxis(); }
       if (own !== o.sym) { bring(o.sym); if (sel && !find(sel)) sel = null; } adjust();
@@ -618,6 +649,6 @@
       if (w && other) setTf(w.tf, w.rg);
     },
     // botão «voltar» da app de telemóvel: fecha o que estiver aberto por cima
-    back() { if (dlg && dlg.open) { dlg.close(); return true; } if (!root || !root.isConnected) return false; if (popBtn) { shut(); return true; } if (tool) { setTool(null); return true; } if (side && narrow()) { side = false; all(); return true; } if (root.classList.contains('cheio')) { full(false); return true; } return false; },
+    back() { if (dlg && dlg.open) { dlg.close(); return true; } if (!root || !root.isConnected) return false; if (popBtn) { shut(); return true; } if (unmeasure()) return true; if (tool) { setTool(null); return true; } if (side && narrow()) { side = false; all(); return true; } if (root.classList.contains('cheio')) { full(false); return true; } return false; },
   };
 })();

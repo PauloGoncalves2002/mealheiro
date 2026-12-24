@@ -81,9 +81,9 @@ test('os gráficos já guardados ganham os acontecimentos, uma só vez', () => {
   const a = Velas.clean({ tree: t, view: { ext: true } }); assert.deepStrictEqual(ev(a), ['res', 'div', 'spl']); assert.deepStrictEqual(ev(Velas.clean(JSON.parse(JSON.stringify(a)))), ['res', 'div', 'spl']);
   assert.deepStrictEqual(ev(Velas.clean({ v: 3, tree: t })), []);   // quem os apagou não os volta a ver
 });
-test('os múltiplos cabem no painel da avaliação, no do volume e no do preço', () => {
-  const t = Velas.TPL.Empresa(); t[1].c.push(Velas.MK.ma(50, 's1'), Velas.MK.vol()); t[2].c.push(Velas.MK.mult('ps'), Velas.MK.corr('pe'));
-  const o = Velas.cleanTree(t); assert.deepStrictEqual(o.map(p => [p.fam, p.c.map(n => n.k)]).slice(1), [['val', ['mult']], ['vol', ['volma', 'vol', 'mult']]]);
+test('os indicadores cabem em qualquer painel, e o que só faz sentido com as velas fica no do preço', () => {
+  const t = Velas.TPL.Empresa(); t[1].c.push(Velas.MK.ma(50, 's1'), Velas.MK.fvg()); t[2].c.push(Velas.MK.mult('ps'), Velas.MK.hilo(), Velas.MK.tgt('buy'));
+  const o = Velas.cleanTree(t); assert.deepStrictEqual(o.map(p => [p.fam, p.c.map(n => n.k)]).slice(1), [['val', ['mult', 'ma']], ['vol', ['volma', 'vol', 'mult']]]);
   assert.strictEqual(Velas.cleanTree([Velas.pane('Preço', 'price', [{ k: 'mult', m: 'x' }, { k: 'corr', m: 'pfcf', lo: -1 }])])[0].c[0].lo, 20);
 });
 test('quartis e mediana, sem as falhas', () => {
@@ -144,9 +144,9 @@ test('FVG: a falha entre a 1.ª e a 3.ª vela, até o preço a atravessar', () =
   assert.deepStrictEqual(z, { i: 2, up: true, hi: 12, lo: 10, end: 4 }); assert.strictEqual(more.length, 0); assert.strictEqual(Velas.fvg(B, 0, 'wick')[0].end, 3); assert.strictEqual(Velas.fvg(B, 20, 'close').length, 0);
   assert.deepStrictEqual(Velas.fvg(ohlcv([[10, 9, 9], [8, 6, 6], [7, 5, 5]]), 0, 'close'), [{ i: 2, up: false, hi: 9, lo: 7, end: null }]);
 });
-test('cada indicador com painel próprio só vive nele, e o nome acompanha os números', () => {
+test('painéis desconhecidos saem, e o nome dos indicadores acompanha os números', () => {
   const T = [Velas.pane('Preço', 'price', [Velas.MK.candle(), Velas.MK.rsi(), Velas.MK.bb()]), Velas.pane('RSI', 'rsi', [Velas.MK.rsi(7.4), Velas.MK.vol(), Velas.MK.macd()]), Velas.pane('X', 'constructor', [])], o = Velas.cleanTree(T);
-  assert.deepStrictEqual(o.map(p => [p.fam, p.c.map(n => n.k)]), [['price', ['candle', 'bb']], ['rsi', ['rsi']]]); assert.strictEqual(o[1].c[0].per, 7);
+  assert.deepStrictEqual(o.map(p => [p.fam, p.c.map(n => n.k)]), [['price', ['candle', 'rsi', 'bb']], ['rsi', ['rsi', 'vol', 'macd']]]); assert.strictEqual(o[1].c[0].per, 7);
   assert.deepStrictEqual([Velas.auto({ ...Velas.MK.bb(), dev: 2.5 }), Velas.auto(Velas.MK.ma(21, 's1', 'ema')), Velas.auto(Velas.MK.vwap())], ['Bollinger 20, 2,5', 'Exponencial 21', null]);
   for (const k of Object.keys(Velas.TPL)) { const t = Velas.TPL[k](); assert.deepStrictEqual(Velas.cleanTree(t), t, k); Velas.walk(t, n => { if (Velas.auto(n)) assert.strictEqual(n.n, Velas.auto(n)); }); }
 });
@@ -160,6 +160,24 @@ test('comparar: os fechos do outro ativo em cada vela, e onde começa a compara�
 });
 test('comparações e fórmulas guardadas: onde podem viver e o que se rejeita', () => {
   const M = Velas.MK, T = [Velas.pane('Preço', 'price', [M.candle(), M.cmp('^GSPC', 's2', 'S&P 500'), { ...M.cmp('X'), sym: 'a b' }, { ...M.fx('[Preço] * 2'), src: '' }, M.fx('media([Preço]; 50)', 'd')]), Velas.pane('Um', 'fx', [M.fx('[P/E]', 'x'), M.vol()]), Velas.pane('Dois', 'fx', [M.fx('[Margem líquida]', 'p')]), Velas.pane('Volume', 'vol', [M.vol(), M.fx('1'), M.cmp('X')])], o = Velas.cleanTree(T);
-  assert.deepStrictEqual(o.map(p => [p.fam, p.c.map(n => n.k)]), [['price', ['candle', 'cmp', 'fx']], ['fx', ['fx']], ['fx', ['fx']], ['vol', ['vol']]]); assert.deepStrictEqual([o[0].c[1].sym, o[0].c[1].n, o[0].c[1].sc, o[1].c[0].f], ['^GSPC', 'S&P 500', 'pct', 'x']);
-  assert.ok(Velas.fits('fx', 'fx') && Velas.fits('fx', 'price') && !Velas.fits('fx', 'val') && !Velas.fits('cmp', 'fx') && !Velas.fits('des', 'fx')); assert.deepStrictEqual(Velas.clean({ view: { pct: true, log: true } }).view.log, false);
+  assert.deepStrictEqual(o.map(p => [p.fam, p.c.map(n => n.k)]), [['price', ['candle', 'cmp', 'fx']], ['fx', ['fx', 'vol']], ['fx', ['fx']], ['vol', ['vol', 'fx', 'cmp']]]); assert.deepStrictEqual([o[0].c[1].sym, o[0].c[1].n, o[0].c[1].sc, o[1].c[0].f], ['^GSPC', 'S&P 500', 'pct', 'x']);
+  assert.ok(Velas.fits('fx', 'fx') && Velas.fits('fx', 'price') && Velas.fits('cmp', 'fx') && !Velas.fits('fvg', 'fx') && !Velas.fits('candle', 'px') && !Velas.fits('rsi', 'des') && !Velas.fits('des', 'fx')); assert.deepStrictEqual(Velas.clean({ view: { pct: true, log: true } }).view.log, false);
+});
+test('medir: tempo por extenso e volume entre dois pontos', () => {
+  const t = Date.UTC(2026, 0, 5, 15), P = (m, d) => ({ d: d || '2026-01-05', t: t + m * 6e4 });
+  assert.deepStrictEqual([Velas.span(P(0), P(35)), Velas.span(P(125), P(0)), Velas.span(P(0), P(1440 + 185)), Velas.span(P(0), P(0)), Velas.span(P(0), P(2880))], ['35 min', '2 h 5 min', '1 dia 3 h', '0 min', '2 dias']);
+  assert.deepStrictEqual([Velas.span({ d: '2026-01-05' }, { d: '2026-01-06' }), Velas.span({ d: '2026-02-05' }, { d: '2026-01-05' })], ['1 dia', '31 dias']);
+  const B = [1, 2, 3].map(volume => ({ volume })); assert.deepStrictEqual([Velas.volume(B, 2, 1), Velas.volume(B, 0, 9), Velas.volume(B, 5, 7)], [5, 6, 0]);
+});
+test('mudar um indicador de painel: para outro, para um novo, e de volta', () => {
+  const M = Velas.MK, rsi = M.rsi(), ma = M.ma(50, 's1'), fx = M.fx('[P/E]', 'x'), cmp = M.cmp('^GSPC'), hilo = M.hilo(), T = [Velas.pane('Preço', 'price', [ma, cmp, hilo, M.candle()]), Velas.pane('RSI', 'rsi', [rsi]), Velas.pane('F', 'fx', [fx])], see = () => T.map(p => [p.fam, p.c.map(n => n.k)]);
+  // sai o último RSI do painel: o painel vazio desaparece
+  assert.ok(Velas.move(T, rsi.id, T[2].id)); assert.deepStrictEqual(see(), [['price', ['ma', 'cmp', 'hilo', 'candle']], ['fx', ['rsi', 'fx']]]);
+  assert.ok(Velas.move(T, ma.id, 'new')); assert.deepStrictEqual(see()[1], ['px', ['ma']]); assert.strictEqual(T[1].n, 'Média 50');
+  // quando a fórmula sai, o eixo passa a ser o do RSI que ficou
+  assert.ok(Velas.move(T, fx.id, T[0].id)); assert.strictEqual(fx.sc, 'own'); assert.deepStrictEqual([T[2].fam, T[2].n], ['rsi', 'RSI 14']);
+  assert.ok(Velas.move(T, cmp.id, 'new')); assert.deepStrictEqual([see()[1], cmp.sc], [['cmp', ['cmp']], 'axis']); assert.ok(Velas.move(T, cmp.id, T[0].id)); assert.strictEqual(cmp.sc, 'pct');
+  assert.ok(!Velas.move(T, hilo.id, 'new') && !Velas.move(T, ma.id, 'nada') && !Velas.move(T, 'x', 'new')); assert.deepStrictEqual(Velas.cleanTree(T), T);
+  // duas fórmulas no mesmo painel: a segunda fica à parte, e fica com o eixo se a primeira sair
+  const a = M.fx('1'), b = M.fx('2'), U = [Velas.pane('Preço', 'price', [M.candle()]), Velas.fxPane(a), Velas.fxPane(b)]; Velas.move(U, b.id, U[1].id); assert.deepStrictEqual([b.sc, a.sc], ['own', 'axis']); Velas.move(U, a.id, 'new'); assert.strictEqual(b.sc, 'axis');
 });
