@@ -8,12 +8,12 @@
     gp: ['GrossProfit'],
     op: ['OperatingIncomeLoss', 'ProfitLossFromOperatingActivities'],
     ni: ['NetIncomeLoss', 'ProfitLossAttributableToOwnersOfParent', 'NetIncomeLossAvailableToCommonStockholdersBasic', 'ProfitLoss'],
-    rd: ['ResearchAndDevelopmentExpense', 'ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost'],
+    rd: ['ResearchAndDevelopmentExpense', 'ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost', 'ResearchAndDevelopmentExpenseSoftwareExcludingAcquiredInProcessCost'],
     da: ['DepreciationDepletionAndAmortization', 'DepreciationAmortizationAndAccretionNet', 'DepreciationAndAmortization', 'DepreciationAndAmortisationExpense'],
     sbc: ['ShareBasedCompensation', 'AdjustmentsForSharebasedPayments'],
     ocf: ['NetCashProvidedByUsedInOperatingActivities', 'NetCashProvidedByUsedInOperatingActivitiesContinuingOperations', 'CashFlowsFromUsedInOperatingActivities'],
     cx: ['PaymentsToAcquirePropertyPlantAndEquipment', 'PaymentsToAcquireProductiveAssets', 'PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities'],
-    div: ['PaymentsOfDividendsCommonStock', 'PaymentsOfDividends', 'DividendsPaidClassifiedAsFinancingActivities'],
+    div: ['PaymentsOfDividendsCommonStock', 'PaymentsOfDividends', 'PaymentsOfOrdinaryDividends', 'DividendsPaidClassifiedAsFinancingActivities'],
     buy: ['PaymentsForRepurchaseOfCommonStock', 'PaymentsToAcquireOrRedeemEntitysShares'],
     sga: ['SellingGeneralAndAdministrativeExpense'],
     sm: ['SellingAndMarketingExpense', 'DistributionCosts', 'SellingExpense'],
@@ -25,12 +25,34 @@
     icf: ['NetCashProvidedByUsedInInvestingActivities', 'NetCashProvidedByUsedInInvestingActivitiesContinuingOperations', 'CashFlowsFromUsedInInvestingActivities'],
     fif: ['NetCashProvidedByUsedInFinancingActivities', 'NetCashProvidedByUsedInFinancingActivitiesContinuingOperations', 'CashFlowsFromUsedInFinancingActivities'],
     acq: ['PaymentsToAcquireBusinessesNetOfCashAcquired', 'CashFlowsUsedInObtainingControlOfSubsidiariesOrOtherBusinessesClassifiedAsInvestingActivities'],
-    dbi: ['ProceedsFromIssuanceOfLongTermDebt', 'ProceedsFromIssuanceOfDebt', 'ProceedsFromBorrowingsClassifiedAsFinancingActivities'],
-    dbr: ['RepaymentsOfLongTermDebt', 'RepaymentsOfDebt', 'RepaymentsOfBorrowingsClassifiedAsFinancingActivities'],
-    iss: ['ProceedsFromIssuanceOfCommonStock', 'ProceedsFromIssuingShares'],
+    dbi: ['ProceedsFromIssuanceOfLongTermDebt', 'ProceedsFromIssuanceOfDebt', 'ProceedsFromDebtNetOfIssuanceCosts', 'ProceedsFromIssuanceOfLongTermDebtAndCapitalSecuritiesNet', 'ProceedsFromBorrowingsClassifiedAsFinancingActivities'],
+    dbr: ['RepaymentsOfLongTermDebt', 'RepaymentsOfDebt', 'RepaymentsOfDebtAndCapitalLeaseObligations', 'RepaymentsOfLongTermDebtAndCapitalSecurities', 'RepaymentsOfBorrowingsClassifiedAsFinancingActivities'],
+    iss: ['ProceedsFromIssuanceOfCommonStock', 'ProceedsFromSaleOfTreasuryStock', 'ProceedsFromIssuanceOfSharesUnderIncentiveAndShareBasedCompensationPlansIncludingStockOptions', 'ProceedsFromStockOptionsExercised', 'ProceedsFromStockPlans', 'ProceedsFromIssuanceOrSaleOfEquity', 'ProceedsFromIssuingShares'],
     intp: ['InterestPaidNet', 'InterestPaid', 'InterestPaidClassifiedAsOperatingActivities'],
     taxp: ['IncomeTaxesPaidNet', 'IncomeTaxesPaid', 'IncomeTaxesPaidRefundClassifiedAsOperatingActivities'],
+    nic: ['ProfitLoss'], nci: ['NetIncomeLossAttributableToNoncontrollingInterest', 'ProfitLossAttributableToNoncontrollingInterests'],
+    disc: ['IncomeLossFromDiscontinuedOperationsNetOfTax', 'IncomeLossFromDiscontinuedOperationsNetOfTaxAttributableToReportingEntity', 'ProfitLossFromDiscontinuedOperations'], amo: ['AmortizationOfIntangibleAssets'], dtx: ['DeferredIncomeTaxExpenseBenefit', 'DeferredIncomeTaxesAndTaxCredits', 'DeferredTaxExpenseIncome'],
+    // variações do fundo de maneio, já com o sinal do efeito no dinheiro (ver NEG). As «outras» vêm repartidas por ativos e passivos
+    drec: ['IncreaseDecreaseInAccountsReceivable', 'IncreaseDecreaseInReceivables', 'AdjustmentsForDecreaseIncreaseInTradeAccountReceivable'], dinv: ['IncreaseDecreaseInInventories', 'AdjustmentsForDecreaseIncreaseInInventories'],
+    dap: ['IncreaseDecreaseInAccountsPayable', 'IncreaseDecreaseInAccountsPayableTrade', 'IncreaseDecreaseInAccountsPayableAndAccruedLiabilities', 'AdjustmentsForIncreaseDecreaseInTradeAccountPayable'],
+    dacc: ['IncreaseDecreaseInAccruedLiabilities', 'IncreaseDecreaseInAccruedLiabilitiesAndOtherOperatingLiabilities', 'IncreaseDecreaseInOtherAccruedLiabilities'], dtax: ['IncreaseDecreaseInAccruedIncomeTaxesPayable', 'IncreaseDecreaseInIncomeTaxes', 'IncreaseDecreaseInAccruedTaxesPayable'],
+    ddef: ['IncreaseDecreaseInContractWithCustomerLiability', 'IncreaseDecreaseInDeferredRevenue'],
+    doa: ['IncreaseDecreaseInPrepaidDeferredExpenseAndOtherAssets', 'IncreaseDecreaseInOtherOperatingAssets', 'IncreaseDecreaseInOtherOperatingCapitalNet', 'IncreaseDecreaseInOtherCurrentAssets'], dob: ['IncreaseDecreaseInOtherNoncurrentAssets'],
+    dol: ['IncreaseDecreaseInOtherOperatingLiabilities', 'IncreaseDecreaseInOtherNoncurrentLiabilities'],
+    sppe: ['ProceedsFromSaleOfPropertyPlantAndEquipment', 'ProceedsFromSaleOfProductiveAssets', 'ProceedsFromSalesOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities'],
+    pinv: ['PaymentsToAcquireInvestments', 'PaymentsToAcquireMarketableSecurities', 'PaymentsToAcquireAvailableForSaleSecuritiesDebt', 'PaymentsToAcquireAvailableForSaleSecurities', 'PaymentsToAcquireShortTermInvestments'],
+    // venda de aplicações: o total ou, sem ele, o que venceu mais o que se vendeu
+    sinv: ['ProceedsFromSaleMaturityAndCollectionsOfInvestments', 'ProceedsFromSaleAndMaturityOfMarketableSecurities', 'ProceedsFromSaleAndMaturityOfAvailableForSaleSecurities', 'ProceedsFromSaleMaturityAndCollectionOfShorttermInvestments'],
+    sia: ['ProceedsFromMaturitiesPrepaymentsAndCallsOfAvailableForSaleSecurities', 'ProceedsFromMaturitiesPrepaymentsAndCallsOfShorttermInvestments', 'ProceedsFromMaturitiesPrepaymentsAndCallsOfHeldToMaturitySecurities'], sib: ['ProceedsFromSaleOfAvailableForSaleSecuritiesDebt', 'ProceedsFromSaleOfAvailableForSaleSecurities', 'ProceedsFromSaleOfShortTermInvestments'],
+    sbus: ['ProceedsFromDivestitureOfBusinesses', 'ProceedsFromDivestitureOfBusinessesNetOfCashDivested'],
+    dsn: ['ProceedsFromRepaymentsOfShortTermDebt', 'ProceedsFromRepaymentsOfShortTermDebtMaturingInThreeMonthsOrLess', 'ProceedsFromRepaymentsOfCommercialPaper'], twh: ['PaymentsRelatedToTaxWithholdingForShareBasedCompensation'],
+    fxe: ['EffectOfExchangeRateOnCashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents', 'EffectOfExchangeRateOnCashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations', 'EffectOfExchangeRateOnCashAndCashEquivalents', 'EffectOfExchangeRateChangesOnCashAndCashEquivalents'],
+    dcash: ['CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsPeriodIncreaseDecreaseIncludingExchangeRateEffect', 'CashAndCashEquivalentsPeriodIncreaseDecrease', 'IncreaseDecreaseInCashAndCashEquivalents'],
   };
+  // a SEC pede o aumento de um ativo com sinal positivo, mas ele gasta dinheiro
+  const NEG = ['drec', 'dinv', 'doa', 'dob'];
+  // linhas dos fluxos de caixa que só aparecem quando houve alguma coisa: num trimestre sem elas, o valor é zero
+  const SPARSE = ['acq', 'dbi', 'dbr', 'iss', 'div', 'buy', 'sppe', 'pinv', 'sinv', 'sia', 'sib', 'sbus', 'dsn', 'twh'];
   const POINT = {
     cash: ['CashAndCashEquivalentsAtCarryingValue', 'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents', 'CashAndCashEquivalents'],
     sti: ['ShortTermInvestments', 'MarketableSecuritiesCurrent', 'AvailableForSaleSecuritiesDebtSecuritiesCurrent', 'AvailableForSaleSecuritiesCurrent'],
@@ -42,16 +64,23 @@
     eq: ['StockholdersEquity', 'EquityAttributableToOwnersOfParent', 'StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest', 'Equity'],
     assets: ['Assets'], liab: ['Liabilities'],
     rec: ['AccountsReceivableNetCurrent', 'ReceivablesNetCurrent', 'TradeAndOtherCurrentReceivables', 'CurrentTradeReceivables'], inv: ['InventoryNet', 'Inventories'],
-    ac: ['AssetsCurrent', 'CurrentAssets'], lc: ['LiabilitiesCurrent', 'CurrentLiabilities'], ppe: ['PropertyPlantAndEquipmentNet', 'PropertyPlantAndEquipment'],
+    ac: ['AssetsCurrent', 'CurrentAssets'], lc: ['LiabilitiesCurrent', 'CurrentLiabilities'], ppe: ['PropertyPlantAndEquipmentNet', 'PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization', 'PropertyPlantAndEquipment'],
     gw: ['Goodwill'], intg: ['IntangibleAssetsNetExcludingGoodwill', 'FiniteLivedIntangibleAssetsNet', 'IntangibleAssetsOtherThanGoodwill'],
     lti: ['MarketableSecuritiesNoncurrent', 'LongTermInvestments', 'AvailableForSaleSecuritiesDebtSecuritiesNoncurrent'],
     ap: ['AccountsPayableCurrent', 'AccountsPayableTradeCurrent', 'TradeAndOtherCurrentPayables'], defr: ['ContractWithCustomerLiabilityCurrent', 'DeferredRevenueCurrent', 'CurrentContractLiabilities'], re: ['RetainedEarningsAccumulatedDeficit', 'RetainedEarnings'],
+    orec: ['OtherReceivablesNetCurrent', 'NontradeReceivablesCurrent', 'OtherReceivables'], rou: ['OperatingLeaseRightOfUseAsset', 'RightofuseAssets'], acc: ['AccruedLiabilitiesCurrent', 'OtherAccruedLiabilitiesCurrent', 'AccruedLiabilitiesAndOtherLiabilities'],
+    lsc: ['OperatingLeaseLiabilityCurrent', 'CurrentLeaseLiabilities'], lsl: ['OperatingLeaseLiabilityNoncurrent', 'NoncurrentLeaseLiabilities'],
+    cs: ['CommonStocksIncludingAdditionalPaidInCapital', 'CommonStockValue', 'IssuedCapital'], apic: ['AdditionalPaidInCapital', 'AdditionalPaidInCapitalCommonStock', 'SharePremium'], trs: ['TreasuryStockValue', 'TreasuryStockCommonValue', 'TreasuryShares'],
+    aoci: ['AccumulatedOtherComprehensiveIncomeLossNetOfTax', 'OtherReserves'], min: ['MinorityInterest', 'NoncontrollingInterests'], eqt: ['StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest', 'Equity'],
   };
   // valores do balanço que passam tal como vêm
-  const AS_IS = ['eq', 'assets', 'liab', 'rec', 'inv', 'ac', 'lc', 'ppe', 'gw', 'intg', 'lti', 'ap', 'defr', 're'];
+  const AS_IS = ['eq', 'assets', 'liab', 'rec', 'inv', 'ac', 'lc', 'ppe', 'gw', 'intg', 'lti', 'ap', 'defr', 're', 'orec', 'rou', 'acc', 'lsc', 'lsl', 'cs', 'apic', 'trs', 'aoci', 'min', 'eqt'];
+  // e os que se calculam a partir de mais do que uma rubrica
+  const MADE = ['cce', 'sti', 'dst', 'dlt'];
   const EPS = ['EarningsPerShareDiluted', 'EarningsPerShareBasicAndDiluted', 'DilutedEarningsLossPerShare'];
   const SH = ['WeightedAverageNumberOfDilutedSharesOutstanding', 'WeightedAverageNumberOfShareOutstandingBasicAndDiluted', 'AdjustedWeightedAverageShares', 'WeightedAverageShares'];
   const EPSB = ['EarningsPerShareBasic', 'EarningsPerShareBasicAndDiluted', 'BasicEarningsLossPerShare'], SHB = ['WeightedAverageNumberOfSharesOutstandingBasic', 'WeightedAverageNumberOfShareOutstandingBasicAndDiluted', 'WeightedAverageShares'];
+  const SHO = ['CommonStockSharesOutstanding'];
   const DPS = ['CommonStockDividendsPerShareDeclared', 'CommonStockDividendsPerShareCashPaid', 'DividendsRecognisedAsDistributionsToOwnersPerShare'];
   // por ação e número de ações: guardam a data de entrega (campo + F), para se acertarem desdobramentos
   const PERSH = ['eps', 'epsb', 'dps'], SHARES = ['sh', 'shb'], DATED = [...PERSH, ...SHARES];
@@ -75,19 +104,26 @@
       return [...out.values()]; };
     const flow = {}, point = {};
     for (const k in FLOW) flow[k] = gather(FLOW[k], ccy); for (const k in POINT) point[k] = gather(POINT[k], ccy).filter(x => !x.s);
-    flow.eps = gather(EPS, ccy + '/shares'); flow.epsb = gather(EPSB, ccy + '/shares'); flow.dps = gather(DPS, ccy + '/shares'); flow.sh = gather(SH, 'shares'); flow.shb = gather(SHB, 'shares');
+    flow.eps = gather(EPS, ccy + '/shares'); flow.epsb = gather(EPSB, ccy + '/shares'); flow.dps = gather(DPS, ccy + '/shares'); flow.sh = gather(SH, 'shares'); flow.shb = gather(SHB, 'shares'); point.sho = gather(SHO, 'shares').filter(x => !x.s); const cover = (((facts.dei || {}).EntityCommonStockSharesOutstanding || {}).units || {}).shares || [];
     const isYear = x => x.s && days(x.s, x.e) >= 345 && days(x.s, x.e) <= 380;
     // anos fiscais: os períodos de um ano das contas anuais
     const years = new Map(); for (const k of ['ni', 'rev', 'ocf']) for (const x of flow[k]) if (isYear(x) && x.annual) { const y = fyOf(x.e), o = years.get(y); if (!o) years.set(y, { y, s: x.s, end: x.e, n: 1 }); else if (near(o.end, x.e, 7)) o.n++; }
     const Y = [...years.values()].sort((a, b) => a.y - b.y), at = (k, end) => { const x = point[k].find(p => near(p.e, end, 5)); return x ? x.v : null; };
     const finish = r => { const L = k => at(k, r.end);
       if (r.gp == null && r.rev != null && r.cost != null) r.gp = r.rev - r.cost; if (r.cost == null && r.rev != null && r.gp != null) r.cost = r.rev - r.gp;
+      for (const k of NEG) if (r[k]) r[k] = -r[k]; if (r.sinv == null && (r.sia != null || r.sib != null)) r.sinv = (r.sia || 0) + (r.sib || 0); delete r.sia; delete r.sib;
+      if (r.nic == null && r.ni != null) r.nic = r.ni + (r.nci || 0); if (r.ebt == null && r.nic != null && r.tax != null) r.ebt = r.nic + r.tax - (r.disc || 0);
       if (r.sga == null && r.sm != null && r.ga != null) r.sga = r.sm + r.ga;
       const c = L('cash'), si = L('sti'), n = L('ltd'), cu = L('ltdc'), tot = L('ltdt'), st = L('std'), dc = L('debtc');
       r.cash = c == null ? null : c + (si || 0);
       // dívida: a longo prazo (o total, ou as duas partes) mais a de curto prazo
-      const long = n != null ? n + (dc != null ? dc : (cu || 0) + (st || 0)) : tot != null ? tot + (st || 0) : dc != null ? dc : cu != null || st != null ? (cu || 0) + (st || 0) : null;
-      r.debt = long; for (const k of AS_IS) r[k] = L(k); return r; };
+      // (com o total e só o conjunto da de curto prazo, como na Adobe, o «total» é a parte de longo prazo)
+      const some = (...V) => (V.every(v => v == null) ? null : V.reduce((s, v) => s + (v || 0), 0)), short = dc != null ? dc : some(cu, st); r.cce = c; r.sti = si;
+      if (n != null) { r.dlt = n; r.dst = short; } else if (tot != null) { const inside = dc == null || tot > (L('liab') == null ? Infinity : L('liab') - (L('lc') || 0)); r.dlt = inside ? tot - (cu || 0) : tot; r.dst = inside ? some(cu, st) : dc; } else { r.dlt = null; r.dst = short; }
+      r.debt = some(r.dlt, r.dst); for (const k of AS_IS) r[k] = L(k);
+      if (r.trs != null) r.trs = -Math.abs(r.trs); if (r.eqt == null && r.eq != null) r.eqt = r.eq + (r.min || 0); if (r.liab == null && r.assets != null && r.eqt != null) r.liab = r.assets - r.eqt;
+      // ações em circulação: as do balanço ou, sem elas, as da capa do relatório
+      const so = point.sho.find(p => near(p.e, r.end, 5)) || cover.filter(x => days(r.end, x.end) >= 0 && days(r.end, x.end) <= 75).map(x => ({ v: x.val, filed: x.filed }))[0]; if (r.cs != null && r.cs === r.apic) r.cs = null; r.sho = so ? so.v : null; if (so) r.shoF = so.filed; return r; };
     // uma data muito depois do fim do período é de uma comparação numa entrega posterior, e não a das contas
     const outOf = (r, L) => { const D = L.filter(x => x && x.first && days(r.end, x.first) > 0 && days(r.end, x.first) <= 150).map(x => x.first).sort(); if (D.length) r.out = D[0]; };
     const annual = Y.map(p => { const r = { y: p.y, end: p.end }; outOf(r, ['ni', 'rev'].map(k => flow[k].find(f => isYear(f) && near(f.e, p.end, 7))));
@@ -101,9 +137,10 @@
     const quarter = (k, e) => { const L = flow[k].filter(x => x.s && near(x.e, e, 7)), d = L.find(x => days(x.s, x.e) >= 80 && days(x.s, x.e) <= 100); if (d) return d;
       if (SHARES.includes(k)) return L.find(isYear) || null;   // médias não se subtraem: no 4.º trimestre fica a do ano
       for (const x of L) { const n = days(x.s, x.e); if (n < 165 || n > 380) continue;
-        const prev = flow[k].find(o => o.s && near(o.s, x.s, 4) && days(o.e, x.e) >= 80 && days(o.e, x.e) <= 100); if (prev) return { v: x.v - prev.v, filed: prev.filed < x.filed ? prev.filed : x.filed, first: x.first };
+        const prev = flow[k].find(o => o.s && near(o.s, x.s, 4) && days(o.e, x.e) >= 80 && days(o.e, x.e) <= 100); if (!prev && n < 300 && SPARSE.includes(k) && flow.ocf.some(o => o.s && near(o.s, x.s, 4) && days(o.e, x.e) >= 80 && days(o.e, x.e) <= 100)) return x; if (prev) return { v: x.v - prev.v, filed: prev.filed < x.filed ? prev.filed : x.filed, first: x.first };
       }
       // sem o acumulado de nove meses, o 4.º trimestre é o ano menos os outros três
+      if (!L.length && SPARSE.includes(k) && flow[k].length) { const c = flow.ocf.find(o => o.s && near(o.e, e, 7)); if (c && !flow[k].some(o => o.s && near(o.s, c.s, 4) && o.e < e)) return { v: 0 }; }
       const yr = L.find(isYear), three = yr && flow[k].filter(o => o.s && o.s >= yr.s && days(o.s, o.e) >= 80 && days(o.s, o.e) <= 100 && days(o.e, yr.e) > 60);
       return yr && three.length === 3 ? { v: yr.v - three.reduce((s, o) => s + o.v, 0), filed: yr.filed, first: yr.first } : null; };
     const quarters = ends.map(end => { const r = { end }, yr = Y.find(p => end > p.s && t(end) <= t(p.end) + 7 * DAY);
@@ -123,7 +160,7 @@
   function fixShares(L) {
     const off = q => (q > 0 ? Math.pow(1000, Math.round(Math.log10(q) / 3)) : 1), sure = r => r.sh > 0 && r.ni * r.eps > 0;
     for (const r of L) if (sure(r)) r.sh *= off(r.ni / r.eps / r.sh);
-    L.forEach((r, i) => { if (r.sh > 0 && !sure(r)) { const o = L.filter(sure).sort((a, b) => Math.abs(L.indexOf(a) - i) - Math.abs(L.indexOf(b) - i))[0]; if (o) r.sh *= off(o.sh / r.sh); } if (r.shb > 0 && r.sh > 0) r.shb *= off(r.sh / r.shb); });
+    L.forEach((r, i) => { if (r.sh > 0 && !sure(r)) { const o = L.filter(sure).sort((a, b) => Math.abs(L.indexOf(a) - i) - Math.abs(L.indexOf(b) - i))[0]; if (o) r.sh *= off(o.sh / r.sh); } for (const k of ['shb', 'sho']) if (r[k] > 0 && r.sh > 0) r[k] *= off(r.sh / r[k]); });
   }
 
   // trimestre fiscal que acabou antes de uma data. fye: último dia do ano fiscal, «MMDD», como a SEC o dá
@@ -161,12 +198,23 @@
   const split = (S, d) => { let k = 1; for (const [sd, r] of S || []) if (d && sd > d && r > 0) k *= r; return k; };
   const div = (a, b) => (a == null || b == null || !b ? null : a / b), sub = (a, b) => (a == null || b == null ? null : a - b);
   F.derive = function (r, splits) {
-    const o = { ...r }; for (const k of PERSH) if (o[k] != null) o[k] /= split(splits, r[k + 'F']); for (const k of SHARES) if (o[k] != null) o[k] *= split(splits, r[k + 'F']);
+    const o = { ...r }; for (const k of PERSH) if (o[k] != null) o[k] /= split(splits, r[k + 'F']); for (const k of SHARES) if (o[k] != null) o[k] *= split(splits, r[k + 'F']); if (o.sho != null) o.sho *= split(splits, r.shoF);
     // sem investimento declarado (há empresas que o juntam a outras linhas) o fluxo livre fica por saber
     o.fcf = sub(o.ocf, o.cx); o.fcfps = div(o.fcf, o.sh); o.net = sub(o.cash, o.debt);
     o.mg = div(o.gp, o.rev); o.mo = div(o.op, o.rev); o.mn = div(o.ni, o.rev); o.mf = div(o.fcf, o.rev);
     o.rps = div(o.rev, o.sh); o.ebitda = o.op == null || o.da == null ? null : o.op + o.da;
     o.roe = o.eq > 0 ? div(o.ni, o.eq) : null; o.de = o.eq > 0 ? div(o.debt, o.eq) : null;
+    // o que falta para as somas das contas baterem certo com os totais declarados fica nas linhas «outros»
+    const rest = (total, ...L) => (total == null || L.every(v => v == null) ? null : tiny(total - L.reduce((s, v) => s + (v || 0), 0), total)), tiny = (v, t) => (Math.abs(v) <= Math.abs(t) * 5e-5 ? 0 : v), n = v => (v == null ? null : -v), both = (...L) => (L.every(v => v == null) ? null : L.reduce((s, v) => s + (v || 0), 0));
+    o.oex = o.op == null ? null : rest(o.gp, o.op, o.rd, o.sga == null ? both(o.sm, o.ga) : o.sga); o.nop = sub(o.ebt, o.op); o.ono = o.nop == null ? null : o.nop + (o.int || 0);
+    o.doth = both(o.doa, o.dob, o.dol); o.oadj = rest(o.ocf, o.nic == null ? o.ni : o.nic, o.da, o.sbc, o.drec, o.dinv, o.dap, o.dacc, o.dtax, o.ddef, o.doth);
+    o.oinv = rest(o.icf, n(o.cx), o.sppe, n(o.pinv), o.sinv, n(o.acq), o.sbus); o.dnet = both(o.dbi, n(o.dbr), o.dsn); o.snet = both(o.iss, n(o.buy)); o.ofin = rest(o.fif, o.dnet, o.snet, n(o.div));
+    // imposto sobre o resultado operacional à taxa que a empresa pagou (nunca negativa)
+    const tr = o.ebt > 0 && o.tax > 0 ? Math.min(1, o.tax / o.ebt) : 0; o.nopat = o.op == null ? null : o.op * (1 - tr); o.lfcf = o.fcf == null ? null : o.fcf + (o.dnet || 0); o.ufcf = o.fcf == null ? null : o.fcf + (o.int || 0) * (1 - tr);
+    o.oca = rest(o.ac, o.cce, o.sti, o.rec, o.orec, o.inv); o.ola = o.ac == null ? null : rest(o.assets, o.ac, o.ppe, o.rou, o.gw, o.intg, o.lti);
+    // há empresas (Amazon, Nvidia) cujas despesas a pagar já incluem as rendas ou as receitas por entregar: tiram-se de lá, para não contarem duas vezes
+    o.ocl = rest(o.lc, o.ap, o.acc, o.dst, o.lsc, o.defr); if (o.ocl < 0 && o.acc > 0) { const x = [o.lsc || 0, o.defr || 0, (o.lsc || 0) + (o.defr || 0)].filter(v => v > 0 && v <= o.acc && o.ocl + v > -1e-6 * o.lc).sort((a, b) => a - b)[0]; if (x) { o.acc -= x; o.ocl += x; } }
+    o.ll = sub(o.liab, o.lc); o.oll = rest(o.ll, o.dlt, o.lsl); o.oeq = rest(o.eq, o.cs, o.apic, o.trs, o.aoci, o.re); o.le = o.liab == null ? null : both(o.liab, o.eqt);
     return o;
   };
   // últimos 12 meses: a soma dos quatro últimos trimestres seguidos, com o balanço do último. Sem eles, o último ano.
@@ -174,7 +222,7 @@
   function year4(L, splits) {
     const Q = L.map(q => F.derive(q, splits)), l = Q.at(-1);
     if (Q.length !== 4 || days(Q[0].end, l.end) < 260 || days(Q[0].end, l.end) > 290) return null;
-    const r = { end: l.end, ...(l.out ? { out: l.out } : {}), ttm: true, cash: l.cash, debt: l.debt, sh: l.sh, shb: l.shb }; for (const k of AS_IS) r[k] = l[k];
+    const r = { end: l.end, ...(l.out ? { out: l.out } : {}), ttm: true, cash: l.cash, debt: l.debt, sh: l.sh, shb: l.shb, sho: l.sho }; for (const k of [...AS_IS, ...MADE]) r[k] = l[k];
     for (const k of [...Object.keys(FLOW), ...PERSH]) r[k] = Q.every(q => q[k] != null) ? Q.reduce((s, q) => s + q[k], 0) : null;
     return F.derive(r);
   }

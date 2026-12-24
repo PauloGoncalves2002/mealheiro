@@ -10,6 +10,22 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.52.0 — 2026-12-24
+
+- **Super Tabela com o dobro dos dados** (de 103 para 203), também na aba «Contas» de cada empresa e nas colunas da lista dos Ativos:
+  - **Contas pela ordem de um relatório.** A «Caixa» está dividida em atividades operacionais, de investimento e de financiamento, variação do
+    dinheiro e fluxo de caixa livre, com os totais marcados e o dinheiro que sai com sinal negativo. O «Balanço» divide-se em ativo, passivo e
+    capital próprio, e os «Resultados» vão das receitas ao lucro por ação.
+  - **Linhas novas.** Variações de clientes, inventário, fornecedores e receitas por entregar, compra e venda de aplicações, dívida e ações emitidas
+    menos pagas, despesas a pagar, rendas, dívida a curto e a longo prazo, ações próprias, ações em circulação, NOPAT e fluxo livre com e sem dívida.
+    As linhas «outros» são o que falta para chegar ao total que a empresa declarou, por isso as somas batem certo.
+  - **Rácios novos.** Preço e valor da empresa sobre lucro bruto, fluxo operacional e fluxo livre, PEG, retorno total para o acionista, ROCE, prazos de
+    recebimento e pagamento, mais solidez, crescimento a 10 anos e valores por ação.
+  - **Segmentos** com lucro bruto e resultado operacional, quando a empresa os declara.
+- **Dívida corrigida em algumas empresas.** Na Adobe e na Tesla faltava a parte de curto prazo em alguns anos. O valor da empresa, o DCF e os alvos que
+  os usam mudam um pouco nesses casos.
+- As contas e os segmentos de cada empresa são pedidos outra vez à SEC, uma vez.
+
 ## 0.51.0 — 2026-12-24
 
 - **Medição rápida no gráfico.** Shift + clique marca o início, mexes o rato e outro clique marca o fim. Vês a diferença de preço, a percentagem, as velas,

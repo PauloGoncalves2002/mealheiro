@@ -166,3 +166,18 @@ test('data de entrega: a primeira de cada período, e nunca a de uma comparaçã
   const g = Fund.normalize(j); assert.strictEqual(g.annual[0].out, undefined);
   assert.strictEqual(Fund.known(f, [])[0][0], '2023-02-09'); assert.strictEqual(Fund.known(g, [])[0][0], '2023-02-14');
 });
+
+test('caixa e balanço: as partes somam sempre o total declarado, e um trimestre sem uma linha vale zero', () => {
+  const j = empresa({ years: [2022, 2023, 2024], rev: () => 1000 }), us = j.facts['us-gaap'], like = (c, from, k) => { us[c] = { units: { USD: us[from].units.USD.map(x => ({ ...x, val: x.val * k })) } }; };
+  like('IncreaseDecreaseInAccountsReceivable', 'NetCashProvidedByUsedInOperatingActivities', 0.1); like('ShareBasedCompensation', 'NetCashProvidedByUsedInOperatingActivities', 0.2);
+  like('NetCashProvidedByUsedInInvestingActivities', 'PaymentsToAcquirePropertyPlantAndEquipment', -3); like('NetCashProvidedByUsedInFinancingActivities', 'NetCashProvidedByUsedInOperatingActivities', -0.5); like('PaymentsForRepurchaseOfCommonStock', 'NetCashProvidedByUsedInOperatingActivities', 0.3);
+  like('AssetsCurrent', 'Assets', 0.4); like('LiabilitiesCurrent', 'Liabilities', 0.5); like('AccountsPayableCurrent', 'Liabilities', 0.1);
+  // uma compra de empresa no 2.º trimestre de 2024: só aparece nos acumulados de junho em diante
+  const all = us.NetCashProvidedByUsedInOperatingActivities.units.USD; us.PaymentsToAcquireBusinessesNetOfCashAcquired = { units: { USD: all.filter(x => x.start === '2024-01-01' && x.end >= '2024-06-30').map(x => ({ ...x, val: 40 })) } };
+  const f = Fund.normalize(j), y = Fund.derive(f.annual.at(-1)), q = f.quarters.filter(r => r.y === 2024).map(r => Fund.derive(r)), T = Fund.window(f.quarters.filter(r => r.y === 2024)), near = (a, b) => assert.ok(Math.abs(a - b) < 0.1, a + ' ' + b);
+  near(y.drec, -30); near(y.oadj, 300 - 200 - 60 + 30); near(y.oinv, -150 + 50 + 40); near(y.snet, -90); near(y.ofin, -150 + 90); near(y.lfcf, y.fcf);
+  assert.deepStrictEqual(q.map(r => r.acq), [0, 40, 0, 0]); assert.strictEqual(T.acq, 40); near(T.oinv, y.oinv); near(q.reduce((s, r) => s + r.oadj, 0), y.oadj);
+  near(y.cce + y.sti + y.oca, y.ac); near(y.ac + y.ola, y.assets); near(y.ap + y.dst + y.ocl, y.lc); near(y.lc + y.dlt + y.oll, y.liab); near(y.dst + y.dlt, y.debt);
+  // só o total de longo prazo e o conjunto da dívida de curto prazo: somam-se
+  delete us.LongTermDebtNoncurrent; delete us.LongTermDebtCurrent; like('LongTermDebt', 'Assets', 0.1); like('DebtCurrent', 'Assets', 0.02); near(Fund.normalize(j).annual.at(-1).debt, 180);
+});
