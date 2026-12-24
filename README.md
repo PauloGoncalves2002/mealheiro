@@ -20,7 +20,8 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 - **Património:** a visão geral (património líquido, evolução, investimentos e bens) e uma sub-aba por conta de investimento e por bem, com as posições, os valores registados e a evolução do valor. Na conta da DEGIRO: posições, custo médio, mais-valias realizadas (FIFO) e comissões. As cotações das posições da DEGIRO vêm sozinhas do Yahoo Finance (sem chave): o símbolo é encontrado pelo ISIN e podes corrigi-lo. Com o histórico diário de preços, o gráfico mostra o lucro **realizado**, o **não realizado** e o total dia a dia. Para outros ativos há cotações opcionais via Alpha Vantage.
 - **Investimentos:** três abas. Em **Carteira** vês o valor, a divisão por ativo, tipo, moeda e conta, o desempenho, os dividendos e as operações. Em **Ativos** estão numa só lista o que tens, o que segues (ações, ETF, índices, cripto) e o que já vendeste, com preço, variações, preços-alvo de compra e de venda (fixos ou a crescer por ano) e gráfico, pelo Yahoo Finance. A lista pinta de verde o que está em zona de compra e de vermelho o que está em zona de venda, e escolhes as colunas (mais de 250, com modelos prontos e os teus). O servidor pode avisar quando um preço entra ou sai de um alvo (na página, na app de telemóvel, no ntfy ou no Discord), em Definições › Avisos. A aba **Contas** de cada empresa mostra receitas, lucros, caixa, dívida, margens e múltiplos, com as contas entregues à SEC (empresas cotadas nos EUA). A aba **Resultados** junta, por trimestre, os documentos e slides entregues à SEC e a transcrição da conferência (Alpha Vantage, com a tua chave grátis), e guarda os PDF oficiais que lhe juntares. Em **Ferramentas** estão o **Super Gráfico** (o gráfico de preço com a lista dos teus ativos ao lado), a calculadora FIRE e a **Super Tabela**, que compara mais de 200 dados (resultados, caixa, balanço, rácios e múltiplos) de várias empresas num gráfico à tua medida, com fórmulas tuas, modelos, conversão de moeda e saída em PNG e CSV. O gráfico de preço de cada ativo tem velas de um minuto a um mês, com pré-abertura e pós-fecho, volume, resultados, dividendos, P/E, indicadores técnicos, comparação com outros ativos e índices, fórmulas tuas, desenhos, medição rápida com Shift + clique, indicadores que mudas de faixa, camadas editáveis e modelos, e mostra as tuas compras, vendas, preços médios e preços-alvo. Nas empresas com contas nos EUA há também uma avaliação: valor intrínseco em três cenários, DCF com os teus pressupostos, DCF inverso (o crescimento que o preço já pressupõe) e múltiplos habituais. Serve para definir preços-alvo.
 - **Vários utilizadores:** cada um com os seus dados. O primeiro é o administrador.
-- **Cópias de segurança:** descarrega e restaura tudo num ficheiro JSON.
+- **Notas e anexos:** em cada movimento podes escrever uma nota e juntar recibos, faturas ou fotos, que se abrem na própria app.
+- **Cópias de segurança:** descarrega e restaura tudo num ficheiro JSON, com os anexos se quiseres.
 
 ### Formatos de importação
 
@@ -49,7 +50,7 @@ O que o assistente pode fazer (cada coisa é uma ferramenta):
 
 | Ler | Escrever |
 |---|---|
-| `resumo`, `listar_contas` (com saldos), `listar_movimentos` (filtros por data, conta, categoria, texto, valor), `totais` (por categoria, subcategoria, mês, ano, conta ou tipo), `listar_categorias`, `listar_regras`, `listar_importacoes`, `ler_importacao`, `ler_definicoes`, `exportar_dados` | `classificar_movimentos`, `dividir_movimento`, `adicionar_movimentos`, `editar_movimento`, `apagar_movimentos`, `importar_extrato` (CSV e Excel, com os mesmos formatos da app), `apagar_importacao`, `gerir_categoria`, `criar_regra`, `editar_regra`, `apagar_regra`, `aplicar_regras`, `alterar_definicoes` (contas, investimentos, câmbios, formatos, tudo o resto), `restaurar_copia` |
+| `resumo`, `listar_contas` (com saldos), `listar_movimentos` (filtros por data, conta, categoria, texto, valor), `totais` (por categoria, subcategoria, mês, ano, conta ou tipo), `listar_categorias`, `listar_regras`, `listar_importacoes`, `ler_importacao`, `ler_definicoes`, `exportar_dados` | `classificar_movimentos`, `dividir_movimento`, `adicionar_movimentos`, `editar_movimento`, `gerir_anexos` (recibos e faturas de um movimento), `apagar_movimentos`, `importar_extrato` (CSV e Excel, com os mesmos formatos da app), `apagar_importacao`, `gerir_categoria`, `criar_regra`, `editar_regra`, `apagar_regra`, `aplicar_regras`, `alterar_definicoes` (contas, investimentos, câmbios, formatos, tudo o resto), `restaurar_copia` |
 
 Cada chave dá acesso total aos dados do utilizador que a criou (e só aos dele). Apaga-a quando deixares de a usar. Com a chave no URL, ela fica no endereço: trata o URL como uma palavra-passe. Se a app estiver aberta no browser enquanto o assistente muda dados, a página recarrega-os sozinha (ao voltar a ela ou de 30 em 30 segundos) e não os sobrepõe. PDFs não se importam por MCP: o assistente lê o PDF e usa `adicionar_movimentos`, ou importas na app. `MCP=off` desliga o servidor MCP.
 
@@ -139,7 +140,7 @@ O botão no cabeçalho muda entre **claro**, **automático** (segue o sistema) e
 | `COOKIE_SECURE` | `false` | `true` quando acedes por HTTPS |
 | `TRUST_PROXY` | `false` | `true` atrás de um proxy reverso, para o limite de tentativas de login usar o IP real |
 | `SESSION_DAYS` | `30` | Duração da sessão |
-| `MAX_UPLOAD_MB` | `25` | Tamanho máximo de cada importação enviada ao servidor |
+| `MAX_UPLOAD_MB` | `25` | Tamanho máximo de cada importação e de cada anexo enviados ao servidor |
 
 ### Acesso de fora de casa
 
@@ -156,11 +157,12 @@ data/
   users/<id>/
     settings.json     categorias, regras, formatos, classificações
     batches/*.json    cada ficheiro importado, já convertido em movimentos
+    anexos/*          ficheiros que juntaste aos movimentos, tal como os enviaste
 ```
 
 Faz cópia desta pasta (no Unraid, por exemplo com o plugin *Appdata Backup*) ou usa **Definições › Dados e cópias** para descarregar um JSON.
 
-Os extratos são lidos no browser. O servidor só recebe os movimentos já convertidos.
+Os extratos são lidos no browser. O servidor só recebe os movimentos já convertidos. Os anexos são a exceção: ficam no servidor, só para a tua conta.
 
 ## Desenvolvimento
 
@@ -171,7 +173,7 @@ DATA_DIR=./data npm start
 ```
 
 - `server/server.js`: servidor HTTP sem dependências (login, sessões, API, ficheiros).
-- `server/banks.js`: ligação direta aos bancos (Enable Banking: JWT, autorização, sincronização diária). `server/mcp.js`: servidor MCP (ferramentas para assistentes de IA); `server/rules.js`: regras e classificação do lado do servidor (cópia da lógica de `public/app.js`). `public/tags.js`: etiquetas, o mesmo ficheiro na página e no servidor, tal como `public/subs.js` (subscrições).
+- `server/banks.js`: ligação direta aos bancos (Enable Banking: JWT, autorização, sincronização diária). `server/mcp.js`: servidor MCP (ferramentas para assistentes de IA); `server/rules.js`: regras e classificação do lado do servidor (cópia da lógica de `public/app.js`). `public/tags.js`: etiquetas, o mesmo ficheiro na página e no servidor, tal como `public/subs.js` (subscrições) e `public/notas.js` (notas e anexos). `server/anexos.js`: os ficheiros anexados.
 - `public/parsers.js`: leitores dos extratos, também usados pelos testes em Node.
 - `public/app.js`: a interface.
 - `server/widget.js`: resumo para os widgets da app de telemóvel. `apps/movel`: a app para Android (Expo).

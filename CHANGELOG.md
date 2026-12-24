@@ -10,6 +10,17 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.54.0 — 2026-12-24
+
+- **Notas e anexos em cada movimento.** Abre um movimento, escreve uma nota e junta recibos, faturas, fotos ou outros ficheiros (até 25 MB cada, 20 por
+  movimento). No computador também podes arrastá-los para o painel. Fotos e PDF abrem ali mesmo; os outros descarregam-se.
+- Na lista vês que movimentos têm nota ou anexos, e a pesquisa procura também no texto da nota e nos nomes dos ficheiros. A nota vai na exportação para
+  CSV e Excel.
+- A nota que já vinha do banco continua lá, agora com o nome «Nota do extrato».
+- Os anexos ficam no teu servidor, só para a tua conta. A cópia de segurança inclui-os, a não ser que tires o visto. Restaurar uma cópia apaga os
+  anexos que ela não refere.
+- Por MCP: `listar_movimentos` mostra a nota e os anexos, `editar_movimento` muda a nota (`nota_pessoal`) e `gerir_anexos` junta ou tira ficheiros.
+
 ## 0.53.0 — 2026-12-24
 
 - **App em inglês.** Em Definições › Aparência › Língua, ou na página de entrada, escolhes português ou inglês. A escolha fica na tua conta e vale

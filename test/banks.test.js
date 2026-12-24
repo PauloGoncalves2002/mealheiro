@@ -199,7 +199,8 @@ test('Enable Banking: dois logins no mesmo banco, conta sem contas e mudança de
     { id: 'a_moey', name: 'Moey', kind: 'cash', aliases: ['Moey'], ccy: 'EUR', open: 0 });
   assert.strictEqual((await a('PUT', 'api/settings', st0)).status, 200);
   assert.strictEqual((await a('PUT', 'api/batches/b_ca_1', { rows: [{ id: 'ca-1', src: 'ca', account: 'Crédito Agrícola ·1630', date: '2026-11-10', desc: 'COMPRA', amount: -5 }] })).status, 200);
-  EB.byAcc = { ca: [tx('c2', '2026-12-01', 9, 'DBIT', 'LIDL'), tx('c1', '2026-11-10', 5, 'DBIT', 'COMPRA')], moey: [tx('m1', '2026-12-03', 20, 'CRDT', 'MBWAY')] };
+  EB.byAcc = { ca: [tx('c2', '2026-12-01', 9, 'DBIT', 'LIDL'), tx('c1', '2026-11-10', 5, 'DBIT', 'COMPRA')], moey: [tx('m1', '2026-12-03', 20, 'CRDT', 'MBWAY'), tx('m0', '2026-11-20', 7, 'DBIT', 'CAFE')] };
+  assert.strictEqual((await a('PUT', 'api/batches/b_moey_1', { rows: [{ id: 'moey-1', src: 'moey', account: 'Moey', date: '2026-11-20', desc: 'CAFÉ', amount: -7 }] })).status, 200);
 
   // login sem contas ligadas no site do Enable Banking: não cria ligação e explica porquê
   EB.accounts = [];
@@ -229,7 +230,11 @@ test('Enable Banking: dois logins no mesmo banco, conta sem contas e mudança de
   // a Moey foi para uma conta nova; ao escolher a conta «Moey», os movimentos passam para lá e a conta nova desaparece
   assert.notStrictEqual(mo.accId, 'a_moey');
   const tmp = mo.accId;
+  // a nota escrita no movimento do banco que repete o do extrato passa para o do extrato
+  const m0 = state.batches.flatMap(b => b.rows).find(x => x.src === 'eb' && x.date === '2026-11-20');
+  assert.strictEqual((await a('PUT', 'api/settings', { ...state.settings, notas: { [m0.id]: { text: 'com a Ana' } } })).status, 200);
   const r = await a('PUT', 'api/banks/account', { uid: 'moey', accId: 'a_moey' });
+  assert.deepStrictEqual((await a('GET', 'api/state')).body.settings.notas, { 'moey-1': { text: 'com a Ana' } });
   assert.strictEqual(r.status, 200); assert.strictEqual(r.body.movidos, 1);
   state = (await a('GET', 'api/state')).body;
   assert.ok(state.batches.some(b => b.rows.some(x => x.src === 'eb' && x.accId === 'a_moey' && x.account === 'Moey')));
