@@ -23,6 +23,8 @@
     ['cb', '--cb', 'Saldo', 'Linha do saldo no gráfico'], ['good', '--good', 'Valores positivos', 'Lucros e entradas'],
     ['bad', '--bad', 'Valores negativos', 'Prejuízos e saídas'], ['sb', '--sb', 'Barra lateral', 'Fundo da barra lateral'],
     ['sbact', '--sb-act', 'Entrada ativa', 'Destino aberto na barra lateral']];
+  // Línguas (as traduções estão em server/lang). O servidor escolhe os textos pelo cookie; na conta fica em ui.lang.
+  var LANGS = [['pt', 'Português'], ['en', 'English']], COOKIE = 'mealheiro_lang';
   var LOGO = window.MealheiroLogo;
   var DEF = { mode: 'auto', estilo: 'calmo', oled: false, wide: 'normal', cores: {} };
   var HEX = /^#[0-9a-fA-F]{6}$/;
@@ -54,6 +56,7 @@
       cores: cleanCores(p.cores),
       logo: lg.logo,
       logoCor: lg.logoCor,
+      lang: has(LANGS, p.lang) ? p.lang : undefined,
     };
   }
   function get() { try { return clean(JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { return clean(); } }
@@ -76,7 +79,23 @@
     paintSwitch(p);
     paintWide(p);
     paintLogo(p);
+    paintLang();
     return p;
+  }
+
+  var pageLang = function () { return document.documentElement.lang.slice(0, 2); };
+  // Põe a página na língua escolhida. Devolve true se for preciso recarregar (e false se o browser não guardar cookies).
+  function syncLang() {
+    var l = get().lang; if (!l || l === pageLang()) return false;
+    document.cookie = COOKIE + '=' + l + ';path=/;max-age=31536000;SameSite=Lax' + (location.protocol === 'https:' ? ';Secure' : '');
+    return document.cookie.indexOf(COOKIE + '=' + l) >= 0;
+  }
+  // na página de entrada: um botão por língua
+  function paintLang() {
+    var el = document.querySelector('[data-langsw]'); if (!el || el.getAttribute('data-ready')) return;
+    el.className = 'modesw langsw'; el.setAttribute('role', 'radiogroup'); el.setAttribute('aria-label', 'Língua'); el.setAttribute('data-ready', '1');
+    el.innerHTML = LANGS.map(function (l) { return '<button type="button" role="radio" data-l="' + l[0] + '" lang="' + l[0] + '" title="' + l[1] + '" aria-label="' + l[1] + '" aria-checked="' + (l[0] === pageLang()) + '">' + l[0].toUpperCase() + '</button>'; }).join('');
+    el.addEventListener('click', function (e) { var b = e.target.closest('button[data-l]'); if (b) { set({ lang: b.getAttribute('data-l') }, true); if (syncLang()) location.reload(); } });
   }
 
   // logo escolhido: no separador do browser e onde houver [data-logo]
@@ -147,5 +166,5 @@
   }
   apply();
   document.addEventListener('DOMContentLoaded', function () { apply(); });
-  window.MealheiroUI = { get: get, set: set, apply: apply, isDark: function () { return isDark(get()); }, STYLES: STYLES, WIDTHS: WIDTHS, COLORS: COLORS };
+  window.MealheiroUI = { get: get, set: set, apply: apply, isDark: function () { return isDark(get()); }, STYLES: STYLES, syncLang: syncLang, LANGS: LANGS, WIDTHS: WIDTHS, COLORS: COLORS };
 })();

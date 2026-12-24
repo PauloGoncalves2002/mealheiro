@@ -10,6 +10,15 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.53.0 — 2026-12-24
+
+- **App em inglês.** Em Definições › Aparência › Língua, ou na página de entrada, escolhes português ou inglês. A escolha fica na tua conta e vale
+  para as páginas, as mensagens de erro e os avisos. O português continua a ser a língua por defeito.
+- Os teus dados não mudam: descrições, regras, contas e etiquetas ficam como as escreveste. As categorias por defeito aparecem traduzidas, mas
+  continuam guardadas em português, e é assim que se veem na página onde as editas.
+- Ficam em português os números (1 234,56 €), as fórmulas da Super Tabela, os ficheiros para o IRS, o acesso por MCP e os ecrãs próprios da app de
+  telemóvel.
+
 ## 0.52.0 — 2026-12-24
 
 - **Super Tabela com o dobro dos dados** (de 103 para 203), também na aba «Contas» de cada empresa e nas colunas da lista dos Ativos:

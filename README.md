@@ -114,6 +114,8 @@ Sem app, abre o Mealheiro no browser e escolhe «Instalar» ou «Adicionar ao ec
 
 ## Aparência
 
+A app está em **português** e em **inglês**. Escolhes a língua em **Definições › Aparência › Língua** ou na página de entrada. Muda só os textos: os teus dados ficam como estão.
+
 O botão no cabeçalho muda entre **claro**, **automático** (segue o sistema) e **escuro**. Em **Definições** (a roda dentada ⚙ à direita na barra de páginas) › **Aparência** escolhes também o tema de cores (Oceano, Floresta, Ametista, Coral, Âmbar ou Grafite, cada um com tons próprios para o modo claro e o escuro) e o **preto OLED** para o modo escuro. Em **Logo** escolhes o desenho (Focinho, Porquinho, M com moeda, Moeda na ranhura, Mealheiro de barro ou M porquinho) e a cor. A escolha fica guardada na tua conta.
 
 ## Configuração
@@ -254,4 +256,4 @@ Ideias para próximas versões, sem ordem fixa.
 
 ## English summary
 
-Mealheiro ("piggy bank") is a self-hosted personal finance web app (UI in European Portuguese). It imports bank and broker statements (DEGIRO transactions and account statements as CSV, XLS or PDF, Crédito Agrícola Excel, Moey and CGD PDFs, plus user-defined CSV/Excel formats for any bank), categorises transactions with condition-based rules, tracks every account (banks, brokers, cash, crypto wallets, real estate, gold) as part of a net-worth view, and shows interactive summaries and investment performance. Bank accounts can also be linked directly through Enable Banking (PSD2 aggregator, free restricted mode for your own accounts), with a daily sync of new transactions. An MCP server at `/mcp` (per-user access keys) lets AI assistants such as Claude read and change everything in the app. It runs as a single Docker container with username/password login, multiple users and JSON-file storage in `/data`. See the Unraid template in `unraid/`. MIT licensed.
+Mealheiro ("piggy bank") is a self-hosted personal finance web app (UI in European Portuguese and English; pick the language on the sign-in page or in Definições › Aparência). It imports bank and broker statements (DEGIRO transactions and account statements as CSV, XLS or PDF, Crédito Agrícola Excel, Moey and CGD PDFs, plus user-defined CSV/Excel formats for any bank), categorises transactions with condition-based rules, tracks every account (banks, brokers, cash, crypto wallets, real estate, gold) as part of a net-worth view, and shows interactive summaries and investment performance. Bank accounts can also be linked directly through Enable Banking (PSD2 aggregator, free restricted mode for your own accounts), with a daily sync of new transactions. An MCP server at `/mcp` (per-user access keys) lets AI assistants such as Claude read and change everything in the app. It runs as a single Docker container with username/password login, multiple users and JSON-file storage in `/data`. See the Unraid template in `unraid/`. MIT licensed.
