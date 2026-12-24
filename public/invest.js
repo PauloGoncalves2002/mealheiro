@@ -114,11 +114,13 @@
   // ---------- preços-alvo ----------
   // Cada ativo seguido tem targets: [{side:'buy'|'sell', px, date, g?}]: o preço px no dia date e, com g, a crescer
   // g% por ano a partir daí. As versões antigas guardavam só um preço de compra em `target`.
-  // Ou, a partir das contas da empresa: m (a métrica) e x, o múltiplo ou, no dcf, a % acima (ou abaixo, se negativa) do valor.
-  I.METRICS = { pe: 'P/E', pfcf: 'Preço / fluxo livre', ps: 'Preço / vendas', dcf: 'DCF' };
-  I.metricRule = t => { const n = String(Math.abs(t.x)).replace('.', ','); return t.m !== 'dcf' ? I.METRICS[t.m] + ' de ' + n : !t.x ? 'valor do DCF' : n + '% ' + (t.x < 0 ? 'abaixo' : 'acima') + ' do DCF'; };
+  // Ou, a partir das contas da empresa: m (a métrica) e x, o múltiplo ou, no dcf e no iv (valor intrínseco), a % acima (ou abaixo, se negativa) do valor.
+  I.METRICS = { pe: 'P/E', pfcf: 'Preço / fluxo livre', ps: 'Preço / vendas', dcf: 'DCF', iv: 'Valor intrínseco' };
+  // os que se dizem em % face a um valor, e não num múltiplo
+  I.isPct = m => m === 'dcf' || m === 'iv';
+  I.metricRule = t => { const n = String(Math.abs(t.x)).replace('.', ','); const of = t.m === 'iv' ? 'valor intrínseco' : 'DCF'; return !I.isPct(t.m) ? I.METRICS[t.m] + ' de ' + n : !t.x ? (t.m === 'iv' ? of : 'valor do DCF') : n + '% ' + (t.x < 0 ? 'abaixo' : 'acima') + ' do ' + of; };
   I.cleanTargets = function (L, today) {
-    const metric = t => t.m && I.METRICS[t.m] && t.x != null && t.x !== '' && (t.m === 'dcf' ? +t.x >= -90 && +t.x <= 200 : +t.x > 0 && +t.x <= 1000);
+    const metric = t => t.m && I.METRICS[t.m] && t.x != null && t.x !== '' && (I.isPct(t.m) ? +t.x >= -90 && +t.x <= 200 : +t.x > 0 && +t.x <= 1000);
     return (Array.isArray(L) ? L : []).filter(t => t && (t.m ? metric(t) : +t.px > 0)).slice(0, 10).map(t => {
       if (t.m) return { side: t.side === 'sell' ? 'sell' : 'buy', m: t.m, x: +t.x };
       const g = Math.max(-90, Math.min(200, +t.g || 0));
@@ -129,7 +131,7 @@
   // preço de um alvo no dia d, já em preços de hoje (os desdobramentos depois do dia do alvo dividem-no)
   // V: os valores por ação de hoje (Fund.perShare), para os alvos por métrica; sem eles, null
   I.targetAt = function (t, d, splits, V) {
-    if (t.m) return V && V[t.m] > 0 ? V[t.m] * (t.m === 'dcf' ? 1 + t.x / 100 : t.x) : null;
+    if (t.m) return V && V[t.m] > 0 ? V[t.m] * (I.isPct(t.m) ? 1 + t.x / 100 : t.x) : null;
     const y = t.g && t.date ? (Date.parse(d) - Date.parse(t.date)) / (365.25 * 864e5) : 0;
     return t.px * Math.pow(1 + (t.g || 0) / 100, y) / (t.date ? I.splitsAfter(splits, t.date) : 1);
   };

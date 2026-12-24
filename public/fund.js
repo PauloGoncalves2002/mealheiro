@@ -184,6 +184,13 @@
   F.symbol = (sym, map) => String((map || {})[sym] || (/\.[A-Z]{1,3}$/i.test(sym) ? '' : sym)).toUpperCase();
   // múltiplos que servem para avaliar: preço a dividir por este valor por ação
   F.PER = { pe: 'eps', pfcf: 'fcfps', ps: 'rps' };
+  // e os que a avaliação usa: per, preço a dividir por um valor por ação; ev, valor da empresa (com a dívida e sem o dinheiro) a dividir por um total
+  F.MULTS = { pe: { per: 'eps' }, pfcf: { per: 'fcfps' }, evo: { ev: 'op' }, eve: { ev: 'ebitda' }, ps: { per: 'rps' }, evs: { ev: 'rev' }, pb: { bv: 'eq' } };
+  // base de um múltiplo (o que fica por baixo da divisão, por ação) e o que a dívida menos o dinheiro pesa em cada ação
+  const baseOf = (k, r) => { const m = F.MULTS[k]; return !r ? null : m.per ? r[m.per] : r.sh > 0 && r[m.ev || m.bv] != null ? r[m.ev || m.bv] / r.sh : null; }, owedOf = (k, r) => (F.MULTS[k].ev && r.sh > 0 ? ((r.debt || 0) - (r.cash || 0)) / r.sh : 0);
+  // o múltiplo k a um preço px, e o preço a que corresponde um múltiplo x (preços na moeda das contas)
+  F.multipleAt = (k, r, px) => { const b = baseOf(k, r), v = px + (r ? owedOf(k, r) : 0); return b > 0 && px > 0 && v > 0 ? v / b : null; };
+  F.priceAt = (k, r, x) => { const b = baseOf(k, r); return b > 0 && x > 0 ? x * b - owedOf(k, r) : null; };
   const median = L => { const s = L.slice().sort((a, b) => a - b), n = s.length; return !n ? null : n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2; }, quant = (L, q) => L.slice().sort((a, b) => a - b)[Math.round((L.length - 1) * q)];
   // o múltiplo k mês a mês: o preço do fim do mês (prices, na moeda da cotação) e os 12 meses de contas que já se conheciam.
   // As contas contam a partir do dia em que foram entregues. Sem essa data, 45 dias depois do fim do trimestre (120 nas
@@ -191,9 +198,9 @@
   // fx: quanto vale na moeda da cotação uma unidade da moeda das contas, [[data, câmbio], ...] ou null se for a mesma.
   // Meses com prejuízo não têm múltiplo e ficam de fora da mediana.
   F.multipleHistory = function (f, splits, prices, k, fx) {
-    const known = F.known(f, splits).map(([d, r]) => [d, r[F.PER[k]]]);
+    const known = F.known(f, splits);
     const month = {}; for (const p of prices || []) month[p[0].slice(0, 7)] = p;
-    const rows = []; for (const [d, p] of Object.values(month)) { const b = lastAt(known, d), x = fx ? lastAt(fx, d) : 1; if (!known.length || d < known[0][0]) continue; rows.push({ d, v: b > 0 && x > 0 ? p / (b * x) : null }); }
+    const rows = []; for (const [d, p] of Object.values(month)) { const b = lastAt(known, d), x = fx ? lastAt(fx, d) : 1; if (!known.length || d < known[0][0]) continue; rows.push({ d, v: x > 0 ? F.multipleAt(k, b, p / x) : null }); }
     const V = rows.map(r => r.v).filter(v => v != null); return { rows, median: V.length >= 6 ? median(V) : null, lo: V.length >= 6 ? quant(V, 0.25) : null, hi: V.length >= 6 ? quant(V, 0.75) : null, n: V.length };
   };
   const lastAt = (L, d) => { let v = null; for (const x of L) { if (x[0] > d) break; v = x[1]; } return v; };
@@ -204,38 +211,73 @@
     const L = S.map(([e, lag, r]) => [r.out || new Date(t(e) + lag * DAY).toISOString().slice(0, 10), r]).sort((a, b) => a[0].localeCompare(b[0]));
     return today ? L.map(([d, r]) => [d > today ? today : d, r]) : L;
   };
-  // Pressupostos do DCF, em % por ano: g crescimento do fluxo livre nos 5 primeiros anos (depois desce até gt em 5 anos),
-  // r retorno exigido, gt crescimento para sempre, start fluxo de caixa livre de partida. own: só o que se mudou.
-  F.LIMITS = { g: [-50, 100], r: [3, 40], gt: [-5, 5] };
+  // Pressupostos do DCF, em %: g crescimento das receitas por ano nos 5 primeiros anos (depois desce até gt em 5 anos), m margem de
+  // fluxo livre daqui a 5 anos (null: fica como está, m0), r retorno exigido, gt crescimento para sempre, tx múltiplo do fluxo livre
+  // a que se vende a empresa no 10.º ano (em vez de gt), start fluxo de caixa livre de partida. own: só o que se mudou, em
+  // settings.dcf[símbolo]; own.sbc desconta a remuneração em ações do fluxo de partida.
+  F.LIMITS = { g: [-50, 100], r: [3, 40], gt: [-5, 5], m: [0.1, 90], tx: [1, 100] };
+  const r2 = (v, k) => Math.round(v * k) / k, lim = (k, v) => typeof v === 'number' && v >= F.LIMITS[k][0] && v <= F.LIMITS[k][1], startOf = (r, own) => (own && own.sbc && r.fcf != null ? r.fcf - (r.sbc || 0) : r.fcf);
   F.assume = function (f, T, own) {
-    const L = f.annual.slice(-6).map(r => F.derive(r)), c = F.cagr(L, 'fcf'), c2 = c != null ? c : F.cagr(L, 'rev');
-    const d = { g: Math.round(Math.max(0, Math.min(15, (c2 == null ? 0.05 : c2) * 100)) * 2) / 2, r: 10, gt: 2.5, start: T.fcf }, o = { ...d, def: d };
-    for (const k in F.LIMITS) { const v = own && own[k]; if (typeof v === 'number' && v >= F.LIMITS[k][0] && v <= F.LIMITS[k][1]) o[k] = v; }
+    const L = f.annual.slice(-6).map(r => F.derive(r)), c = F.cagr(L, 'rev'), c2 = c != null ? c : F.cagr(L, 'fcf');
+    const d = { g: r2(Math.max(0, Math.min(15, (c2 == null ? 0.05 : c2) * 100)), 2), r: 10, gt: 2.5, m: null, tx: null, start: startOf(T, own) }, o = { ...d, def: d };
+    for (const k in F.LIMITS) if (own && lim(k, own[k])) o[k] = own[k];
     if (own && own.start > 0) o.start = own.start;
-    return o;
+    o.m0 = T.rev > 0 && o.start != null ? o.start / T.rev * 100 : null; return o;
+  };
+  // Cenários: o pessimista e o otimista partem do base (o que se mudar neles fica em own.pes e own.oti). O retorno exigido é o mesmo.
+  F.SCENES = ['pes', 'base', 'oti'];
+  F.scene = function (A, own, k) {
+    if (k === 'base') return A; const up = k === 'oti', s = up ? 1 : -1, m = A.m != null ? A.m : A.m0, fit = (q, v) => Math.max(F.LIMITS[q][0], Math.min(F.LIMITS[q][1], v)), e = (own && own[k]) || {};
+    const d = { ...A, g: fit('g', r2(A.g + s * Math.max(3, Math.abs(A.g) * 0.4), 2)), m: m > 0 ? fit('m', r2(m * (up ? 1.1 : 0.85), 10)) : null, gt: fit('gt', r2(A.gt + s * 0.5, 10)), tx: A.tx == null ? null : fit('tx', r2(A.tx * (up ? 1.2 : 0.8), 2)) }, o = { ...d, def: d };
+    for (const q of ['g', 'm', 'gt', ...(A.tx == null ? [] : ['tx'])]) if (lim(q, e[q])) o[q] = e[q]; return o;
   };
   F.dcf = function (T, a) {
-    if (!(a.start > 0) || !(T.sh > 0) || !(a.r > a.gt)) return null;
-    const r = a.r / 100, gt = a.gt / 100, rows = []; let v = a.start, pv = 0;
-    for (let y = 1; y <= 10; y++) { const g = y <= 5 ? a.g / 100 : a.g / 100 + (gt - a.g / 100) * (y - 5) / 5; v *= 1 + g; const p = v / Math.pow(1 + r, y); pv += p; rows.push({ y, g, v, pv: p }); }
-    const tv = v * (1 + gt) / (r - gt) / Math.pow(1 + r, 10), eq = pv + tv + (T.cash || 0) - (T.debt || 0);
+    const rev0 = T.rev > 0 ? T.rev : a.start, m0 = a.start / rev0, m1 = a.m != null && T.rev > 0 ? a.m / 100 : m0;
+    if (a.start == null || !(rev0 > 0) || !(m1 > 0) || !(T.sh > 0) || !(a.tx > 0 || a.r > a.gt)) return null;
+    const r = a.r / 100, gt = a.gt / 100, rows = []; let rev = rev0, pv = 0;
+    for (let y = 1; y <= 10; y++) { const g = y <= 5 ? a.g / 100 : a.g / 100 + (gt - a.g / 100) * (y - 5) / 5, m = m0 + (m1 - m0) * Math.min(1, y / 5); rev *= 1 + g; const v = rev * m, p = v / Math.pow(1 + r, y); pv += p; rows.push({ y, g, rev, m, v, pv: p }); }
+    const v = rows[9].v, tv = (a.tx > 0 ? v * a.tx : v * (1 + gt) / (r - gt)) / Math.pow(1 + r, 10), eq = pv + tv + (T.cash || 0) - (T.debt || 0);
     return { rows, pv, tv, eq, share: eq / T.sh };
   };
-  // DCF ao contrário: o crescimento que o preço px (na moeda das contas) já pressupõe. null se ficar fora de -50% a 100%.
-  F.impliedGrowth = function (T, a, px) {
-    const at = g => { const x = F.dcf(T, { ...a, g }); return x ? x.share - px : null; }; let lo = -50, hi = 100; if (!(px > 0) || at(lo) == null || at(lo) > 0 || at(hi) < 0) return null;
-    for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (at(m) < 0) lo = m; else hi = m; } return (lo + hi) / 2;
+  // DCF ao contrário: que valor tem de ter o pressuposto k para o DCF dar o preço px (na moeda das contas). null fora de lo a hi.
+  F.solve = function (T, a, px, k, lo, hi) {
+    const at = v => { const x = F.dcf(T, { ...a, [k]: v }); return x ? x.share - px : null; }, a0 = at(lo), b0 = at(hi); if (!(px > 0) || a0 == null || b0 == null || a0 * b0 > 0 || a0 === b0) return null;
+    for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (at(m) < 0 === a0 < 0) lo = m; else hi = m; } return (lo + hi) / 2;
   };
+  F.impliedGrowth = (T, a, px) => F.solve(T, a, px, 'g', -50, 100);
+  F.impliedMargin = (T, a, px) => (T.rev > 0 ? F.solve(T, a, px, 'm', 0.1, 100) : null);
+  // o que se ganha por ano comprando a px, se os pressupostos se confirmarem
+  F.impliedReturn = (T, a, px) => F.solve(T, a, px, 'r', a.tx > 0 ? -30 : a.gt + 0.2, 100);
+
+  // Valor pelos múltiplos habituais da própria empresa, em preço (moeda das contas): quartil de baixo, mediana e quartil de cima dos
+  // últimos own.yrs anos (5) aplicados às contas de hoje. used: os que entram na conta (own.mult, ou os que assentam em lucros e caixa).
+  F.relative = function (f, splits, prices, fx, T, own) {
+    const yrs = own && [1, 3, 5].includes(own.yrs) ? own.yrs : 5, end = prices && prices.length ? prices.at(-1)[0] : '', from = end && (+end.slice(0, 4) - yrs) + end.slice(4), P = (prices || []).filter(p => p[0] >= from), M = {};
+    for (const k in F.MULTS) { const h = F.multipleHistory(f, splits, P, k, fx), at = x => { const v = F.priceAt(k, T, x); return v > 0 ? v : null; }; M[k] = { ...h, pes: at(h.lo), base: at(h.median), oti: at(h.hi) }; }
+    const ok = k => M[k] && M[k].base != null, first = ['pe', 'pfcf', 'evo', 'eve'].filter(ok), pick = own && Array.isArray(own.mult) ? own.mult.filter(ok) : first.length ? first : ['ps', 'evs'].filter(ok);
+    const o = { M, used: pick, yrs }; for (const s of F.SCENES) o[s] = median(pick.map(k => M[k][s]).filter(v => v != null)); return o;
+  };
+  // Valor intrínseco nos três cenários, na moeda das contas: média do DCF e dos múltiplos (own.mode: 'dcf' ou 'rel' para usar só um).
+  // Se faltar um deles, fica o outro.
+  const mixOf = (own, d, m) => { const D = d > 0 ? d : null, w = own && own.mode; return w === 'dcf' ? D : w === 'rel' ? m : D != null && m != null ? (D + m) / 2 : D != null ? D : m; };
+  F.intrinsic = function (f, splits, prices, fx, T, own) {
+    const A = F.assume(f, T, own), R = F.relative(f, splits, prices, fx, T, own), o = { A, R, mode: own && ['dcf', 'rel'].includes(own.mode) ? own.mode : 'mix' };
+    for (const s of F.SCENES) { const a = F.scene(A, own, s), x = F.dcf(T, a); o[s] = { a, dcf: x, d: x ? x.share : null, m: R[s], iv: mixOf(own, x && x.share, R[s]) }; } return o;
+  };
+
   // o que os preços-alvo por métricas precisam (Invest.targetAt): valores por ação na moeda da cotação. rate: câmbio de hoje.
-  F.perShare = function (f, splits, rate, own) {
-    if (!(rate > 0)) return null; const T = F.ttm(f, splits); return perShareOf(T, rate, F.assume(f, T, own));
+  // Com os preços (e fx, se a moeda for outra) há também iv, o valor intrínseco do cenário base, que só se calcula se alguém o pedir.
+  F.perShare = function (f, splits, rate, own, prices, fx) {
+    if (!(rate > 0)) return null; const T = F.ttm(f, splits), o = perShareOf(T, rate, F.assume(f, T, own)); if (!prices) return o; let v;
+    return Object.defineProperty(o, 'iv', { get() { if (v === undefined) { const x = F.intrinsic(f, splits, prices, fx, T, own).base.iv; v = x > 0 ? x * rate : null; } return v; } });
   };
   const perShareOf = (T, rate, a) => { const x = F.dcf(T, a), o = { dcf: x && x.share > 0 ? x.share * rate : null }; for (const k in F.PER) o[k] = T[F.PER[k]] > 0 ? T[F.PER[k]] * rate : null; return o; };
   // o mesmo em qualquer dia do passado, com as contas que se conheciam nesse dia: devolve uma função dia → valores, ou null antes
-  // das primeiras contas. No DCF os pressupostos são os de hoje e só mudam as contas. fx como em multipleHistory.
-  F.perShareAt = function (f, splits, fx, own, today) {
-    const K = F.known(f, splits, today), a = F.assume(f, F.ttm(f, splits), own), fixed = own && own.start > 0;
-    return d => { const r = lastAt(K, d), x = fx ? lastAt(fx, d) : 1; return r && x > 0 ? perShareOf(r, x, fixed ? a : { ...a, start: r.fcf }) : null; };
+  // das primeiras contas. No DCF os pressupostos são os de hoje e só mudam as contas; em iv os múltiplos habituais também são os de hoje.
+  F.perShareAt = function (f, splits, fx, own, today, prices) {
+    const K = F.known(f, splits, today), T = F.ttm(f, splits), a = F.assume(f, T, own), fixed = own && own.start > 0, R = prices && F.relative(f, splits, prices, fx, T, own);
+    return d => { const r = lastAt(K, d), x = fx ? lastAt(fx, d) : 1; if (!r || !(x > 0)) return null; const o = perShareOf(r, x, fixed ? a : { ...a, start: startOf(r, own) });
+      if (R) { const m = median(R.used.map(k => F.priceAt(k, r, R.M[k].median)).filter(v => v > 0)), v = mixOf(own, o.dcf == null ? null : o.dcf / x, m); Object.defineProperty(o, 'iv', { value: v > 0 ? v * x : null }); } return o; };
   };
   root.Fund = F;
   if (typeof module !== 'undefined') module.exports = F;

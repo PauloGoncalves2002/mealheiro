@@ -58,7 +58,7 @@ function create({ readJson, writeJson, dataDir, version = '', contact = '', base
     const us = Fund.hasAccounts(sym) ? Fund.symbol(sym, st.secMap) : ''; if (!us) throw new SecError('Sem contas para ' + sym, 404);
     const f = await company(us), ccy = it && it.currency, L = ccy && ccy !== f.ccy ? await fx(f.ccy, ccy) : null, rate = ccy === f.ccy ? 1 : L && L.length ? L.at(-1)[1] : null;
     if (!rate) throw new SecError('Sem câmbio de ' + f.ccy + ' para a moeda da cotação');
-    return { f, us, rate, fx: L, own: (st.dcf || {})[us], V: Fund.perShare(f, it.splits, rate, (st.dcf || {})[us]) };
+    return { f, us, rate, fx: L, own: (st.dcf || {})[us], V: Fund.perShare(f, it.splits, rate, (st.dcf || {})[us], it.prices, L) };
   }
   // apresentações de resultados: as entregas 8-K com o ponto 2.02 ou, nas empresas estrangeiras, as 6-K feitas pouco depois do
   // fim de um trimestre. Do mais recente para o mais antigo: [{ acc, date, form, y, q, end }]

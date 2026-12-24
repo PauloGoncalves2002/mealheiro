@@ -103,6 +103,36 @@ test('DCF: valor, crescimento que o preço pressupõe e pressupostos por omissã
   assert.deepStrictEqual([Fund.symbol('APC.DE', { 'APC.DE': 'aapl' }), Fund.symbol('SAP.DE', {}), Fund.symbol('BRK-B'), Fund.hasAccounts('BTC-EUR'), Fund.hasAccounts('BRK-B')], ['AAPL', '', 'BRK-B', false, true]);
 });
 
+test('DCF por receitas e margem, múltiplo de saída e DCF ao contrário', () => {
+  const T = { fcf: 100, rev: 1000, sh: 10, cash: 0, debt: 0 }, a = { start: 100, g: 0, r: 10, gt: 0 }, near = (x, y, e = 1e-6) => assert.ok(Math.abs(x - y) < e, x + ' ' + y);
+  near(Fund.dcf(T, a).share, Fund.dcf({ ...T, rev: null }, a).share);   // sem margem escrita, é o DCF do fluxo livre
+  near(Fund.dcf(T, { ...a, m: 10 }).share, 100); assert.ok(Fund.dcf(T, { ...a, m: 20 }).share > 170); near(Fund.dcf(T, { ...a, m: 20 }).rows[9].v, 200);
+  assert.ok(Fund.dcf(T, { ...a, start: -50, m: 15 }).share > 0);   // hoje perde dinheiro, mas espera-se margem
+  assert.strictEqual(Fund.dcf(T, { ...a, start: -50 }), null);
+  near(Fund.dcf(T, { ...a, tx: 10 }).share, 100); assert.ok(Fund.dcf(T, { ...a, r: 3, gt: 5, tx: 10 }));   // 10× a 10% é o mesmo que para sempre sem crescer
+  near(Fund.impliedReturn(T, a, 100), 10); near(Fund.impliedMargin(T, a, Fund.dcf(T, { ...a, m: 14 }).share), 14); near(Fund.impliedReturn(T, { ...a, tx: 10 }, 100), 10);
+});
+
+test('múltiplos com a dívida: preço e múltiplo são o inverso um do outro', () => {
+  const r = { sh: 10, cash: 50, debt: 250, op: 100, eps: 5, fcfps: null, eq: 400 };
+  assert.strictEqual(Fund.multipleAt('evo', r, 80), 10); assert.strictEqual(Fund.priceAt('evo', r, 10), 80); assert.strictEqual(Fund.multipleAt('pb', r, 80), 2); assert.strictEqual(Fund.priceAt('pe', r, 20), 100);
+  assert.strictEqual(Fund.multipleAt('pfcf', r, 80), null); assert.strictEqual(Fund.multipleAt('evo', { ...r, op: -1 }, 80), null);
+});
+
+test('valor intrínseco: cenários por ordem, método, escolha de múltiplos, câmbio e alvo', () => {
+  const years = [2020, 2021, 2022, 2023, 2024, 2025], f = Fund.normalize(empresa({ years, rev: y => 1000 * Math.pow(1.08, y - 2020) })), T = Fund.ttm(f, []), prices = [];
+  for (let y = 2021; y <= 2025; y++) for (let m = 1; m <= 12; m++) prices.push([`${y}-${String(m).padStart(2, '0')}-15`, 40 + (m % 5) * 3]);
+  const I = Fund.intrinsic(f, [], prices, null, T, null), near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, a + ' ' + b);
+  assert.ok(I.pes.iv < I.base.iv && I.base.iv < I.oti.iv); near(I.base.iv, (I.base.d + I.base.m) / 2); assert.deepStrictEqual(I.R.used, ['pe', 'pfcf', 'evo']);
+  near(Fund.intrinsic(f, [], prices, null, T, { mode: 'dcf' }).base.iv, I.base.d); near(Fund.intrinsic(f, [], prices, null, T, { mode: 'rel', mult: ['pe'] }).base.iv, I.R.M.pe.base);
+  near(Fund.intrinsic(f, [], prices, null, T, { mult: [] }).base.iv, I.base.d);   // sem múltiplos fica o DCF
+  assert.strictEqual(Fund.intrinsic(f, [], prices, null, T, { pes: { g: 1, m: 999 } }).pes.a.g, 1); assert.strictEqual(I.pes.a.r, I.base.a.r);
+  // cotação noutra moeda: os preços a metade com o câmbio a metade dão o mesmo valor na moeda das contas
+  const half = prices.map(([d, p]) => [d, p / 2]), fx = [['2020-01-01', 0.5]]; near(Fund.intrinsic(f, [], half, fx, T, null).base.iv, I.base.iv);
+  near(Fund.perShare(f, [], 0.5, null, half, fx).iv, I.base.iv / 2); near(Fund.perShareAt(f, [], fx, null, '2026-06-01', half)('2026-06-01').iv, I.base.iv / 2);
+  assert.strictEqual(Fund.perShare(f, [], 1, null).iv, undefined);
+});
+
 test('valor por ação em cada dia: acompanha as contas conhecidas, os desdobramentos e o câmbio, e acaba no de hoje', () => {
   const years = [2022, 2023, 2024, 2025], f = Fund.normalize(empresa({ years, rev: y => 1000 * (y - 2021) })), own = { g: 5, r: 10, gt: 2 };
   const at = Fund.perShareAt(f, [], null, own, '2026-03-01'), eps = y => f.annual.find(a => a.y === y).eps;
