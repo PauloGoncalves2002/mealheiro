@@ -113,6 +113,18 @@ test('DCF por receitas e margem, múltiplo de saída e DCF ao contrário', () =>
   near(Fund.impliedReturn(T, a, 100), 10); near(Fund.impliedMargin(T, a, Fund.dcf(T, { ...a, m: 14 }).share), 14); near(Fund.impliedReturn(T, { ...a, tx: 10 }, 100), 10);
 });
 
+test('ações entregues em milhões ou milhares: acertam-se pelo lucro por ação', () => {
+  const o = { years: [2021, 2022, 2023, 2024], rev: () => 1000, scale: 1e6 }, f = Fund.normalize(empresa(o)), j = empresa(o), us = j.facts['us-gaap'], S = 'WeightedAverageNumberOfDilutedSharesOutstanding';
+  us.WeightedAverageNumberOfSharesOutstandingBasic = { units: { shares: us[S].units.shares.map(x => ({ ...x, val: x.val / 1e6 })) } };
+  for (const x of us[S].units.shares) if (x.end > '2022-12-31') x.val /= x.end > '2023-12-31' ? 1e6 : 1e3;
+  for (const x of us.EarningsPerShareDiluted.units['USD/shares'].filter(x => x.end === '2023-06-30')) x.val = 0;   // sem lucro por ação que sirva
+  const g = Fund.normalize(j); assert.ok(f.annual.every(r => r.sh === 1e8));
+  for (const k of ['annual', 'quarters']) assert.ok(g[k].every(r => Math.abs(r.sh / 1e8 - 1) < 1e-9 && Math.abs(r.shb / 1e8 - 1) < 1e-9), k);
+  assert.ok(Math.abs(Fund.ttm(g, []).fcfps - Fund.ttm(f, []).fcfps) < 1e-9);
+  // um prejuízo também serve, e uma diferença pequena (ações preferenciais, arredondamentos) não mexe em nada
+  const n = Fund.normalize(empresa({ ...o, rev: () => -10 })); assert.ok(n.annual.every(r => r.sh === 1e8));
+});
+
 test('múltiplos com a dívida: preço e múltiplo são o inverso um do outro', () => {
   const r = { sh: 10, cash: 50, debt: 250, op: 100, eps: 5, fcfps: null, eq: 400 };
   assert.strictEqual(Fund.multipleAt('evo', r, 80), 10); assert.strictEqual(Fund.priceAt('evo', r, 10), 80); assert.strictEqual(Fund.multipleAt('pb', r, 80), 2); assert.strictEqual(Fund.priceAt('pe', r, 20), 100);
