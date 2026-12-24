@@ -2913,7 +2913,17 @@
   "1 ficheiro": "1 file",
   "ficheiros": "files",
   "Os anexos são grandes demais para irem na cópia. Para os guardar, copia a pasta de dados do contentor.": "The attachments are too large to go in the backup. To save them, copy the container’s data folder.",
-  "A enviar os anexos: {0} de {1}…": "Uploading attachments: {0} of {1}…"
+  "A enviar os anexos: {0} de {1}…": "Uploading attachments: {0} of {1}…",
+  "Outras": "Other",
+  "Outras ({0})": "Other ({0})",
+  "O anel só mostra categorias com valor positivo.": "The ring only shows categories with a positive value.",
+  "com o dinheiro": "including cash",
+  "em posições": "in positions",
+  "Como está dividida a carteira": "How the portfolio is split",
+  "sem as dívidas": "excluding debts",
+  "no total": "in total",
+  "Como se divide o património": "How your net worth is split",
+  "Quanto pesa cada subscrição por mês": "Share of each subscription per month"
  },
  "server": {
   "não é o ficheiro de Transações da DEGIRO": "this is not the DEGIRO Transactions file",
@@ -3458,6 +3468,7 @@
   "Tap to see {}"
  ],
  "skip": [
+  "background:{0}",
   "#drill tbody tr[data-q]",
   "(Alt+{0})",
   "(beta)",

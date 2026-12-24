@@ -10,6 +10,15 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.55.0 — 2026-12-24
+
+- **Gráficos em anel.** Mostram as partes de um total no Resumo (despesas por categoria), nas Despesas (por categoria ou por etiqueta), nos
+  Rendimentos, no Património, na Carteira («Como está dividida»), nas Subscrições e nos segmentos da Super Tabela. O total fica no meio e a lista
+  ao lado continua completa, com as mesmas cores.
+- Cada anel tem até seis fatias; as restantes e as muito pequenas juntam-se em «Outros». Tocar numa fatia faz o mesmo que tocar na linha da lista:
+  abre a categoria, o ativo, a conta ou a subscrição. Cada categoria tem uma cor habitual, para não mudar quando mudas de período.
+- Nas Subscrições aparece também a percentagem que cada uma pesa no custo por mês.
+
 ## 0.54.0 — 2026-12-24
 
 - **Notas e anexos em cada movimento.** Abre um movimento, escreve uma nota e junta recibos, faturas, fotos ou outros ficheiros (até 25 MB cada, 20 por

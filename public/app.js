@@ -1066,15 +1066,24 @@ function catTotals(tx,kind){
   const m={}; for(const t of tx){ if(t.kind!==kind) continue; for(const p of partsOf(t)){ const v=kind==='expense'?-p.amount:p.amount, o=m[p.category]||(m[p.category]={t:0,s:{}}); o.t+=v; o.s[p.sub]=(o.s[p.sub]||0)+v; } }
   return Object.entries(m).sort((a,b)=>b[1].t-a[1].t);
 }
+// anel com a lista ao lado (anel.js); a lista leva as mesmas cores e continua a mostrar tudo
+const ringBox=(D,o,list)=>`<div class="anw">${Anel.svg(D,o)}<div class="anb">${list}</div></div>`;
+const ringTip=x=>`${x.name}: ${eur(x.v)} (${pct(x.w)})${x.rest?'\n'+x.rest.slice(0,8).map(y=>`${y.name}: ${eur(y.v)}`).join('\n')+(x.rest.length>8?`\ne mais ${x.rest.length-8}`:''):''}`;
+const tint=c=>`background:${c.fill}`;
+// cada categoria fica com a mesma cor em todos os períodos, seja qual for a ordem
+const catItems=(list,kind)=>{ const N=S.settings.cats.filter(c=>c.kind===kind).map(c=>c.name); return list.map(([k,o])=>({id:k,name:k,v:o.t,pref:N.indexOf(k),actCls:'anc',act:`data-k="${kind}" data-c="${esc(k)}"`})); };
+const catRing=(list,kind)=>Anel.split(catItems(list,kind),'Outras');
 // barras clicáveis por categoria; abrem as subcategorias e a lista de movimentos (S.dr)
 function catBars(list,c,kind){
-  const bar=(cl,name,v,max,tot,attrs,on,tp,suf)=>`<div class="bar clk ${cl}${on?' on':''}" role="button" tabindex="0" ${attrs} data-tip="${esc(tp)}"><span>${esc(name)}${suf||''}</span><span class="t"><i style="width:${Math.max(0,v/max*100).toFixed(1)}%"></i></span><span class="n" style="text-align:right">${eur(v,0)}<small>${tot>0?Math.round(v/tot*100)+'%':''}</small></span></div>`;
+  const R=catRing(list,kind); let col;
+  const bar=(cl,name,v,max,tot,attrs,on,tp,suf)=>`<div class="bar clk ${cl}${on?' on':''}" role="button" tabindex="0" ${attrs} data-tip="${esc(tp)}"><span>${esc(name)}${suf||''}</span><span class="t"><i style="width:${Math.max(0,v/max*100).toFixed(1)}%;${tint(col)}"></i></span><span class="n" style="text-align:right">${eur(v,0)}<small>${tot>0?Math.round(v/tot*100)+'%':''}</small></span></div>`;
   const max=list[0]?list[0][1].t||1:1, tot=sum(list,x=>x[1].t);
-  return list.map(([k,o])=>{ const subs=Object.entries(o.s).sort((a,b)=>b[1]-a[1]), selC=S.dr.cat===k&&S.dr.kind===kind, open=S.open.has(kind+SEP+k)||selC;
+  const rows=list.map(([k,o])=>{ col=R.tone(k); const subs=Object.entries(o.s).sort((a,b)=>b[1]-a[1]), selC=S.dr.cat===k&&S.dr.kind===kind, open=S.open.has(kind+SEP+k)||selC;
     const hasSubs=!(subs.length<=1&&(!subs[0]||subs[0][0]===''||subs[0][0]===k)), ca=`data-k="${kind}" data-c="${esc(k)}"`;
     const head=bar(c,k,o.t,max,tot,ca,selC&&S.dr.sub==null,`${k}: ${eur(o.t)}\nToca para ver os movimentos`,hasSubs?' '+ico(open?'up':'down'):'');
     if(!hasSubs||!open) return head;
     return head+subs.map(([s2,v])=>bar('sub '+c,s2||'(geral)',v,o.t||1,o.t,`${ca} data-s="${esc(s2)}"`,selC&&S.dr.sub===s2,`${label(k,s2||'(geral)')}: ${eur(v)}`)).join(''); }).join('');
+  return ringBox(R,{mid:eur(tot,0),sub:'no período',aria:kind==='income'?'Origem do rendimento':'Despesas por categoria',tip:ringTip,on:S.dr.kind===kind?S.dr.cat:null},rows)+(list.some(x=>x[1].t<0)?'<div class="mut hint">O anel só mostra categorias com valor positivo.</div>':'');
 }
 const kpiList=(kind,l,v,s)=>`<div class="kpi clk ${S.dr.kind===kind&&!S.dr.cat&&!S.dr.tag?'on':''}" data-kind="${kind}" role="button" tabindex="0"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div><div class="h">Toca para ver a lista</div></div>`;
 
@@ -1145,7 +1154,8 @@ function vResumo(D){
   { const n=newAlerts(); if(n.length) alerts.push([n.length===1?n[0].title+'. '+n[0].body:n.length+' avisos novos dos teus preços-alvo','Ver','goalerts']); }
   for(const l of bankWarn()) alerts.push([l.status==='expired'?`O acesso ao banco ${l.aspsp} expirou`:`O acesso ao banco ${l.aspsp} acaba ${l.daysLeft<=0?'hoje':l.daysLeft===1?'amanhã':'daqui a '+l.daysLeft+' dias'}`,l.status==='expired'?'Voltar a ligar':'Renovar','gobank']);
   for(const mo of Object.values(D.accs)){ if(mo.src!=='moey'||!mo.months.size) continue; const ms=[...mo.months].sort(), miss=monthsBetween(ms[0],ms.at(-1)).filter(m=>!mo.months.has(m)); if(miss.length) alerts.push(['Meses em falta em '+mo.name+': '+miss.map(mLabel).join(', '),'Importar','goimp2']); }
-  const topE=catTotals(tx,'expense'), totE=sum(topE,x=>x[1].t), maxE=topE[0]?topE[0][1].t:1;
+  const topE=catTotals(tx,'expense'), totE=sum(topE,x=>x[1].t), maxE=topE[0]?topE[0][1].t||1:1, restE=topE.slice(5), restV=sum(restE,x=>x[1].t);
+  const fullE=catRing(topE,'expense'), ringE=Anel.split([...topE.slice(0,5).map(([k,o])=>({id:k,name:k,v:o.t,col:fullE.tone(k).fill})),...(restV>0?[{id:'_o',name:'Outras',v:restV,last:true,col:'var(--grest)'}]:[])],'Outras',0);
   const last=D.bank.slice().sort((a,b)=>b.date.localeCompare(a.date)||(b.order||0)-(a.order||0)).slice(0,8);
   // com as subscrições ligadas, os próximos pagamentos vêm delas
   const subs=SB.status(S.settings).ok, rec=subs?subList(D).filter(x=>!x.ended).sort((a,b)=>a.next.localeCompare(b.next)).slice(0,6).map(x=>({name:x.name,amt:-x.amount,txt:PER_L[x.period]+', próximo a '+dayMon(x.next)})):recurring(D), iw=invAccs().map(a=>D.wallet.find(w=>w.a.id===a.id)).filter(Boolean), isecs=iw.flatMap(w=>invSecs(D,w)), iopen=isecs.filter(x=>x.open&&x.cls!=='cash');
@@ -1167,7 +1177,7 @@ function vResumo(D){
   ${S.dr.from==='chart'||S.dr.from==='kpi'?drillPanel(D,tx):''}
   <div class="cols">
    <div class="card"><div class="ch"><h2>Despesas por categoria</h2><button type="button" class="lk" data-go2="gastos">Ver tudo</button></div>
-    ${topE.slice(0,5).map(([c,o])=>`<div class="hb" data-tip="${esc(c+': '+eur(o.t))}"><div class="hbt"><span>${esc(c)}</span><b>${eur(o.t,0)}</b></div><div class="hbb"><i style="width:${(o.t/maxE*100).toFixed(1)}%"></i></div></div>`).join('')||'<div class="mut">Sem despesas no período.</div>'}</div>
+    ${topE.length?ringBox(ringE,{mid:eur(totE,0),sub:'no período',aria:'Despesas por categoria',tip:ringTip},topE.slice(0,5).map(([c,o])=>`<div class="hb" data-tip="${esc(c+': '+eur(o.t))}"><div class="hbt"><span>${esc(c)}</span><b>${eur(o.t,0)}</b></div><div class="hbb"><i style="width:${Math.max(0,o.t/maxE*100).toFixed(1)}%;${tint(ringE.tone(c))}"></i></div></div>`).join('')+(restE.length?`<div class="hb"><div class="hbt"><span>Outras (${restE.length})</span><b>${eur(restV,0)}</b></div><div class="hbb"><i style="width:${Math.max(0,Math.min(100,restV/maxE*100)).toFixed(1)}%;background:var(--grest)"></i></div></div>`:'')):'<div class="mut">Sem despesas no período.</div>'}</div>
    <div class="card"><div class="ch"><h2>Últimos movimentos</h2><button type="button" class="lk" data-go2="mov">Ver todos</button></div>
     ${last.map(t=>`<div class="lr"><span class="d">${t.date.slice(8)} ${low(MN[+t.date.slice(5,7)-1])}</span><span class="t">${esc(t.desc.slice(0,40))}<small>${esc(t.nparts&&partsOf(t).length>1?'Dividida':(t.sub||t.category||''))}</small></span><b class="${t.amount>0?'pos':''}">${t.amount>0?'+':''}${eur(t.amount)}</b></div>`).join('')||'<div class="mut">Sem movimentos.</div>'}</div>
   </div>
@@ -1515,12 +1525,15 @@ function vPerf(D,ws){
 function alocCard(D,ws){
   const ids=ws.map(w=>w.a.id), pos=Invest.portfolio(S.settings,D.dg).positions.filter(x=>ids.includes(x.acc)), cash=sum(ws.flatMap(w=>w.H.filter(h=>h.k==='cash')),h=>h.val||0), A=Invest.allocation(pos,cash); if(!A.total) return '';
   const mm=moneyVal(pos), CL={security:'Ações',etf:'ETF e fundos',cash:'Dinheiro',crypto:'Cripto',metal:'Metais preciosos'}, OPT=[['a','Ativo'],['t','Tipo'],['m','Moeda'],...(ws.length>1?[['c','Conta']]:[])], by=OPT.some(([k])=>k===S.aloBy)?S.aloBy:'a';
-  const all={a:A.byTitle,t:A.byClass,m:A.byCcy,c:A.byAccount}[by], L=S.aloAll?all:all.slice(0,8), mx=Math.max(1,...all.map(x=>x.val));
+  const all={a:A.byTitle,t:A.byClass,m:A.byCcy,c:A.byAccount}[by], L=S.aloAll?all:all.slice(0,8), nm=x=>by==='t'?CL[x.k]||x.k:x.k, kid=x=>x.key||x.k, sumA=sum(all,x=>x.val), mx=Math.max(1,...all.map(x=>x.val));
+  // cada ativo fica com a mesma cor quando se escolhe outra conta
+  const PF=by==='a'?Invest.allocation(Invest.portfolio(S.settings,D.dg).positions,0).byTitle.map(kid):by==='t'?Object.keys(CL):[], accOf=x=>by==='c'?ws.find(w=>w.a.name===x.k):null;
+  const R=Anel.split(all.map(x=>{ const w=accOf(x), go=by==='a'&&x.key; return {id:kid(x),name:nm(x),v:x.val,pref:PF.indexOf(kid(x)),cor:w?w.a.color||'azul':'',actCls:go?'tgo':w?'fpick':'',act:go?`data-k="${esc(x.key)}"`:w?`data-f="invacc" data-v="${esc(w.a.id)}"`:''}; }),'Outros');
   const act=x=>{ if(by==='a'&&x.key) return `class="hb tgo" data-k="${esc(x.key)}" role="link" tabindex="0" style="cursor:pointer"`; const w=by==='c'&&ws.find(w=>w.a.name===x.k); return w?`class="hb fpick" data-f="invacc" data-v="${esc(w.a.id)}" role="button" tabindex="0" style="cursor:pointer"`:'class="hb"'; };
   return `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Como está dividida</h2>${seg('Dividir por',OPT,by,'aloby')}</div>
-   ${L.map(x=>`<div ${act(x)}><div class="hbt"><span>${esc((by==='t'?CL[x.k]||x.k:x.k).slice(0,44))}</span><b>${eur(x.val,0)} <small class="mut">${pct(x.w||0)}</small></b></div><div class="hbb"><i style="width:${(x.val/mx*100).toFixed(1)}%;background:var(--cv)"></i></div></div>`).join('')}
-   ${all.length>8?`<button type="button" class="lk" id="aloall">${S.aloAll?'Mostrar menos':`Mostrar os ${all.length}`}</button>`:''}
-   <div class="mut" style="font-size:12px">${by==='t'&&cash>=.5?`O dinheiro é o que está parado na conta (${eur(cash,0)})${mm>=.5?` e os ETF monetários (${eur(mm,0)})`:''}. `:''}As posições sem preço contam pelo que custaram.</div></div>`;
+   ${ringBox(R,{mid:eur(sumA,0),sub:by==='t'&&cash>=.5?'com o dinheiro':'em posições',aria:'Como está dividida a carteira',tip:ringTip},`${L.map(x=>`<div ${act(x)}><div class="hbt"><span>${esc(nm(x).slice(0,44))}</span><b>${eur(x.val,0)} <small class="mut">${pct(x.w||0)}</small></b></div><div class="hbb ${R.tone(kid(x)).cls}"><i style="width:${(x.val/mx*100).toFixed(1)}%;${tint(R.tone(kid(x)))}"></i></div></div>`).join('')}
+   ${all.length>8?`<button type="button" class="lk" id="aloall">${S.aloAll?'Mostrar menos':`Mostrar os ${all.length}`}</button>`:''}`)}
+   <div class="mut" style="font-size:12px;margin-top:10px">${by==='t'&&cash>=.5?`O dinheiro é o que está parado na conta (${eur(cash,0)})${mm>=.5?` e os ETF monetários (${eur(mm,0)})`:''}. `:''}As posições sem preço contam pelo que custaram.</div></div>`;
 }
 // Carteira › Dividendos
 function vDivs(D,ws){
@@ -1777,10 +1790,10 @@ function vPatGeral(D){
   // variação face ao início do período do gráfico
   const R=S.patR||'1A', d0=new Date(); if(R==='1A') d0.setFullYear(d0.getFullYear()-1); else if(R==='5A') d0.setFullYear(d0.getFullYear()-5); else d0.setFullYear(1900);
   const at=d=>sum(vis,w=>{ const x=w.at(d); return x.liq+x.inv+x.bens+x.div; }), first=walletFirst(D)||today(), st=isoD(d0)<first?first:isoD(d0), v0=at(st), dv=tot-v0;
-  // barra com a composição (só os grupos positivos; as dívidas aparecem à parte)
-  const pos=ACC_GROUPS.filter(([g])=>g!=='div'&&G(g)>0), ptot=sum(pos,([g])=>G(g))||1, GC={liq:'var(--cb)',inv:'var(--cv)',bens:'var(--ci)',div:'var(--bad)'};
-  const comp=`<div class="cbar">${pos.map(([g,l])=>`<i style="width:${(G(g)/ptot*100).toFixed(2)}%;background:${GC[g]}" data-tip="${esc(l+': '+eur(G(g))+' ('+pct(G(g)/ptot)+')')}"></i>`).join('')}</div>
-   <div class="cleg">${ACC_GROUPS.filter(([g])=>G(g)).map(([g,l])=>`<span><i style="background:${GC[g]}"></i>${l} <b class="${g==='div'?'neg':''}">${eur(G(g),0)}</b>${g!=='div'?` <small>${pct(G(g)/ptot)}</small>`:''}</span>`).join('')}</div>`;
+  // anel com a composição (só os grupos positivos; as dívidas aparecem à parte)
+  const pos=ACC_GROUPS.filter(([g])=>g!=='div'&&G(g)>0), ptot=sum(pos,([g])=>G(g))||1, ring=Anel.split(pos.map(([g,l])=>({id:g,name:l,v:G(g),col:GCOL[g]})),'Outros');
+  const leg=`<div class="cleg anc">${ACC_GROUPS.filter(([g])=>G(g)).map(([g,l])=>`<span><i style="background:${GCOL[g]}"></i>${l} <b class="${g==='div'?'neg':''}">${eur(G(g),0)}</b>${G(g)>0&&g!=='div'?` <small>${pct(G(g)/ptot)}</small>`:''}</span>`).join('')}</div>`;
+  const comp=pos.length?ringBox(ring,{mid:eur(ptot,0),sub:G('div')<0?'sem as dívidas':'no total',aria:'Como se divide o património',tip:ringTip},leg):leg;
   const group=([g,l])=>{ const L=groupAccs(vis,g); if(!L.length) return '';
     return `<div class="card alist"><div class="ch"><h2>${l}</h2><b class="${g==='div'?'neg':''}">${eur(G(g))}</b></div>${L.map(x=>accRow(x.w,x.v,x.part)).join('')}</div>`; };
   return pageHead('Visão geral',{sub:S.accMsg?esc(S.accMsg):'',act:'<button class="b pri" id="accnew">'+ico('plus')+' Nova conta</button>',
@@ -3007,13 +3020,16 @@ function bindTags(D,on){
   on('.defr','click',e=>openDef(e.currentTarget.closest('.defc').dataset.c,e.currentTarget.dataset.s));
   on('.by','click',e=>{ S.by=e.currentTarget.dataset.v; S.dr.cat=S.dr.sub=S.dr.tag=null; if(!S.dr.m) S.dr.kind=S.dr.from=null; render(); });
   const tbGo=el=>{ const v=el.dataset.tag, d=S.dr; if(d.tag===v){ d.tag=null; d.kind=null; } else { d.tag=v; d.kind='expense'; d.cat=d.sub=null; d.from='expense'; } if(!d.tag&&d.m){ d.kind='expense'; d.from='month'; } S.drLim=300; S.scrollDr=true; if(!drActive()) d.from=null; render(); };
-  on('.bar.tbar','click',e=>tbGo(e.currentTarget)); on('.bar.tbar','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); tbGo(e.currentTarget); } });
+  on('.bar.tbar,.anp.ant','click',e=>tbGo(e.currentTarget)); on('.bar.tbar','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); tbGo(e.currentTarget); } });
 }
 // barras das Despesas por etiqueta de um grupo
 function tagBars(L,g){
   const T=TG.totals(S.settings,g,L.map(t=>({t,parts:partsOf(t)}))).map(o=>({...o,v:-o.total})), tot=-sum(L,t=>t.amount), max=Math.max(1,...T.map(o=>o.v));
   const sug=!S.settings.tagDefsOk&&T.every(o=>!o.id)&&TG.suggested(S.settings).length;
-  return T.map(o=>{ const v=o.id||'-'+g.id, x=g.tags.find(y=>y.id===o.id); return `<div class="bar clk tbar${S.dr.tag===v?' on':''}" role="button" tabindex="0" data-tag="${esc(v)}" data-tip="${esc(o.name+': '+eur(o.v)+'\nToca para ver os movimentos')}"><span>${esc(o.name)}</span><span class="t c-${esc(x?x.color:'cinzento')}"><i style="background:var(--ac);width:${Math.max(0,o.v/max*100).toFixed(1)}%"></i></span><span class="n" style="text-align:right">${eur(o.v,0)}<small>${tot>0?Math.round(o.v/tot*100)+'%':''}</small></span></div>`; }).join('')
+  // com várias etiquetas no mesmo movimento a soma passa o total, e um anel enganava
+  const kid=o=>o.id||'-'+g.id, R=g.multi?null:Anel.split(T.map((o,i)=>{ const x=g.tags.find(y=>y.id===o.id); return {id:kid(o),name:o.name,v:o.v,pref:x?g.tags.indexOf(x):-1,cor:x?x.color:'',col:x?null:'var(--grest)',last:!x,actCls:'ant',act:`data-tag="${esc(kid(o))}"`}; }),'Outras');
+  const rows=T.map(o=>{ const v=kid(o), x=g.tags.find(y=>y.id===o.id), tn=R?R.tone(v):{cls:'c-'+(x?x.color:'cinzento'),fill:'var(--ac)'}; return `<div class="bar clk tbar${S.dr.tag===v?' on':''}" role="button" tabindex="0" data-tag="${esc(v)}" data-tip="${esc(o.name+': '+eur(o.v)+'\nToca para ver os movimentos')}"><span>${esc(o.name)}</span><span class="t ${esc(tn.cls)}"><i style="${tint(tn)};width:${Math.max(0,o.v/max*100).toFixed(1)}%"></i></span><span class="n" style="text-align:right">${eur(o.v,0)}<small>${tot>0?Math.round(o.v/tot*100)+'%':''}</small></span></div>`; }).join('');
+  return (R?ringBox(R,{mid:eur(tot,0),sub:'no período',aria:'Despesas por etiqueta',tip:ringTip,on:S.dr.tag},rows):rows)
    +(sug?'<div class="mut hint">Ainda sem etiquetas. <button type="button" class="lk" id="bysug">Ver as sugestões por subcategoria</button></div>':'')
    +`<div class="mut hint">Toca numa etiqueta para ver os movimentos.${g.multi?' Um movimento com várias etiquetas conta em cada uma, por isso a soma pode passar o total.':''}</div>`;
 }
@@ -3060,16 +3076,17 @@ function vSubs(D){
   const q=SB.status(S.settings), cfg='<button type="button" class="b" id="sbcfg">Definições das subscrições</button>';
   if(!q.ok) return pageHead('Subscrições',{})+`<div class="warn alrt"><span>${ico('alert')}As subscrições estão ligadas, mas falta escolher a etiqueta que as marca. Até lá não há nada para mostrar.</span><button type="button" class="b pp" id="sbcfg">Escolher ${ico('right')}</button></div>`;
   const L=subList(D), sug=SB.suggest(S.settings,D.bank,tagParts,today()), act=L.filter(x=>!x.ended), end=L.filter(x=>x.ended), T=SB.totals(L), rises=act.filter(x=>x.rise);
+  const R=Anel.split(act.map(x=>({id:x.id,name:x.name,v:x.monthly,actCls:'ansb',act:`data-k="${esc(x.id)}"`})),'Outras');
   if(S.subSort==='next') act.sort((a,b)=>a.next.localeCompare(b.next)); const nx=act.filter(x=>x.period!=='m').sort((a,b)=>a.next.localeCompare(b.next))[0];
-  const row=x=>`<button type="button" class="sbr" data-k="${esc(x.id)}"><span class="sbn"><b>${esc(x.name)}</b><small>${x.ended?'último pagamento a '+dayMon(x.last):SB.PERIODS[x.period][0]+' · próximo a '+dayMon(x.next)}${x.account?' · '+esc(x.account):''}</small>${!x.ended&&(x.rise||!x.sure)?`<small>${x.rise?`<span class="tagp c-laranja">subiu de ${eur(x.rise.from)} para ${eur(x.rise.to)}</span>`:''}${!x.sure?'<span class="pill">só um pagamento: confirma o período</span>':''}</small>`:''}</span>
-   <span class="sbv"><b>${eur(x.ended?x.amount:x.monthly)}</b><small>${x.ended?PER_S[x.period].slice(1):'/mês'+(x.period!=='m'?' · '+eur(x.amount)+PER_S[x.period]:'')}</small><small>total gasto: ${eur(x.paid)}</small></span></button>`;
+  const row=x=>`<button type="button" class="sbr" data-k="${esc(x.id)}">${x.ended||!R.L.length?'':`<i class="and" style="margin:0;${tint(R.tone(x.id))}"></i>`}<span class="sbn"><b>${esc(x.name)}</b><small>${x.ended?'último pagamento a '+dayMon(x.last):SB.PERIODS[x.period][0]+' · próximo a '+dayMon(x.next)}${x.account?' · '+esc(x.account):''}</small>${!x.ended&&(x.rise||!x.sure)?`<small>${x.rise?`<span class="tagp c-laranja">subiu de ${eur(x.rise.from)} para ${eur(x.rise.to)}</span>`:''}${!x.sure?'<span class="pill">só um pagamento: confirma o período</span>':''}</small>`:''}</span>
+   <span class="sbv"><b>${eur(x.ended?x.amount:x.monthly)}</b><small>${x.ended?PER_S[x.period].slice(1):'/mês'+(R.tot>0?' · '+pct(x.monthly/R.tot):'')+(x.period!=='m'?' · '+eur(x.amount)+PER_S[x.period]:'')}</small><small>total gasto: ${eur(x.paid)}</small></span></button>`;
   const kp=(l,v,s)=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
   return pageHead('Subscrições',{sub:'O que pagas com regularidade. As anuais aparecem divididas por mês só nesta página: nos gráficos contam no dia em que são pagas. O total gasto soma todos os pagamentos de cada uma que estão na app.',act:cfg})+
   (L.length?`<div class="grid">${kp('Por mês',eur(T.month),T.n+(T.n===1?' subscrição ativa':' subscrições ativas'))}${kp('Por ano',eur(T.year,0),'ao ritmo de hoje')}${kp('Mensais',eur(T.monthly),T.nMonthly+' todos os meses')}${kp('Pôr de parte por mês',eur(T.other),nx?'para as que não são mensais. A próxima é '+esc(nx.name)+', '+eur(nx.amount)+' a '+dayMon(nx.next):'nenhuma anual')}</div>`:'')+
   (rises.length?`<div class="warn"><span>${ico('alert')} ${rises.length===1?esc(rises[0].name)+' subiu de '+eur(rises[0].rise.from)+' para '+eur(rises[0].rise.to)+' a '+dayMon(rises[0].rise.date)+'.':rises.length+' subscrições subiram de preço: '+rises.map(x=>esc(x.name)).join(', ')+'.'}</span></div>`:'')+
   (sug.length?`<div class="card"><h2>Parecem subscrições</h2><div class="mut" style="font-size:13px">Pagamentos que se repetem e ainda não têm a etiqueta ${tagPill(q.tag.t)}. Ao aceitares, a app cria uma regra que a põe nestes e nos próximos. A categoria não muda.</div>
    ${sug.map((x,i)=>`<div class="sbs"><span class="sbn"><b>${esc(x.name)}</b><small>${x.n} pagamentos, ${PER_L[x.period]} · último a ${dayMon(x.last)}, ${eur(x.amount)}</small></span><button type="button" class="b pri sbok" data-i="${i}">Aceitar</button><button type="button" class="b sbno" data-i="${i}">Ignorar</button></div>`).join('')}</div>`:'')+
-  (act.length?`<div class="card"><div class="ch"><h2>Ativas</h2>${seg('Ordenar',[['cost','Mais caras'],['next','Próximo pagamento']],S.subSort==='next'?'next':'cost','sbsort')}</div>${act.map(row).join('')}</div>`:'')+
+  (act.length?`<div class="card"><div class="ch"><h2>Ativas</h2>${seg('Ordenar',[['cost','Mais caras'],['next','Próximo pagamento']],S.subSort==='next'?'next':'cost','sbsort')}</div>${ringBox(R,{mid:eur(T.month),sub:'por mês',aria:'Quanto pesa cada subscrição por mês',tip:ringTip},act.map(row).join(''))}</div>`:'')+
   (end.length?`<details class="card"><summary><b>Terminadas ou paradas</b> <span class="mut">${end.length} ${ico('down')}</span></summary><div class="mut" style="font-size:13px;margin:6px 0">Não contam nos totais. Uma subscrição vem para aqui quando passa a data do pagamento e ele não aparece.</div>${end.map(row).join('')}</details>`:'')+
   (!L.length&&!sug.length?emptyBox('Ainda sem subscrições',`Põe a etiqueta «${esc(q.tag.t.name)}» num movimento, ou cria uma regra que a ponha. As que se repetem aparecem aqui como sugestão.`,''):'');
 }
@@ -3106,7 +3123,7 @@ function vSubsCfg(){
 function bindSubs(D,on){
   const st=S.settings, done=async()=>{ await saveSettings(); render(); }, sug=e=>SB.suggest(st,D.bank,tagParts,today())[+e.currentTarget.dataset.i];
   on('#sbcfg','click',()=>go('def','subs')); on('.sbsort','click',e=>{ S.subSort=e.currentTarget.dataset.v; render(); });
-  on('.sbr','click',e=>openSub(D,e.currentTarget.dataset.k));
+  on('.sbr,.anp.ansb','click',e=>openSub(D,e.currentTarget.dataset.k));
   on('.sbok','click',e=>{ const x=sug(e); if(x) acceptSub(x); }); on('.sbno','click',async e=>{ const x=sug(e); if(!x) return; SB.ignore(st,x); await done(); toast('Ignorada. Podes voltar atrás em Definições › Subscrições.'); });
   on('#sbon','change',e=>{ st.subs.on=e.target.checked; done(); }); on('#sbtag','change',e=>{ st.subTag=e.target.value; done(); });
   on('#sbsug','change',e=>{ st.subs.noSug=!e.target.checked; done(); }); on('.sbun','click',e=>{ st.subs.ignored.splice(+e.currentTarget.dataset.i,1); done(); });
@@ -3457,7 +3474,7 @@ function bind(D){
     if(d.cat===c&&d.kind===k&&d.sub===sub){ if(sub==null){ d.cat=null; d.kind=null; S.open.delete(key); } else d.sub=null; }
     else { d.cat=c; d.kind=k; d.sub=sub; d.tag=null; d.from=k; S.open.add(key); }
     if(!d.cat&&d.m) d.from='chart'; drGo(); };
-  on('.bar.clk:not(.tbar)','click',e=>catGo(e.currentTarget)); on('.bar.clk:not(.tbar)','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); catGo(e.currentTarget); } });
+  on('.bar.clk:not(.tbar),.anp.anc','click',e=>catGo(e.currentTarget)); on('.bar.clk:not(.tbar)','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); catGo(e.currentTarget); } });
   on('th.srt:not(.psrt),.srtb','click',e=>{ const k=e.currentTarget.dataset.k; S.sort=S.sort.k===k?{k,d:-S.sort.d}:{k,d:(k==='date'||k==='abs')?-1:1}; render(); });
   on('#drmore','click',()=>{ S.drLim+=500; render(); });
   on('#dq','input',e=>{ const q=e.target.value.trim().toLowerCase(); let n=0,i=0,o=0; document.querySelectorAll('#drill tbody tr[data-q]').forEach(tr=>{ const ok=!q||tr.dataset.q.includes(q); tr.style.display=ok?'':'none'; if(ok){ n++; const a=+tr.dataset.a; if(a>0) i+=a; else o+=a; } }); const el=$('#dsum'); if(el) el.textContent=n+' movimentos'+(q?' (com "'+q+'")':'')+' · entradas '+eur(i)+' · saídas '+eur(o); });
