@@ -10,6 +10,18 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.49.0 — 2026-12-24
+
+- **IRS dos investimentos**, em Investimentos › Ferramentas › IRS, para os rendimentos de 2025 e de 2026:
+  - Quanto pagas pelas mais-valias, dividendos e juros, já com a redução para o que tiveste mais de 2, 5 ou 8 anos e com o imposto pago lá fora.
+  - As linhas prontas a copiar para o anexo J (quadros 8 A e 9.2 A) e para o anexo G, também em CSV.
+  - Com o teu rendimento bruto, diz se englobar compensa e estima quanto recebes ou pagas no fim. Conta com o IRS Jovem e com as despesas.
+  - Uma lista do que deves confirmar, como o país dos certificados americanos (ADR) ou uma venda a que falta a compra.
+  - É uma estimativa para quem entrega sozinho e sem dependentes, no continente.
+- **Correção nos dividendos.** O imposto que a corretora devolve, quando corrige um dividendo, passa a descontar no imposto retido. Antes só se
+  contava o que tirava, e o imposto aparecia maior do que foi.
+- No servidor MCP, a ferramenta nova `calculadora_irs` faz as mesmas contas.
+
 ## 0.48.0 — 2026-12-24
 
 - **Avaliação das empresas nova**, em Investimentos › Ativos › (uma empresa) › Avaliação, com quatro partes:
