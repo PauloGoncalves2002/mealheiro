@@ -623,7 +623,7 @@ async function apiCall(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','irs','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs','invCash'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','irs','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs','invCash','ativos'];
 async function initDb(){
   try{
     const st=await api('state');
@@ -1933,8 +1933,9 @@ const AFILT=[['all','Todos'],['open','Em carteira'],['watch','Watchlist'],['clos
 // uma linha por ativo: a posição (x), a entrada na watchlist (w) ou as duas quando o símbolo é o mesmo
 function ativosRows(D,sel,one){
   const M=S.wMkt||{}, td=today(), used=new Set();
-  const R=sel.flatMap(wl=>invSecs(D,wl).map(x=>({...x,acc:wl.a}))).map(x=>{ const sym=symOf(x), w=seguido(sym); if(w) used.add(w.sym);
-    const m=x.dg&&S.mkt&&S.mkt.items&&S.mkt.items[x.dg.isin], it=m&&m.prices&&m.prices.length?{...m,prices:Invest.adjusted(m.prices,m.splits)}:w&&M[w.sym]; return {x,w,it,name:x.name,sym}; });
+  const R=sel.flatMap(wl=>invSecs(D,wl).map(x=>({...x,acc:wl.a}))).map(x=>{ const m=x.dg&&S.mkt&&S.mkt.items&&S.mkt.items[x.dg.isin], sym=symOf(x)||m&&m.symbol||'', w=seguido(sym), W=M[w?w.sym:sym]; if(w) used.add(w.sym);
+    // a carteira traz os preços desde a primeira compra; se já se pediram os 5 anos, ficam esses
+    const own=m&&m.prices&&m.prices.length?{...m,prices:Invest.adjusted(m.prices,m.splits)}:null, it=W&&W.prices&&W.prices.length>(own?own.prices.length:0)?W:own||W; return {x,w,it,name:x.name,sym}; });
   R.sort((a,b)=>b.x.open-a.x.open||(b.x.val||0)-(a.x.val||0)||a.name.localeCompare(b.name));
   // com uma conta escolhida só aparecem os ativos dela
   const W=one?[]:wList().filter(w=>!used.has(w.sym)).map(w=>({w,it:M[w.sym],name:w.name||w.sym,sym:w.sym})), i=R.findIndex(r=>!r.x.open);
@@ -1942,7 +1943,6 @@ function ativosRows(D,sel,one){
   for(const r of R){ r.st=r.it&&Invest.watchStats(r.it.prices,td); r.ccy=(r.it&&r.it.currency)||(r.w?r.w.ccy:r.x.ccy); r.tg=r.w&&Invest.targetState(r.w,r.st&&r.st.last,r.it&&r.it.splits,td,factV(r.w,r.it)); }
   return R;
 }
-const zonePill=T=>T.hit?` <span class="pill">${T.hit==='sell'?'zona de venda':'zona de compra'}</span>`:'';
 const targetRule=(t,ccy)=>t.m?esc(Invest.metricRule(t))+(t.now==null?' <span class="mut">(faltam as contas)</span>':Invest.isPct(t.m)?'':` × ${money(t.now/t.x,ccy)} de ${{pe:'lucro',pfcf:'fluxo livre',ps:'vendas'}[t.m]} por ação`):t.g?`${money(t.px,ccy)} em ${fdate(t.date)}, ${chg(t.g/100)} por ano`:'preço fixo'+(t.date?' desde '+fdate(t.date):'');
 // cartão com os preços-alvo de um ativo que se segue
 function targetCard(w,it){
@@ -1955,23 +1955,13 @@ function vAtivos(D,ws){
   wLoad();
   const one=S.invAcc?ws.find(w=>w.a.id===S.invAcc):null; if(S.invAcc&&!one) S.invAcc='';
   const all=ativosRows(D,one?[one]:ws,one), is={all:()=>true,open:r=>r.x&&r.x.open,watch:r=>r.w,closed:r=>r.x&&!r.x.open}, f=is[S.aF]?S.aF:'all', L=all.filter(is[f]);
-  const add=S.wAdd||S.wRes||!all.length, view=(S.aV||{})[f]||(f==='watch'?'cot':'pos'), totV=sum(all,r=>r.x&&r.x.open?r.x.val||0:0);
-  const sub=t=>t?`<div class="mut" style="font-size:12px">${t}</div>`:'', n=v=>v==null?'–':eur(v), h=(l,c='')=>`<th class="n ${c}">${l}</th>`;
-  const row=r=>{ const {x,w,st}=r, open=x&&x.open, px=open&&x.price!=null?money(x.price,x.ccy):st?money(st.last,r.ccy):S.wBusy&&w?'…':'–';
-    const tag=r.tg?zonePill(r.tg):'', state=!x?'a seguir':open?'':'vendido', info=[r.sym&&esc(r.sym),x&&ws.length>1&&!one?esc(x.acc.name):'',state,w&&w.note?esc(w.note):''].filter(Boolean).join(' · ')+(view==='pos'&&!open?`<span class="xm"> · ${px}</span>`:'');
-    let c;
-    if(view==='pos') c=`<td class="n xh">${open?numFmt(x.qty,6):''}</td><td class="n"><b>${open?n(x.val):''}</b></td><td class="n xh">${open&&totV>0&&x.val!=null?pct(x.val/totV):''}</td>
-      <td class="n xh ${open&&x.unreal?cls(x.unreal):''}">${open?n(x.unreal)+(x.unreal!=null&&x.cost>0?sub(pct(x.unreal/x.cost)):''):''}</td><td class="n ${x&&x.tot?cls(x.tot):''}">${x?`<b>${n(x.tot)}</b>${x.pct!=null?sub(pct(x.pct)):''}`:''}</td>`;
-    else { const since=w&&w.addedPx>0&&st?st.last*Invest.splitsAfter(r.it.splits,w.added||today())/w.addedPx-1:null, v=(k,c='')=>`<td class="n ${c} ${sgn(st&&st[k])}">${chg(st&&st[k])}</td>`;
-      c=`${v('day')}${v('m1','xh')}${v('ytd')}${v('y1','xh')}<td class="xh">${r.it?spark(r.it.prices):''}</td><td class="n xh">${[['buy','C'],['sell','V']].filter(([k])=>r.tg&&r.tg[k]).map(([k,l])=>`<div data-tip="${k==='sell'?'Venda':'Compra'}${r.tg[k].hit?': atingido':''}"><span class="mut">${l}</span> ${money(r.tg[k].now,r.ccy)} <span class="mut" style="font-size:12px">${r.tg[k].hit?'atingido':chg(r.tg[k].dist)}</span></div>`).join('')||'<span class="mut">–</span>'}</td><td class="n xh ${sgn(since)}">${w?chg(since)+sub(w.added?fdate(w.added):''):'<span class="mut">–</span>'}</td>`; }
-    return `<tr class="arowx" data-go="${esc(x?'t:'+x.key:'s:'+w.sym)}" data-q="${esc([r.name,r.sym,x&&x.dg?x.dg.isin:'',w&&w.note||''].join(' ').toLowerCase())}"><td><button type="button" class="mopen ago">${esc(r.name.slice(0,44))}</button>${tag}${sub(info)}</td><td class="n${view==='pos'?' xh':''}">${px}</td>${c}</tr>`; };
-  const head=view==='pos'?h('Preço','xh')+h('Quantidade','xh')+h('Valor')+h('Peso','xh')+h('L/P não realizado','xh')+h('L/P total'):h('Preço')+h('Dia')+h('1 M','xh')+h('YTD')+h('1 A','xh')+'<th class="xh">1 ano</th>'+h('Alvos','xh')+h('Desde','xh');
+  const add=S.wAdd||S.wRes||!all.length, totV=sum(all,r=>r.x&&r.x.open?r.x.val||0:0);
   const none={all:'Ainda não tens nem segues nenhum ativo. Importa as operações da tua corretora ou procura um ativo para seguir.',open:'Sem posições abertas.',watch:one?'A watchlist não pertence a nenhuma conta. Tira o filtro da conta para a veres.':'Ainda não segues nenhum ativo. Usa «Seguir outro».',closed:'Ainda não vendeste nenhum ativo por completo.'}[f];
   return `<div class="fbar movf"><label class="srch">${ico('search')}<input type="search" id="aq" placeholder="Nome, símbolo ou ISIN" value="${esc(S.aQ||'')}" aria-label="Procurar nos teus ativos"></label>${ws.length>1?fpill('invacc','Conta',S.invAcc||'',ws.map(w=>[w.a.id,w.a.name])):''}<button type="button" class="b" id="wref" ${S.wBusy||S.mktBusy||!all.length?'disabled':''}>${S.wBusy||S.mktBusy?'A atualizar…':'Atualizar cotações'}</button><button type="button" class="b pri" id="wnew" aria-expanded="${!!add}">${ico('plus')} Seguir outro</button></div>
   ${alertsCard()}${add?`<div class="card"><h2>Seguir um ativo que não tens</h2><div class="mut" style="margin-bottom:8px">Ações, ETF, índices, cripto ou câmbios. Não conta para o teu património.</div>${watchSearch()}</div>`:''}
-  <div class="fbar" style="justify-content:space-between">${seg('Que ativos mostrar',AFILT.map(([k,l])=>[k,`${l} (${all.filter(is[k]).length})`]),f,'afilt')}${seg('O que ver de cada ativo',[['pos','Posição'],['cot','Cotação']],view,'aview')}</div>
-  <div class="card">${L.length?`<div class="tw"><table class="ativos"><thead><tr><th>Ativo</th>${head}</tr></thead><tbody>${L.map(row).join('')}</tbody></table></div><div class="mut" id="anone" hidden>Nenhum ativo com esse texto. Para o seguir, usa «Seguir outro».</div>`:`<div class="mut">${none}</div>`}
-   ${S.wMsg?`<div class="mut" style="margin-top:8px;font-size:12px">${esc(S.wMsg)}</div>`:''}${D.inv.n&&S.qmsg?`<div class="mut" style="margin-top:8px;font-size:12px">${esc(S.qmsg)}</div>`:''}</div>`;
+  <div class="fbar">${seg('Que ativos mostrar',AFILT.map(([k,l])=>[k,`${l} (${all.filter(is[k]).length})`]),f,'afilt')}</div>
+  ${L.length?AT.table(all,L,f,{D,ws,one,totV}):`<div class="card"><div class="mut">${none}</div></div>`}
+   ${S.wMsg?`<div class="mut" style="font-size:12px">${esc(S.wMsg)}</div>`:''}${D.inv.n&&S.qmsg?`<div class="mut" style="margin-top:4px;font-size:12px">${esc(S.qmsg)}</div>`:''}`;
 }
 // procurar no Yahoo um ativo para seguir
 function watchSearch(){
@@ -2190,16 +2180,16 @@ function openWatch(sym,name,extra){
 }
 function bindWatch(D,on){
   if(!wShown()) return;
-  on('#wref','click',()=>{ S.velas={}; loadWatch(true); loadMarket(D,true); });
+  on('#wref','click',()=>{ S.velas={}; AT.reset(); loadWatch(true); loadMarket(D,true); });
   on('#wnew','click',()=>{ const o=!(S.wAdd||S.wRes); S.wAdd=o; S.wRes=null; S.wQ=''; render(); const i=$('#wq'); if(i) i.focus(); });
   on('#wform','submit',e=>{ e.preventDefault(); findWatch($('#wq').value); });
   on('.wadd','click',e=>addWatch(e.currentTarget.dataset.sym,e.currentTarget.dataset.name));
   mountChart(); bindSuper(on);
   on('.afilt','click',e=>{ S.aF=e.currentTarget.dataset.v; history.replaceState(null,'',hashOf()); render(); });
-  on('.aview','click',e=>{ S.aV={...(S.aV||{}),[S.aF||'all']:e.currentTarget.dataset.v}; render(); });
+  AT.bind(on);
   on('.arowx','click',e=>go('invs',e.currentTarget.dataset.go));
   // a procura esconde linhas sem voltar a desenhar a página (não se perde o cursor)
-  const filt=()=>{ const q=(S.aQ||'').trim().toLowerCase(); let n=0; document.querySelectorAll('.arowx').forEach(tr=>{ const ok=!q||tr.dataset.q.includes(q); tr.hidden=!ok; if(ok) n++; }); const el=$('#anone'); if(el) el.hidden=n>0; };
+  const filt=()=>{ const q=(S.aQ||'').trim().toLowerCase(); let n=0; document.querySelectorAll('.arowx').forEach(tr=>{ const ok=!q||tr.dataset.q.includes(q); tr.hidden=!ok; if(ok) n++; }); document.querySelectorAll('.at tbody').forEach(b=>{ b.hidden=!b.querySelector('.arowx:not([hidden])'); }); const el=$('#anone'); if(el) el.hidden=n>0; };
   on('#aq','input',e=>{ S.aQ=e.target.value; filt(); }); if(S.aQ) filt();
   const symAt=e=>e.currentTarget.closest('[data-sym]').dataset.sym;
   on('.wedit','click',e=>openWatch(symAt(e),e.currentTarget.closest('[data-sym]').dataset.name));
@@ -3291,6 +3281,7 @@ function go(tab,sec){
 window.addEventListener('popstate',()=>{ if(fromHash()){ S.dr={m:null,cat:null,sub:null,kind:null,from:null}; closePanel(); render(); } });
 const {vValor,bindValor}=Avaliacao({S,$,esc,toast,num,today,fdate,chg,sgn,pct,seg,numFmt,money,bigN,render,saveSettings,contasGate,facts,openWatch});
 UI_IC.gear=IC.def;
+const AT=AtivosUI({S,$,esc,ico,api,toast,modal,closeModal,seg,rid,render,saveSettings,download,csvCell,eur,pct,money,chg,bigN,numFmt,fdate,today,cls,sgn,spark,facts,secSym,chartTrades,toBase,invOps,invMovs,wShown}), zonePill=AT.zonePill;
 const {vGraf,bindGraf,ctTable,ctRows,stYear,CTABS}=SuperTabela({S,$,esc,ico,api,toast,modal,closeModal,seg,pageHead,moreMenu,rid,render,saveSettings,download,bigN,wShown,loadCompany,secSym,contasGate,accKind,invSecs,symOf,wList});
 const svgIc=k=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
 const logoSvg=()=>{ const p=MealheiroUI.get(); return MealheiroLogo.svg(p.logo,p.logoCor,{k:.8}); };
