@@ -10,6 +10,20 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.50.0 — 2026-12-24
+
+- **Lista dos Ativos nova**, em Investimentos › Ativos:
+  - **Cores nas zonas.** Verde na zona de compra e vermelho na zona de venda, na etiqueta e na linha toda. Quem está a menos de 5% de um alvo leva uma
+    etiqueta só com contorno. Por cima da lista vês quantos há em cada zona, e um toque mostra só esses.
+  - **Colunas à escolha.** O botão «Colunas» tem mais de 150: preços e variações, posição, lucro, dividendos, alvos, avaliação, técnica, todos os dados
+    da Super Tabela e as tuas fórmulas. Arrasta para mudar a ordem.
+  - **Modelos.** Posição, Variações, Avaliação, Alvos, Lucro, Dividendos, Crescimento, Qualidade e Técnica. Podes mudar cada um, repor o original e
+    guardar modelos teus.
+  - Um toque no título de uma coluna ordena por ela. A carteira, os que segues e os vendidos ficam separados, com totais.
+  - O nome e os títulos ficam sempre à vista. No telemóvel arrastas para o lado para veres as outras colunas.
+  - Os nomes que a corretora escreve em maiúsculas leem-se melhor, e a tabela pode guardar-se em CSV.
+- Os ativos vendidos passam a mostrar o preço de hoje. Um ativo que vendeste e continuas a seguir aparece numa só linha.
+
 ## 0.49.0 — 2026-12-24
 
 - **IRS dos investimentos**, em Investimentos › Ferramentas › IRS, para os rendimentos de 2025 e de 2026:
