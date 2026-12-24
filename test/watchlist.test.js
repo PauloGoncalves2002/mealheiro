@@ -155,4 +155,6 @@ test('preços-alvo por métrica: múltiplos e DCF', () => {
   assert.deepStrictEqual(s.list.map(t => t.now == null ? null : Math.round(t.now)), [100, 220, null]); assert.strictEqual(s.hit, 'buy'); assert.strictEqual(s.list[2].hit, false);
   s = Invest.targetState(w, 90, [], '2026-12-23'); assert.deepStrictEqual([s.hit, s.buy, s.sell], [null, null, null]);   // sem contas não há zona
   assert.deepStrictEqual(s.list.map(Invest.metricRule), ['P/E de 20', '10% acima do DCF', 'Preço / vendas de 3']);
+  const iv = Invest.cleanTargets([{ side: 'buy', m: 'iv', x: -20 }], '2026-12-23'); assert.strictEqual(Invest.metricRule(iv[0]), '20% abaixo do valor intrínseco');
+  assert.strictEqual(Invest.targetAt(iv[0], '2026-12-23', null, { iv: 200 }), 160); assert.strictEqual(Invest.targetAt(iv[0], '2026-12-23', null, { iv: null }), null);
 });

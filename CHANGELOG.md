@@ -10,6 +10,20 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.48.0 — 2026-12-24
+
+- **Avaliação das empresas nova**, em Investimentos › Ativos › (uma empresa) › Avaliação, com quatro partes:
+  - **Valor.** O valor intrínseco por ação em três cenários (pessimista, base e otimista), que junta o DCF e os múltiplos habituais, ou só um deles.
+    Mostra quanto o preço está acima ou abaixo, quanto rendes por ano se comprares hoje, de onde vem o valor e como preço e valor andaram em 5 anos.
+  - **DCF.** Parte das receitas e da margem de fluxo livre, por isso também serve para empresas que ainda perdem dinheiro. Cada cenário tem os seus
+    pressupostos. No fim, a empresa cresce para sempre ou vende-se a um múltiplo. Podes descontar a remuneração em ações.
+  - **DCF inverso.** O crescimento e a margem que um preço já pressupõe, ao lado do que a empresa cresceu e do que tu esperas.
+  - **Múltiplos.** Sete em vez de três, com 1, 3 ou 5 anos de história, e escolhes os que contam.
+- **Alvos pelo valor intrínseco.** Um preço-alvo pode ser, por exemplo, 20% abaixo do valor intrínseco, com avisos como os outros.
+- O crescimento sugerido no DCF passa a ser o das receitas, e não o do fluxo de caixa livre. Onde não escreveste o crescimento, o valor do DCF e os
+  alvos por DCF podem mudar. O que escreveste fica igual.
+- No servidor MCP, `contas_empresa` traz o valor intrínseco nos três cenários e `gerir_watchlist` aceita alvos por valor intrínseco.
+
 ## 0.47.0 — 2026-12-23
 
 - **Marcos do património.** Na página Património, um cartão mostra o último marco a que chegaste (5 mil, 10 mil, 25 mil, 50 mil… até 30 milhões),
