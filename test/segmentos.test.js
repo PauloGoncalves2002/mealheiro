@@ -20,4 +20,9 @@ test('junta relatórios: em cada ano vale o mais recente', () => {
   const R = Seg.reports({ filings: { recent: { form: ['10-Q', '10-K', '10-K', '10-K'], accessionNumber: ['0000000042-26-000001', '0000000042-26-000002', '0000000042-25-000002', '../x'], reportDate: ['', '2025-12-31', '2024-12-31', ''], primaryDocument: ['q.htm', 'a-2025.htm', 'a-2024.htm', 'x.htm'], isInlineXBRL: [1, 1, 0, 1] } } });
   assert.deepStrictEqual(R.map(x => x.doc), ['a-2025.htm']);
 });
+test('lucro bruto e resultado operacional das mesmas parcelas', () => {
+  const S = (m, y, v, c) => [y, [[BS, 'acme:' + m + 'Member']], v, c], r = Seg.parse(xbrl([...[2024, 2025].flatMap(y => [[y, [], 100], S('A', y, 60), S('B', y, 40), S('A', y, 20, 'CostOfRevenue'), S('B', y, 30, 'CostOfRevenue'), S('A', y, 25, 'OperatingIncomeLoss'), S('B', y, -5, 'OperatingIncomeLoss')])]));
+  assert.strictEqual(r.segG['acme:AMember'][2025], 40e6); assert.strictEqual(r.segG['acme:BMember'][2024], 10e6); assert.strictEqual(r.segO['acme:BMember'][2025], -5e6);
+  assert.strictEqual(Seg.merge([r]).segG[0].n, 'A'); assert.strictEqual(Seg.label('acme:IPhoneMember'), 'iPhone');
+});
 module.exports = { xbrl, year };

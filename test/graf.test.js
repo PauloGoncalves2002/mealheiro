@@ -76,3 +76,10 @@ test('fórmulas em cada vela: preço, contas conhecidas nesse dia e outro ativo'
   assert.deepStrictEqual(G.uses('[P/E] + [Preço: msft] + [Dobro]', B), { acc: true, syms: ['MSFT'] }); assert.deepStrictEqual(G.uses('media([Volume]; 20)', B), { acc: false, syms: [] });
   assert.strictEqual(G.check('[Preço: MSFT]', B, '', true), ''); assert.match(G.check('[Preço: MSFT]', D), /Não conheço/); assert.match(G.check('[Preço: a b]', B, '', true), /Não conheço/);
 });
+
+test('contas pela ordem do relatório: nada falta nem se repete, e o dinheiro que sai leva sinal negativo', () => {
+  const D2 = G.defs(); for (const g in G.STMT) for (const [, L] of G.STMT[g]) for (const k of L) assert.ok(D2[k.replace(/^[*>]/, '')], k);
+  for (const g of new Set(G.CAT.map(d => d.g))) { const K = G.layout(g, D2).flatMap(s => s.L.map(r => r.d.k)); assert.strictEqual(new Set(K).size, K.length, g); for (const d of G.CAT) if (d.g === g) assert.ok(K.includes(d.k), d.k); }
+  const cx = G.layout('Caixa', D2), of = k => cx.flatMap(s => s.L).find(r => r.d.k === k); assert.deepStrictEqual(cx.map(s => s.t).slice(0, 3), ['Atividades operacionais', 'Atividades de investimento', 'Atividades de financiamento']);
+  assert.ok(of('Investimento').neg && of('Compra de ações próprias').neg && !of('Fluxo operacional').neg && of('Fluxo operacional').sum); assert.ok(G.values(A, 'Investimento', D, false)[0] > 0);
+});
