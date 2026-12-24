@@ -41,6 +41,7 @@ const ebServer = http.createServer(async (req, res) => {
     if (!u.searchParams.get('continuation_key') && L.length > 2) return j(200, { transactions: L.slice(0, 2), continuation_key: 'k2' });
     return j(200, { transactions: u.searchParams.get('continuation_key') ? L.slice(2) : L });
   }
+  if (u.pathname === '/accounts/moey/transactions' && EB.hold) { EB.waiting(); await EB.hold; }
   if (/^\/accounts\/(ca|moey)\/transactions$/.test(u.pathname)) return j(200, { transactions: EB.byAcc[u.pathname.split('/')[2]] || [] });
   if (u.pathname === '/accounts/acc-1/balances') return j(200, { balances: EB.balances });
   j(404, { error: 'NOT_FOUND' });
@@ -239,6 +240,16 @@ test('Enable Banking: dois logins no mesmo banco, conta sem contas e mudança de
   state = (await a('GET', 'api/state')).body;
   assert.ok(state.batches.some(b => b.rows.some(x => x.src === 'eb' && x.accId === 'a_moey' && x.account === 'Moey')));
   assert.ok(!state.settings.accounts.some(x => x.id === tmp), 'a conta criada pela ligação, vazia, sai');
+
+  // o que a página grava enquanto o banco responde não se perde, e os movimentos novos ficam classificados
+  let free; const asked = new Promise(x => { EB.waiting = x; }); EB.hold = new Promise(x => { free = x; });
+  EB.byAcc.moey.unshift(tx('m2', '2026-12-05', 3, 'DBIT', 'PADARIA'));
+  const run = a('POST', 'api/banks/sync', {}); await asked;
+  const cur = (await a('GET', 'api/state')).body.settings;
+  assert.strictEqual((await a('PUT', 'api/settings', { ...cur, accounts: [...cur.accounts, { id: 'a_nova', name: 'Nova', kind: 'cash' }], notas: { 'ca-1': { text: 'escrita a meio' } } })).status, 200);
+  free(); EB.hold = null; assert.strictEqual((await run).body.added, 1);
+  const end = (await a('GET', 'api/state')).body, nid = end.batches.flatMap(b => b.rows).find(x => x.desc === 'PADARIA').id;
+  assert.ok(end.settings.accounts.some(x => x.id === 'a_nova')); assert.deepStrictEqual(end.settings.notas, { 'ca-1': { text: 'escrita a meio' } }); assert.ok(end.settings.overrides[nid]);
   for (const l of ts) assert.strictEqual((await a('DELETE', 'api/banks/links/' + encodeURIComponent(l.id))).status, 200);
 });
 

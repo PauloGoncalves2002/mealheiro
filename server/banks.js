@@ -332,14 +332,14 @@ function create(ctx) {
   // Movimentos do banco que estão noutra conta do Mealheiro (a associação mudou): passam para a conta certa e
   // saem os que repetem os extratos dela. Uma conta criada pela ligação que fica vazia desaparece.
   async function reconcile(uid, st, batches, acc, mAcc) {
-    const bt = batches.find(b => b.id === batchId(acc)), out = { moved: 0, dropped: 0, changed: false };
+    const bt = batches.find(b => b.id === batchId(acc)), out = { moved: 0, dropped: 0, changed: false, twins: [] };
     if (!bt || !(bt.rows || []).some(r => r.accId !== mAcc.id)) return out;
     const others = batches.filter(b => b !== bt), fp = filePool(st, others, mAcc), olds = new Set(), keep = [];
     for (const r of bt.rows.slice().sort((x, y) => x.date.localeCompare(y.date))) {
       if (r.accId === mAcc.id) { keep.push(r); continue; }
       olds.add(r.accId);
       const twin = fp.dup(r);
-      if (twin) { out.dropped++; Notas.move(st, r.id, twin.id); if (st.overrides) delete st.overrides[r.id]; if (st.splits) delete st.splits[r.id]; Tags.forget(st, r.id); continue; }
+      if (twin) { out.dropped++; out.twins.push([r.id, twin.id]); Notas.move(st, r.id, twin.id); if (st.overrides) delete st.overrides[r.id]; if (st.splits) delete st.splits[r.id]; Tags.forget(st, r.id); continue; }
       r.accId = mAcc.id; r.account = mAcc.name; out.moved++; keep.push(r);
     }
     bt.rows = keep.sort((x, y) => (x.order || 0) - (y.order || 0)); bt.account = mAcc.name; out.changed = true;
@@ -374,7 +374,7 @@ function create(ctx) {
     }
     const maxDate = txs.map(t => t.booking_date || t.value_date).filter(Boolean).sort().at(-1);
     if (maxDate) acc.syncedTo = String(maxDate).slice(0, 10);
-    if (!fresh.length) return { added: 0, changed: rec.changed };
+    if (!fresh.length) return { added: 0, changed: rec.changed, twins: rec.twins };
     fresh.sort((a, b) => a.date.localeCompare(b.date));
     // sem saldo depois de cada movimento: o saldo atual do banco fica no mais recente, para o saldo da conta bater certo
     if (!fresh.some(r => r.balance != null)) { try { const b = await closingBalance(cr, acc.uid); if (b != null) fresh.at(-1).balance = b; } catch (_) { /* fica sem saldo */ } }
@@ -383,10 +383,23 @@ function create(ctx) {
     for (const r of fresh) { r.order = ++order; bt.rows.push(r); }
     const ds = bt.rows.map(r => r.date).sort(); bt.from = ds[0]; bt.to = ds.at(-1); bt.count = bt.rows.length; bt.account = mAcc.name; bt.syncedAt = new Date().toISOString();
     await ctx.writeJson(batchFile(uid, bt.id), ctx.checkBatch(bt, bt.id));
-    return { added: fresh.length, ids: fresh.map(r => r.id), batch: bt, changed: true };
+    return { added: fresh.length, ids: fresh.map(r => r.id), batch: bt, changed: true, twins: rec.twins };
   }
 
   // uma sincronização de cada vez por utilizador: as seguintes esperam pela que está a correr
+  // Passa para as definições gravadas agora só o que a sincronização mudou (old → st). Enquanto o banco respondia, a página
+  // ou outra ligação podem ter gravado, e pôr as antigas por cima apagava isso (por exemplo, uma conta acabada de criar).
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function mergeSettings(now, old, st, twins) {
+    for (const [from, to] of twins) Notas.move(now, from, to);
+    for (const k of ['overrides', 'splits', 'tags']) {
+      const a = old[k] || {}, b = st[k] || {};
+      for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) if (!same(a[id], b[id])) { now[k] = now[k] || {}; if (b[id] === undefined) delete now[k][id]; else now[k][id] = b[id]; }
+    }
+    const gone = new Set((old.accounts || []).map(a => a.id)); for (const a of st.accounts || []) gone.delete(a.id);
+    if (gone.size) now.accounts = (now.accounts || []).filter(a => !gone.has(a.id));
+    return now;
+  }
   function sync(u, opts = {}) {
     const prev = RUNNING.get(u.id) || Promise.resolve(), run = prev.catch(() => {}).then(() => sync0(u, opts));
     const tail = run.catch(() => {}); RUNNING.set(u.id, tail); tail.then(() => { if (RUNNING.get(u.id) === tail) RUNNING.delete(u.id); });
@@ -396,7 +409,7 @@ function create(ctx) {
     {
       const c = await load(u.id), cr = await creds(c); if (!cr) throw new BankError('Configura primeiro a aplicação do Enable Banking', 400);
       const state = await ctx.loadState(u), st = state.settings; if (!st) throw new BankError('Abre o Mealheiro uma vez antes de sincronizar', 400);
-      const batches = state.batches, res = { added: 0, accounts: [], errors: [] }, newIds = new Set(); let dirty = false;
+      const old = structuredClone(st), batches = state.batches, res = { added: 0, accounts: [], errors: [] }, newIds = new Set(), twins = []; let dirty = false;
       for (const l of (c.links || [])) {
         if (opts.link && l.id !== opts.link) continue;
         // a sessão pertence à aplicação com que foi feita: depois de mudar de aplicação é preciso voltar a ligar
@@ -409,7 +422,7 @@ function create(ctx) {
           try {
             const r = await syncAccount(u.id, cr, st, batches, a);
             a.lastSync = new Date().toISOString(); a.lastNew = r.added; a.error = null; l.error = null; l.status = 'ok';
-            if (r.changed) dirty = true;
+            if (r.changed) dirty = true; twins.push(...r.twins);
             res.added += r.added; res.accounts.push({ conta: label, novos: r.added }); for (const id of (r.ids || [])) newIds.add(id);
           } catch (e) {
             a.error = e.message; res.errors.push(label + ': ' + e.message);
@@ -422,8 +435,7 @@ function create(ctx) {
         // classifica os novos com as regras, como numa importação de ficheiro
         const rules = R.compileAll(st); st.overrides = st.overrides || {};
         for (const t of R.movements(st, batches)) if (newIds.has(t.id) && !st.overrides[t.id]) { const r = R.byRules(rules, t); st.overrides[t.id] = { category: r.category, sub: r.sub, kind: r.kind, auto: true }; if (t.ruleTags && Object.keys(t.ruleTags).length) Tags.setRule(Tags.ensure(st), t.id, t.ruleTags); }
-        await ctx.writeJson(settingsFile(u.id), st);
-        ctx.touched(u.id);
+        await locked(u.id, async () => { await ctx.writeJson(settingsFile(u.id), mergeSettings((await ctx.readJson(settingsFile(u.id), null)) || st, old, st, twins)); ctx.touched(u.id); });
       }
       // guarda só o estado da sincronização, por cima do que estiver gravado agora (ligações novas ou apagadas entretanto ficam)
       await locked(u.id, async () => {
