@@ -16,6 +16,8 @@ const Alerts = require('./alerts.js');
 const Sec = require('./sec.js');
 const Calls = require('./calls.js');
 const Docs = require('./docs.js');
+const Anexos = require('./anexos.js');
+const Notas = require('../public/notas.js');
 
 const ROOT = path.resolve(__dirname, '..');
 // versão da app (fonte única: package.json; antes da 1.0 é 0.MENOR.CORREÇÃO)
@@ -220,13 +222,17 @@ function send(res, status, body, headers = {}) {
   res.writeHead(status, { 'Content-Type': isJson ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
   res.end(isJson ? I18n.json(lang, body) : body);
 }
-function readBody(req, limit = CFG.maxBody) {
+function readRaw(req, limit = CFG.maxBody) {
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
     req.on('data', c => { size += c.length; if (size > limit) { reject(httpErr(413, 'Pedido demasiado grande')); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => { if (!size) return resolve({}); try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch (e) { reject(httpErr(400, 'JSON inválido')); } });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
+}
+async function readBody(req, limit) {
+  const b = await readRaw(req, limit); if (!b.length) return {};
+  try { return JSON.parse(b.toString('utf8')); } catch (e) { throw httpErr(400, 'JSON inválido'); }
 }
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon', '.map': 'application/json' };
 const SEC_HEADERS = {
@@ -272,10 +278,12 @@ async function loadState(u) {
   for (const n of names) if (n.endsWith('.json')) { const b = await readJson(path.join(dir, 'batches', n), null); if (b) batches.push(b); }
   return { settings, batches };
 }
-async function wipeUser(uid) {
+async function wipeUser(uid, keepFiles) {
   // as ligações aos bancos não são dados financeiros: ficam, como a ligação a um serviço
   const bk = await readJson(banksFile(uid), null), keepAlerts = await alerts().keep(uid);
-  await fsp.rm(userDir(uid), { recursive: true, force: true }); await fsp.mkdir(path.join(userDir(uid), 'batches'), { recursive: true });
+  let names = []; try { names = await fsp.readdir(userDir(uid)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  for (const n of names) if (!keepFiles || n !== 'anexos') await fsp.rm(path.join(userDir(uid), n), { recursive: true, force: true });
+  await fsp.mkdir(path.join(userDir(uid), 'batches'), { recursive: true });
   if (bk) { for (const l of (bk.links || [])) for (const a of (l.accounts || [])) { delete a.syncedTo; delete a.lastNew; } await writeJson(banksFile(uid), bk); }
   await keepAlerts();
 }
@@ -286,7 +294,8 @@ function checkBatch(b, id) {
   b.id = id; return b;
 }
 
-// substitui todos os dados do utilizador pelos de uma cópia { settings, batches }
+// substitui todos os dados do utilizador pelos de uma cópia { settings, batches }. Os anexos que a cópia refere ficam (a página
+// envia antes os que vêm no ficheiro); os outros apagam-se.
 async function restoreUser(u, b) {
   if (!b || typeof b !== 'object' || !Array.isArray(b.batches)) throw httpErr(400, 'Cópia inválida');
   if (b.settings != null && (typeof b.settings !== 'object' || Array.isArray(b.settings))) throw httpErr(400, 'Cópia inválida');
@@ -294,9 +303,10 @@ async function restoreUser(u, b) {
   for (const x of b.batches) { const bt = checkBatch(x, String(x && x.id || '')); if (!seen.has(bt.id)) { seen.add(bt.id); batches.push(bt); } }
   const settings = { ...(b.settings || {}) }; delete settings.id;
   const old = await readJson(path.join(userDir(u.id), 'settings.json'), {}) || {};
-  const keepCalls = await calls().keep(u.id); await wipeUser(u.id); await keepCalls();
+  const keepCalls = await calls().keep(u.id); await wipeUser(u.id, true); await keepCalls();
   if (b.settings) await writeJson(path.join(userDir(u.id), 'settings.json'), { ...settings, avKey: old.avKey || settings.avKey || '' });
   for (const x of batches) await writeJson(path.join(userDir(u.id), 'batches', x.id + '.json'), x);
+  await anexos().only(u.id, Notas.files(settings).map(f => f.id));
   return { batches: batches.length };
 }
 
@@ -322,7 +332,7 @@ function mcpUser(tok) {
 }
 let MCPS = null;
 const loadXlsx = () => { try { return require('xlsx'); } catch (_) { try { return require(path.join(CFG.vendorDirs.xlsx, 'xlsx.full.min.js')); } catch (__) { return null; } } };
-const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx, market: () => (CFG.yahoo ? market() : null), sec: () => (CFG.sec ? sec() : null), calls, avKeyOf, docs }));
+const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx, market: () => (CFG.yahoo ? market() : null), sec: () => (CFG.sec ? sec() : null), calls, avKeyOf, docs, anexos }));
 // POST /mcp (chave em «Authorization: Bearer …») ou POST /mcp/<chave> (para clientes que só aceitam um URL)
 async function handleMcp(req, res, pth) {
   const mh = { 'Cache-Control': 'no-store' };
@@ -465,6 +475,33 @@ async function sendFiling(res, parts) {
   }
   res.writeHead(200, { ...H, 'Content-Type': DOC_MIME[ext], 'Content-Length': b.length, 'Cache-Control': 'private, max-age=604800' }); res.end(b);
 }
+// anexos dos movimentos. O ficheiro vai e vem tal como é (sem JSON); a página guarda depois a referência nas definições
+let ANEXOS = null;
+const anexos = () => ANEXOS || (ANEXOS = Anexos.create({ userDir, max: CFG.maxBody }));
+async function handleAnexos(req, res, u, id, m, url) {
+  try {
+    if (!id && m === 'POST') return send(res, 200, await anexos().put(u.id, await readRaw(req)));
+    if (id && m === 'PUT') return send(res, 200, await anexos().put(u.id, await readRaw(req), id));
+    if (id && m === 'DELETE') { await anexos().del(u.id, id); return send(res, 200, { ok: true }); }
+    if (id && m === 'GET') {
+      const { b, type } = await anexos().read(u.id, id), name = (url.searchParams.get('nome') || 'anexo').slice(0, 200);
+      const cd = `${type === 'application/octet-stream' ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name.toWellFormed ? name.toWellFormed() : name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase())}`;
+      res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': type, 'Content-Length': b.length, 'Content-Disposition': cd, 'Cache-Control': 'private, no-store' }); return res.end(b);
+    }
+  } catch (e) { throw e instanceof Anexos.AnexoError ? httpErr(e.status, e.message) : e; }
+  throw httpErr(404, 'Rota desconhecida');
+}
+// Cópia com os anexos: ao JSON de sempre junta-se «ficheiros» ({ id: base64 }), escrito um a um para não os ter todos em memória
+async function exportFiles(res, u, copy) {
+  res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="mealheiro.json"' });
+  const write = s => res.write(s) || res.destroyed ? null : new Promise(r => { const f = () => { res.off('drain', f); res.off('close', f); r(); }; res.on('drain', f); res.on('close', f); });
+  await write(JSON.stringify(copy).slice(0, -1) + ',"ficheiros":{'); let sep = '';
+  for (const { id } of Notas.files(copy.settings || {})) {
+    if (res.destroyed) return; let f; try { f = await anexos().read(u.id, id); } catch (e) { if (e instanceof Anexos.AnexoError) continue; res.destroy(); throw e; }
+    await write(`${sep}"${id}":"${f.b.toString('base64')}"`); sep = ',';
+  }
+  res.end('}}');
+}
 let DOCS = null;
 const docs = () => DOCS || (DOCS = Docs.create({ dataDir: CFG.dataDir, version: VERSION }));
 async function handleCompany(req, res, u, p, m, url) {
@@ -541,7 +578,7 @@ async function handleApi(req, res, url) {
     for (const [h, s] of Object.entries(SESSIONS)) if (s.uid === u.id && h !== req.sessHash) delete SESSIONS[h];
     saveSessions(); return send(res, 200, { ok: true });
   }
-  if (p === 'state' && m === 'GET') return send(res, 200, { user: pubUser(u), version: VERSION, build: BUILD, rev: REV, ...(await loadState(u)) });
+  if (p === 'state' && m === 'GET') return send(res, 200, { user: pubUser(u), version: VERSION, build: BUILD, rev: REV, maxFile: CFG.maxBody, ...(await loadState(u)) });
   if (p === 'rev' && m === 'GET') return send(res, 200, { rev: dataRev(u.id) });
   if (p === 'settings' && m === 'PUT') {
     const b = await readBody(req); if (!b || typeof b !== 'object' || Array.isArray(b)) throw httpErr(400, 'Definições inválidas');
@@ -558,7 +595,9 @@ async function handleApi(req, res, url) {
   // app "Finanças pessoais" (artefacto do Claude), por isso as cópias passam de uma para a outra.
   if (p === 'export' && m === 'GET') {
     const st = await loadState(u); if (st.settings) delete st.settings.avKey;
-    return send(res, 200, { app: 'mealheiro', version: 1, exportedAt: new Date().toISOString(), ...st }, { 'Content-Disposition': 'attachment; filename="mealheiro.json"' });
+    const copy = { app: 'mealheiro', version: 1, exportedAt: new Date().toISOString(), ...st };
+    if (url.searchParams.get('anexos') === '1') return exportFiles(res, u, copy);
+    return send(res, 200, copy, { 'Content-Disposition': 'attachment; filename="mealheiro.json"' });
   }
   if (p === 'restore' && m === 'POST') { const b = await readBody(req, CFG.maxBody * 4); return send(res, 200, await pageWrite(req, u, () => restoreUser(u, b))); }
   if (p === 'data' && m === 'DELETE') return send(res, 200, await pageWrite(req, u, () => wipeUser(u.id)));
@@ -596,6 +635,8 @@ async function handleApi(req, res, url) {
   // diagnóstico das cotações (só administradores: o registo mostra os símbolos de todos os utilizadores)
   if (p === 'market/log' && m === 'GET') { if (!u.admin) throw httpErr(403, 'Só um administrador vê o registo'); return send(res, 200, { enabled: CFG.yahoo, ...market().status() }); }
   if (p === 'market/test' && m === 'POST') { if (!u.admin) throw httpErr(403, 'Só um administrador pode testar'); return send(res, 200, await market().diagnose()); }
+  mm = p.match(/^anexos(?:\/([a-f0-9]{32}))?$/);
+  if (mm) return handleAnexos(req, res, u, mm[1], m, url);
   if (p === 'company' || p.startsWith('company/')) return handleCompany(req, res, u, p, m, url);
   if (p === 'alerts' || p.startsWith('alerts/')) return handleAlerts(req, res, u, p, m);
   if (p === 'banks' || p.startsWith('banks/')) return handleBanks(req, res, u, p, m);

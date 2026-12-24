@@ -13,6 +13,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const R = require('./rules.js');
 const Tags = require('../public/tags.js');
+const Notas = require('../public/notas.js');
 
 const DAY = 864e5;
 const MAX_CONSENT_S = 180 * 86400;   // o máximo que a maioria dos bancos aceita (PSD2)
@@ -324,8 +325,9 @@ function create(ctx) {
   function filePool(st, batches, mAcc) {
     const fileRows = R.mergedRows(batches).filter(r => r.src !== 'eb' && r.src !== 'degiro' && R.accOfRow(st, r) === mAcc);
     const fileTo = fileRows.reduce((m, r) => r.date > m ? r.date : m, '');
-    const pool = new Map(); for (const r of fileRows) { const k = r.date + '|' + round2(r.amount); pool.set(k, (pool.get(k) || 0) + 1); }
-    return { fileTo, dup: (r) => { if (r.date > fileTo) return false; const k = r.date + '|' + round2(r.amount), n = pool.get(k) || 0; if (n > 0) { pool.set(k, n - 1); return true; } return false; } };
+    const pool = new Map(); for (const r of fileRows) { const k = r.date + '|' + round2(r.amount); pool.set(k, [...(pool.get(k) || []), r]); }
+    // dup devolve o movimento do ficheiro que é igual, ou null
+    return { fileTo, dup: (r) => (r.date > fileTo ? null : (pool.get(r.date + '|' + round2(r.amount)) || []).shift() || null) };
   }
   // Movimentos do banco que estão noutra conta do Mealheiro (a associação mudou): passam para a conta certa e
   // saem os que repetem os extratos dela. Uma conta criada pela ligação que fica vazia desaparece.
@@ -336,7 +338,8 @@ function create(ctx) {
     for (const r of bt.rows.slice().sort((x, y) => x.date.localeCompare(y.date))) {
       if (r.accId === mAcc.id) { keep.push(r); continue; }
       olds.add(r.accId);
-      if (fp.dup(r)) { out.dropped++; if (st.overrides) delete st.overrides[r.id]; if (st.splits) delete st.splits[r.id]; Tags.forget(st, r.id); continue; }
+      const twin = fp.dup(r);
+      if (twin) { out.dropped++; Notas.move(st, r.id, twin.id); if (st.overrides) delete st.overrides[r.id]; if (st.splits) delete st.splits[r.id]; Tags.forget(st, r.id); continue; }
       r.accId = mAcc.id; r.account = mAcc.name; out.moved++; keep.push(r);
     }
     bt.rows = keep.sort((x, y) => (x.order || 0) - (y.order || 0)); bt.account = mAcc.name; out.changed = true;

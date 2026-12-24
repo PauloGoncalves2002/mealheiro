@@ -622,6 +622,7 @@ async function apiCall(path,opt={}){
   const o={method:opt.method||'GET',headers:{'X-Requested-With':'mealheiro'},credentials:'same-origin'};
   if(S.rev&&o.method!=='GET') o.headers['X-Mealheiro-Rev']=String(S.rev);
   if(opt.body!==undefined){ o.headers['Content-Type']='application/json'; o.body=JSON.stringify(opt.body); }
+  if(opt.raw){ o.headers['Content-Type']='application/octet-stream'; o.body=opt.raw; }
   const r=await fetch('api/'+path,o);
   if(r.status===401){ location.href='login'; throw new Error('sessão terminada'); }
   if(r.status===409&&S.rev){ reloadData(); throw new Error(STALE); }
@@ -629,13 +630,13 @@ async function apiCall(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','irs','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs','invCash','ativos'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','irs','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs','invCash','ativos','notas'];
 async function initDb(){
   try{
     const st=await api('state');
     // o servidor foi atualizado com a página aberta: carrega também a página nova
     if(S.version&&st.version&&st.version!==S.version){ location.reload(); return new Promise(()=>{}); }
-    S.me=st.user||null; S.version=st.version||''; S.build=st.build||''; S.rev=st.rev||0;
+    S.me=st.user||null; S.version=st.version||''; S.build=st.build||''; S.rev=st.rev||0; S.maxFile=st.maxFile||25*1048576;
     if(st.settings) Object.assign(S.settings,st.settings);
     for(const b of (st.batches||[])) S.batches[b.id]=b;
     S.settings=JSON.parse(JSON.stringify(S.settings)); migrate(); S.dbOk=true;
@@ -659,8 +660,9 @@ function reloadData(quiet){ return reloading||(reloading=(async()=>{
   catch(e){ console.warn('recarregar',e); } finally{ reloading=null; } })()); }
 async function checkExternal(){ if(!S.dbOk||!S.rev||document.hidden||S.busy||writing||document.querySelector('.modal')) return; try{ const r=await api('rev'); if(r&&r.rev>S.rev&&!writing) await reloadData(); }catch(_){} }
 document.addEventListener('visibilitychange',checkExternal); window.addEventListener('focus',checkExternal); setInterval(checkExternal,30000);
-async function saveSettings(){ CACHE=null; rebuildRules(); if(!S.dbOk) return;
-  try{ const o={}; for(const k of SETTINGS_KEYS) o[k]=S.settings[k]===undefined?null:S.settings[k]; await api('settings',{method:'PUT',body:o}); }catch(e){ toast('Erro a guardar: '+e.message); } }
+// devolve false se não ficou guardado
+async function saveSettings(){ CACHE=null; rebuildRules(); if(!S.dbOk) return false;
+  try{ const o={}; for(const k of SETTINGS_KEYS) o[k]=S.settings[k]===undefined?null:S.settings[k]; await api('settings',{method:'PUT',body:o}); return true; }catch(e){ toast('Erro a guardar: '+e.message); return false; } }
 async function saveBatch(b){ S.batches[b.id]=b; CACHE=null; if(S.dbOk) await api('batches/'+encodeURIComponent(b.id),{method:'PUT',body:b}); }
 async function delBatch(id){ delete S.batches[id]; CACHE=null; if(S.dbOk) await api('batches/'+encodeURIComponent(id),{method:'DELETE'}); }
 // Dentro da app de telemóvel (apps/movel) a página fala com ela por mensagens { t: tipo, … }.
@@ -1037,7 +1039,8 @@ function openPanel(title,body){ closePanel(); const d=document.createElement('di
   d.innerHTML=`<div class="scrim"></div><aside class="panel" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="ph"><h2>${esc(title)}</h2><button type="button" class="b ib pclose" aria-label="Fechar">${ico('x')}</button></div><div class="pb">${body}</div></aside>`;
   document.body.appendChild(d); d.querySelector('.scrim').addEventListener('click',closePanel); d.querySelector('.pclose').addEventListener('click',closePanel);
   const f=d.querySelector('.pb input,.pb select,.pb button'); if(f) f.focus(); return d.querySelector('.pb'); }
-function closePanel(){ const p=document.getElementById('panel'); if(p) p.remove(); }
+let onPanelClose=null;   // o que falta guardar no painel aberto
+function closePanel(){ const f=onPanelClose; onPanelClose=null; if(f) f(); const p=document.getElementById('panel'); if(p) p.remove(); }
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ if(document.getElementById('panel')) closePanel(); document.querySelectorAll('details.dd[open]').forEach(d=>d.removeAttribute('open')); } });
 // um menu aberto fecha ao clicar fora dele (e ao abrir outro)
 document.addEventListener('click',e=>{ if(!e.target.isConnected) return; document.querySelectorAll('details.dd[open]').forEach(d=>{ if(!d.contains(e.target)) d.removeAttribute('open'); }); });
@@ -1191,14 +1194,14 @@ function emptyState(){
 // movimentos com os filtros do ecrã Movimentos (conta, tipo, categoria, mês, pesquisa)
 function movFiltered(D){
   const f=S.f, hit=t=>partsOf(t).some(p=>p.category===f.cat);
-  return D.bank.filter(t=>(!f.acc||t.account===f.acc)&&(!f.kind||t.kind===f.kind)&&(!f.cat||hit(t))&&(!f.m||t.date.startsWith(f.m))&&(!f.tag||tagHit(t,f.tag))&&(!f.q||([t.desc,t.counterparty,t.memo,t.category,t.sub,...(PT?[]:[t.category,t.sub].map(Nome)),...allTags(t).map(x=>x.t.name)].filter(Boolean).join(' ')).toLowerCase().includes(f.q.toLowerCase())));
+  return D.bank.filter(t=>(!f.acc||t.account===f.acc)&&(!f.kind||t.kind===f.kind)&&(!f.cat||hit(t))&&(!f.m||t.date.startsWith(f.m))&&(!f.tag||tagHit(t,f.tag))&&(!f.q||([t.desc,t.counterparty,t.memo,t.category,t.sub,...(PT?[]:[t.category,t.sub].map(Nome)),...allTags(t).map(x=>x.t.name),Notas.search(S.settings,t.id)].filter(Boolean).join(' ')).toLowerCase().includes(f.q.toLowerCase())));
 }
 // tabela limpa para exportar, com uma coluna por grupo de etiquetas: uma linha por movimento (ou por parte, se estiver dividido), da mais antiga para a mais recente
 const expHead=()=>['Data','Conta','Descrição','Notas','Categoria','Subcategoria','Tipo','Valor (€)',...TG.groups(S.settings).map(g=>g.name)];
 function exportRows(D){
   const out=[];
   for(const t of movFiltered(D).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0)){
-    const ps=partsOf(t), notas=[t.counterparty,t.memo].filter(x=>x&&x!==t.desc).join(' · ');
+    const ps=partsOf(t), notas=[t.counterparty,t.memo,Notas.of(S.settings,t.id).text].filter(x=>x&&x!==t.desc).join(' · ');
     const nt=[t.offAmt?'Abatida em '+eur(t.offAmt)+' por reembolsos de terceiros':'',t.offA?'Abate de uma despesa':'',notas].filter(Boolean).join(' · ');
     ps.forEach((p,i)=>out.push([t.date,t.account||'',(t.desc||'').replace(/\s+/g,' ').trim(),(ps.length>1?`Parte ${i+1} de ${ps.length}`+(nt?' · ':''):'')+nt,
       p.category||'',p.sub||'',KINDS[(t.nparts&&neutralKind(p.category,p.sub))||t.kind]||t.kind||'',Math.round(p.amount*100)/100,
@@ -1241,9 +1244,9 @@ function vMov(D){
    ${fpill('acc','Conta',f.acc,accs)}${fpill('kind','Tipo',f.kind,Object.entries(KINDS))}${fpill('cat','Categoria',f.cat,catGroups().map(c=>[c.name,c.name]))}${tagFilterOpts().length?fpill('tag','Etiqueta',f.tag,tagFilterOpts()):''}${fpill('m','Mês',f.m,months.slice(0,36))}
    ${anyF?'<button type="button" class="lk" id="fclr">Limpar filtros</button>':''}</div>`;
   const days=[]; let cur=null; for(const t of shown){ if(!cur||cur.d!==t.date){ cur={d:t.date,L:[]}; days.push(cur); } cur.L.push(t); }
-  const row=t=>{ const a=t.acc&&accById(t.acc), sp=t.nparts&&partsOf(t).length>1;
+  const row=t=>{ const a=t.acc&&accById(t.acc), nt=Notas.of(S.settings,t.id), nf=nt.files.length, sp=t.nparts&&partsOf(t).length>1;
     const cat=t.offA?`<span class="pill">Abate</span>`:sp?`<button class="b pp spl" title="Editar divisão">${ico('scissors')} Dividida em ${t.nparts}</button>`:catSelect(t.category+SEP+t.sub,'ic');
-    const tags=[t.kind==='transfer'?`<span class="pill">${P.brokerInternal(t)?'Interno da corretora':KINDS.transfer+(noPair(D,t)?' sem par':oldPair(D,t)?' anterior aos extratos':'')}</span>`:'',t.kind==='pass'?`<span class="pill">Terceiros</span>`:'',t.src==='manual'?'<span class="pill">à mão</span>':'',t.offAmt?'<span class="pill">abatida</span>':'',t.offA?'':listTags(t)].join('');
+    const tags=[t.kind==='transfer'?`<span class="pill">${P.brokerInternal(t)?'Interno da corretora':KINDS.transfer+(noPair(D,t)?' sem par':oldPair(D,t)?' anterior aos extratos':'')}</span>`:'',t.kind==='pass'?`<span class="pill">Terceiros</span>`:'',t.src==='manual'?'<span class="pill">à mão</span>':'',t.offAmt?'<span class="pill">abatida</span>':'',t.offA?'':listTags(t),nt.text?`<span class="pill" data-tip="${esc(nt.text)}">nota</span>`:'',nf?`<span class="pill">${nf===1?'1 anexo':nf+' anexos'}</span>`:''].join('');
     return `<tr data-id="${esc(t.id)}" class="mr${S.sel.has(t.id)?' sel-on':''}"><td class="cb"><input type="checkbox" class="sel" aria-label="Selecionar" ${S.sel.has(t.id)?'checked':''}></td>
      <td class="ds"><button type="button" class="mopen" title="${esc([t.counterparty,t.memo].filter(Boolean).join(' ')||'Ver detalhes')}">${esc(t.desc.slice(0,70))}</button><small>${a?esc(a.name):esc(t.account||'')}${tags}</small></td>
      <td class="ct">${cat}</td><td class="n ${t.amount>0?'pos':''}" ${t.ccy?`title="${esc(eur(t.amount))} na moeda base"`:''}>${t.amount>0?'+':''}${t.ccy?money(t.amountOrig,t.ccy):eur(t.amount)}</td></tr>`; };
@@ -1261,16 +1264,48 @@ function openMov(D,id){ const t=D.bank.find(x=>x.id===id); if(!t) return; const 
   const kv=(l,v)=>v?`<div class="kv"><span>${l}</span><div>${v}</div></div>`:'';
   const pb=openPanel('Movimento',`<div data-id="${esc(t.id)}" class="mdet">
    <div class="mamt ${t.amount>0?'pos':''}">${t.amount>0?'+':''}${t.ccy?money(t.amountOrig,t.ccy):eur(t.amount)}</div><div class="mdesc">${esc(t.desc)}</div>
-   ${kv('Data',dayLabel(t.date))}${kv('Conta',a?accHtml(a):esc(t.account||''))}${kv('Contraparte',esc(t.counterparty||''))}${kv('Notas',esc(t.memo||''))}${t.ccy?kv('Na moeda base',eur(t.amount)):''}
+   ${kv('Data',dayLabel(t.date))}${kv('Conta',a?accHtml(a):esc(t.account||''))}${kv('Contraparte',esc(t.counterparty||''))}${kv('Nota do extrato',esc(t.memo||''))}${t.ccy?kv('Na moeda base',eur(t.amount)):''}${notaFields(t)}
    ${t.offA?kv('Abate',abCells(D,t).replace(/^<td[^>]*>|<\/td>$/g,'')):`<label class="fl">Categoria${t.nparts&&partsOf(t).length>1?`<div><button class="b spl">${ico('scissors')} Dividida em ${t.nparts}: editar</button></div>`:catSelect(t.category+SEP+t.sub,'ic')}</label>
    <label class="fl">Tipo<select class="ik">${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${t.kind===k?'selected':''}>${v}</option>`).join('')}</select></label>${t.offAmt?abNote(D,t):''}${tagFields(t)}`}
    <div class="row" style="margin-top:14px">${can&&!t.nparts?`<button class="b spl">${ico('scissors')} Dividir por categorias</button>`:''}${t.amount>0&&!t.offA&&(t.kind==='income'||t.kind==='pass')?`<button class="b abat" title="Este dinheiro é um reembolso de terceiros: desconta-o de uma despesa">Abater numa despesa</button>`:''}${t.src==='manual'?`<button class="b dng mrow">${ico('trash')} Apagar</button>`:''}</div></div>`);
   const q=s=>pb.querySelector(s), save=async()=>{ const ic=q('.ic'), ik=q('.ik'); let c=t.category,s=t.sub; if(ic) [c,s]=splitKey(ic.value); S.settings.overrides[id]={category:c,sub:s,kind:ik?ik.value:t.kind}; await saveSettings(); closePanel(); render(); toast('Movimento atualizado'); };
-  bindTagFields(pb,t); if(q('.ic')) q('.ic').addEventListener('change',save); if(q('.ik')) q('.ik').addEventListener('change',save);
+  bindTagFields(pb,t); bindNotas(pb,t); if(q('.ic')) q('.ic').addEventListener('change',save); if(q('.ik')) q('.ik').addEventListener('change',save);
   pb.querySelectorAll('.spl').forEach(b=>b.addEventListener('click',()=>{ closePanel(); openSplit(D,id); }));
   if(q('.abat')) q('.abat').addEventListener('click',()=>{ closePanel(); openAbate(D,id); });
   if(q('.abundo')) q('.abundo').addEventListener('click',()=>{ closePanel(); undoAbate(id); });
   if(q('.mrow')) q('.mrow').addEventListener('click',async()=>{ if(!confirm('Apagar este movimento escrito à mão?')) return; closePanel(); await delManual(id); render(); });
+}
+// a nota e os anexos, no detalhe do movimento (dados em notas.js; os ficheiros ficam no servidor)
+const fsize=n=>n<1048576?numFmt(Math.max(1,Math.round(n/1024)),0)+' KB':numFmt(n/1048576,1)+' MB';
+const delFiles=ids=>{ for(const id of ids) api('anexos/'+id,{method:'DELETE'}).catch(e=>console.warn('anexo',e)); };
+function notaFields(t){
+  return `<label class="fl">A minha nota<textarea class="nt" rows="3" maxlength="${Notas.MAX_TEXT}" placeholder="O que quiseres lembrar sobre este movimento">${esc(Notas.of(S.settings,t.id).text)}</textarea><span class="nst" role="status"></span></label>
+   <div class="fl">Anexos<div class="nfl"></div><div class="row" style="margin:4px 0 0"><button type="button" class="b nadd">${ico('plus')} Juntar ficheiros</button><input type="file" class="nin" multiple hidden><span style="font-size:12px">Fotos, PDF ou outros, até ${fsize(S.maxFile)} cada</span></div></div>`; }
+function bindNotas(pb,t){
+  const id=t.id, q=s=>pb.querySelector(s), ta=q('.nt'), st=q('.nst'), box=q('.nfl'), files=()=>Notas.of(S.settings,id).files; let dirty=false, changed=false, timer=null, open='';
+  // o texto entra logo nas definições e grava-se quando se para de escrever. Se falhar (os dados mudaram noutro sítio e a página
+  // releu-os), volta a entrar e tenta outra vez, mesmo com o painel já fechado
+  const flush=async again=>{ clearTimeout(timer); if(!dirty) return; dirty=false; changed=true; Notas.setText(S.settings,id,ta.value); st.textContent='A guardar…'; const ok=await saveSettings(); if(!ok){ dirty=true; if(again!==true) timer=setTimeout(flush,1500,true); } st.textContent=dirty?'Por guardar':'Guardada'; };
+  ta.addEventListener('input',()=>{ dirty=true; Notas.setText(S.settings,id,ta.value); st.textContent='Por guardar'; clearTimeout(timer); timer=setTimeout(flush,900); }); ta.addEventListener('change',flush);
+  onPanelClose=()=>{ flush(); if(changed) render(); };
+  const src=f=>`api/anexos/${f.id}?nome=${encodeURIComponent(f.name)}`;
+  const draw=()=>{ box.innerHTML=files().map(f=>{ const o=open===f.id, img=/^image\//.test(f.type), pdf=f.type==='application/pdf', see=img||pdf;
+      return `<button type="button" class="rdoc" data-id="${esc(f.id)}" ${see?`aria-expanded="${o}"`:''}><b>${esc(f.name)}</b><span class="mut">${fsize(f.size)}</span></button>${o||!see?`<div class="rview">${!o?'':img?`<img src="${esc(src(f))}" alt="${esc(f.name)}">`:`<div class="pdfv" data-id="${esc(f.id)}" data-src="${esc(src(f))}" role="document" aria-label="${esc(f.name)}"><div class="mut" style="padding:12px">A abrir o PDF…</div></div>`}<div class="row" style="margin:8px 0" data-id="${esc(f.id)}">${see&&!nativeApp()?`<a class="lk" href="${esc(src(f))}" target="_blank" rel="noopener">Abrir em ecrã inteiro</a>`:''}<button type="button" class="lk ndl">Descarregar</button><button type="button" class="lk ndel">Apagar anexo</button></div></div>`:''}`; }).join('');
+    box.querySelectorAll('.pdfv').forEach(drawPdf);
+    const on=(s,fn)=>box.querySelectorAll(s).forEach(b=>b.addEventListener('click',()=>{ const f=files().find(x=>x.id===(b.dataset.id||b.parentNode.dataset.id)); if(f) fn(f); }));
+    const get=async f=>{ try{ const r=await fetch(src(f),{credentials:'same-origin'}); if(!r.ok) throw new Error((await r.json()).error); download(f.name,await r.arrayBuffer(),f.type); }catch(e){ toast('Erro: '+e.message); } };
+    on('.rdoc',f=>{ if(!/^image\/|^application\/pdf$/.test(f.type)) return get(f); open=open===f.id?'':f.id; draw(); }); on('.ndl',get);
+    on('.ndel',async f=>{ if(!confirmBox(`Apagar «${f.name}»? O ficheiro sai do servidor.`)) return; Notas.remove(S.settings,id,f.id); changed=true; draw(); if(await saveSettings()) delFiles([f.id]); else draw(); }); };
+  const add=async L=>{ const b=q('.nadd'); if(b.disabled||!(L=[...L]).length) return; if(files().length+L.length>Notas.MAX_FILES) return toast(`Cada movimento leva até ${Notas.MAX_FILES} anexos`);
+    const big=L.find(f=>f.size>S.maxFile); if(big) return toast(`«${big.name}» é grande demais: o máximo são ${fsize(S.maxFile)}`);
+    const h=b.innerHTML, done=[]; b.disabled=true;
+    try{ for(const f of L){ b.textContent=L.length>1?`A enviar ${done.length+1} de ${L.length}…`:'A enviar…'; done.push({...await api('anexos',{method:'POST',raw:f}),name:(f.name||'anexo').slice(0,200),at:today()}); } }catch(e){ toast('Não consegui enviar o ficheiro: '+e.message); }
+    if(done.length){ changed=true; for(const f of done) Notas.add(S.settings,id,f); if(!await saveSettings()) delFiles(done.map(f=>f.id)); }
+    b.disabled=false; b.innerHTML=h; draw(); if(!pb.isConnected) render(); };
+  const inp=q('.nin'), z=q('.mdet'); q('.nadd').addEventListener('click',()=>inp.click()); inp.addEventListener('change',()=>{ add(inp.files); inp.value=''; });
+  z.addEventListener('dragover',e=>{ if([...e.dataTransfer.types].includes('Files')){ e.preventDefault(); z.classList.add('drop'); } }); z.addEventListener('dragleave',e=>{ if(!z.contains(e.relatedTarget)) z.classList.remove('drop'); });
+  z.addEventListener('drop',e=>{ z.classList.remove('drop'); if(e.dataTransfer.files.length){ e.preventDefault(); add(e.dataTransfer.files); } });
+  draw();
 }
 // símbolo do Yahoo: vazio = escolhido pelo ISIN (aparece em cinzento); escrito = fixo
 function symCell(p){ const it=S.mkt&&S.mkt.items&&S.mkt.items[p.isin], ov=yOver(p.isin), q=S.settings.quotes[p.isin], c=(it&&it.candidates)||[];
@@ -2066,7 +2101,7 @@ function vResult(sym){
 // PDF desenhado pela app (pdf.js): os browsers de telemóvel não mostram PDF dentro de uma página
 async function drawPdf(el){
   try{
-    const id=el.dataset.id, P=S.pdfs=S.pdfs||{}, lib=await pdfLib(); P[id]=P[id]||lib.getDocument({url:'api/company/pdf/'+id,useWorkerFetch:false,isEvalSupported:false}).promise.catch(e=>{ delete P[id]; throw e; });
+    const id=el.dataset.id, url=el.dataset.src||'api/company/pdf/'+id, P=S.pdfs=S.pdfs||{}, lib=await pdfLib(); P[id]=P[id]||lib.getDocument({url,useWorkerFetch:false,isEvalSupported:false}).promise.catch(e=>{ delete P[id]; throw e; });
     const pdf=await P[id], first=(await pdf.getPage(1)).getViewport({scale:1}); if(!el.isConnected) return; el.innerHTML='';
     const io=new IntersectionObserver(L=>L.forEach(async x=>{ if(!x.isIntersecting) return; const c=x.target; io.unobserve(c); try{ const pg=await pdf.getPage(+c.dataset.p), b=pg.getViewport({scale:1}), v=pg.getViewport({scale:Math.min(2,devicePixelRatio||1)*c.clientWidth/b.width}); c.style.aspectRatio=b.width+'/'+b.height; c.width=v.width; c.height=v.height; await pg.render({canvasContext:c.getContext('2d'),viewport:v}).promise; }catch(e){ console.warn('PDF',e); } }),{root:el,rootMargin:'600px'});
     for(let i=1;i<=pdf.numPages;i++){ const c=document.createElement('canvas'); c.dataset.p=i; c.style.aspectRatio=first.width+'/'+first.height; c.setAttribute('role','img'); c.setAttribute('aria-label',`Página ${i} de ${pdf.numPages}`); el.appendChild(c); io.observe(c); }
@@ -2574,9 +2609,9 @@ async function addManual(a,row,cat,kind){
   await saveBatch(b); await saveSettings();
 }
 async function delManual(id){
-  const b=S.batches[MANUAL_BATCH]; if(!b) return; b.rows=b.rows.filter(r=>r.id!==id); delete S.settings.overrides[id]; delete S.settings.splits[id]; delete S.settings.offsets[id]; TG.forget(S.settings,id); for(const [k,v] of Object.entries(S.settings.offsets)) if(v===id||(v&&v.a===id)) delete S.settings.offsets[k]; S.sel.delete(id);
+  const b=S.batches[MANUAL_BATCH]; if(!b) return; b.rows=b.rows.filter(r=>r.id!==id); delete S.settings.overrides[id]; delete S.settings.splits[id]; delete S.settings.offsets[id]; TG.forget(S.settings,id); const files=Notas.forget(S.settings,id); for(const [k,v] of Object.entries(S.settings.offsets)) if(v===id||(v&&v.a===id)) delete S.settings.offsets[k]; S.sel.delete(id);
   if(b.rows.length){ const ds=b.rows.map(r=>r.date).sort(); b.from=ds[0]; b.to=ds.at(-1); b.count=b.rows.length; await saveBatch(b); } else await delBatch(MANUAL_BATCH);
-  await saveSettings();
+  if(await saveSettings()) delFiles(files);
 }
 // cotações dos ativos e câmbios das moedas (Alpha Vantage, via servidor)
 async function refreshAccQuotes(){
@@ -2748,9 +2783,12 @@ function vQuotesCfg(){
   <div class="card"><h2>Cotações de outros ativos (Alpha Vantage)</h2><div class="mut" style="margin-bottom:8px">As posições da DEGIRO usam o Yahoo Finance e não precisam de chave. Para atualizar as cotações das contas de investimento com operações à mão (cripto, ouro, ações noutras corretoras) e os câmbios, cria uma chave grátis em alphavantage.co (o plano grátis permite 25 pedidos por dia) e cola-a aqui. A chave fica guardada no servidor, só para a tua conta. Se o administrador definiu <code>ALPHA_VANTAGE_KEY</code> no contentor, essa é usada quando aqui não houver nenhuma.</div>
    <div class="row"><input type="password" id="avk" value="${esc(S.settings.avKey||'')}" placeholder="Chave da API" autocomplete="off" style="min-width:240px"><button class="b pri" id="avsave">Guardar</button></div></div>`;
 }
+// uma cópia com mais do que isto em anexos já não cabe num texto do browser, que é como ela se lê ao restaurar
+const BK_MAX=300*1048576;
 function vData(D){
-  const nb=Object.keys(S.batches).length;
+  const F=Notas.files(S.settings), size=sum(F,f=>f.size||0), big=size>BK_MAX;
   return `<div class="card"><h2>Cópia de segurança</h2><div class="mut" style="margin-bottom:8px">Descarrega tudo o que é teu (importações, movimentos, categorias, regras, classificações, divisões, formatos, preços e cores) num ficheiro JSON. Também podes copiar a pasta de dados do contentor.<br>O ficheiro é compatível com a app <b>Finanças pessoais</b> do Claude: lá, em Definições › Cópia de segurança, exporta tudo e restaura aqui o ficheiro (ou ao contrário). Restaurar substitui todos os teus dados atuais.</div>
+   ${F.length?`<label class="tck" style="margin-bottom:8px"><input type="checkbox" id="bkfiles" ${big?'disabled':'checked'}> Incluir os anexos dos movimentos (${F.length===1?'1 ficheiro':F.length+' ficheiros'}, ${fsize(size)})</label>${big?'<div class="warn" style="margin-bottom:8px">Os anexos são grandes demais para irem na cópia. Para os guardar, copia a pasta de dados do contentor.</div>':''}`:''}
    <div class="row"><button class="b pri" id="bkexp">Descarregar cópia</button><label class="b" style="cursor:pointer">Restaurar cópia…<input type="file" id="bkfile" accept=".json,application/json" style="display:none"></label></div><div class="mut" id="bkmsg"></div></div>`;
 }
 function vWipe(D){
@@ -2831,10 +2869,13 @@ function bindExtra(D,on){
   on('#mkttest','click',testMkt); on('#mktlog','click',loadMktLog);
   on('#avsave','click',async()=>{ S.settings.avKey=$('#avk').value.trim(); await saveSettings(); toast('Chave guardada'); });
   // dados
-  on('#bkexp','click',async()=>{ try{ const j=await api('export'); download('mealheiro-copia-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(j),'application/json'); }catch(e){ toast('Erro: '+e.message); } });
+  on('#bkexp','click',async()=>{ try{ const c=$('#bkfiles'), r=await fetch('api/export'+(c&&c.checked?'?anexos=1':''),{credentials:'same-origin'}); if(!r.ok) throw new Error((await r.json()).error); download('mealheiro-copia-'+new Date().toISOString().slice(0,10)+'.json',await r[nativeApp()?'arrayBuffer':'blob'](),'application/json'); }catch(e){ toast('Erro: '+e.message); } });
   on('#bkfile','change',async e=>{ const file=e.target.files[0]; if(!file) return; const msg=$('#bkmsg');
     try{ const j=JSON.parse(await readText(file)); if(!j||typeof j!=='object'||!Array.isArray(j.batches)) throw new Error('não parece uma cópia do Mealheiro nem da app Finanças pessoais');
       if(!confirmBox('Restaurar substitui todos os teus dados atuais pelos da cópia ('+j.batches.length+' importações). Continuar?')) return;
+      // os anexos vão primeiro, um a um: se algum falhar, os dados atuais ainda estão como estavam
+      const files=j.ficheiros||{}, L=Notas.files(j.settings||{}).filter(f=>typeof files[f.id]==='string'); delete j.ficheiros;
+      for(let i=0;i<L.length;i++){ msg.textContent=`A enviar os anexos: ${i+1} de ${L.length}…`; await api('anexos/'+L[i].id,{method:'PUT',raw:Uint8Array.from(atob(files[L[i].id]),c=>c.charCodeAt(0))}); }
       msg.textContent='A restaurar…'; await api('restore',{method:'POST',body:j}); location.reload(); }catch(err){ msg.textContent='Erro: '+err.message; } });
   on('#wipe','click',async e=>{ const b=e.currentTarget; if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Tens a certeza? Carrega outra vez para apagar tudo'; return; } try{ await api('data',{method:'DELETE'}); location.reload(); }catch(err){ toast('Erro: '+err.message); } });
   // conta

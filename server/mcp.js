@@ -11,6 +11,7 @@ const P = require('../public/parsers.js');
 const R = require('./rules.js');
 const Tags = require('../public/tags.js');
 const Subs = require('../public/subs.js');
+const Notas = require('../public/notas.js');
 const Invest = require('../public/invest.js');
 const Fund = require('../public/fund.js');
 const Fire = require('../public/fire.js');
@@ -19,7 +20,7 @@ const Widget = require('./widget.js');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MANUAL_BATCH = 'b_manual';
-const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'irs', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs', 'invCash', 'ativos'];
+const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'irs', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs', 'invCash', 'ativos', 'notas'];
 
 class ToolError extends Error {}
 const fail = (msg) => { throw new ToolError(msg); };
@@ -67,7 +68,7 @@ const TOOLS = [
     inputSchema: S.obj({
       desde: S.str('Data inicial AAAA-MM-DD (inclusive).'), ate: S.str('Data final AAAA-MM-DD (inclusive).'),
       conta: S.str('Id ou nome da conta.'), categoria: S.str('Categoria.'), subcategoria: S.str('Subcategoria.'),
-      tipo: S.str(KIND_DESC), texto: S.str('Procura na descrição, contraparte e nota (sem distinguir maiúsculas nem acentos).'),
+      tipo: S.str(KIND_DESC), texto: S.str('Procura na descrição, contraparte, nota do banco, nota pessoal e nomes dos anexos (sem distinguir maiúsculas nem acentos).'),
       valor_min: S.num('Valor mínimo (com sinal).'), valor_max: S.num('Valor máximo (com sinal).'),
       sem_categoria: S.bool('Só os que estão em Outros › Sem categoria.'), etiqueta: S.str('Só os que têm esta etiqueta (nome ou «Grupo: Nome»).'), sem_etiqueta: S.str('Só os que não têm etiqueta deste grupo (nome do grupo, ex.: "Prioridade").'), ids: S.arr({ type: 'string' }, 'Só estes ids.'),
       limite: S.int('Máximo de movimentos a devolver (por omissão 200, até 2000).'), desde_indice: S.int('Saltar os primeiros N (paginação).'),
@@ -158,7 +159,7 @@ const TOOLS = [
       nota: S.str('Nota livre (porque o segues, por exemplo).'), alvo: S.num('Atalho para um só preço de compra fixo, na moeda do ativo: troca os alvos de compra que houver (0 apaga-os).'),
       alvos: S.arr({ type: 'object', properties: { tipo: { type: 'string', enum: ['compra', 'venda'] }, preco: { type: 'number' }, data: { type: 'string', description: 'Dia desse preço, AAAA-MM-DD (por omissão hoje).' }, cresce_pct_ano: { type: 'number', description: 'Quanto o alvo cresce por ano, em % (sem isto é fixo).' }, metrica: { type: 'string', enum: ['pe', 'pfcf', 'ps', 'dcf', 'iv'], description: 'Em vez de preco: P/E, preço / fluxo livre, preço / vendas, DCF ou valor intrínseco (iv), com as contas da empresa.' }, valor: { type: 'number', description: 'Com metrica: o múltiplo (ex.: 20) ou, no dcf e no iv, a % face ao valor (ex.: -20 = 20% abaixo).' } }, required: ['tipo'] }, 'Todos os preços-alvo do ativo (substitui os que houver; lista vazia apaga).') }, ['acao', 'simbolo']) },
   { name: 'exportar_dados', ro: true, title: 'Exportar cópia de segurança',
-    description: 'Cópia completa dos dados do utilizador (definições + importações), no mesmo formato que Definições › Dados e cópias › Descarregar cópia. Pode ser grande.',
+    description: 'Cópia completa dos dados do utilizador (definições + importações), no mesmo formato que Definições › Dados e cópias › Descarregar cópia. Não traz os ficheiros anexados aos movimentos, só a lista deles: para os guardar, o utilizador descarrega a cópia na app. Pode ser grande.',
     inputSchema: S.obj({}) },
   // ---------- escrita ----------
   { name: 'classificar_movimentos', title: 'Classificar movimentos',
@@ -191,10 +192,13 @@ const TOOLS = [
     inputSchema: S.obj({ conta: S.str('Id ou nome da conta (tem de existir: ver listar_contas).'),
       movimentos: S.arr(S.obj({ data: S.str('AAAA-MM-DD'), descricao: S.str(''), valor: S.num('Com sinal: negativo = saída'), categoria: S.str(''), subcategoria: S.str(''), tipo: S.str(KIND_DESC) }, ['data', 'descricao', 'valor']), 'Movimentos.') }, ['conta', 'movimentos']) },
   { name: 'editar_movimento', title: 'Editar um movimento',
-    description: 'Muda a data, descrição, valor, contraparte ou nota de um movimento (importado ou à mão). Para a categoria usa classificar_movimentos.',
-    inputSchema: S.obj({ id: S.str('Id do movimento.'), data: S.str('AAAA-MM-DD'), descricao: S.str(''), valor: S.num('Com sinal, na moeda da conta'), contraparte: S.str(''), nota: S.str('') }, ['id']) },
+    description: 'Muda a data, descrição, valor, contraparte ou nota de um movimento (importado ou à mão). «nota» é a do extrato, que as regras usam; «nota_pessoal» é a que o utilizador escreve na app (vazia apaga-a). Para a categoria usa classificar_movimentos.',
+    inputSchema: S.obj({ id: S.str('Id do movimento.'), data: S.str('AAAA-MM-DD'), descricao: S.str(''), valor: S.num('Com sinal, na moeda da conta'), contraparte: S.str(''), nota: S.str(''), nota_pessoal: S.str('Até 5000 caracteres.') }, ['id']) },
+  { name: 'gerir_anexos', title: 'Juntar ou tirar um anexo de um movimento',
+    description: 'Junta um ficheiro (recibo, fatura, foto) a um movimento, ou tira um que lá está (e apaga-o do servidor). Os anexos de cada movimento, com os ids, vêm em listar_movimentos.',
+    inputSchema: S.obj({ id: S.str('Id do movimento.'), nome: S.str('Nome do ficheiro, com extensão (ex.: "fatura.pdf").'), base64: S.str('Conteúdo do ficheiro em base64.'), remover: S.str('Id do anexo a tirar.') }, ['id']) },
   { name: 'apagar_movimentos', title: 'Apagar movimentos', destructive: true,
-    description: 'Apaga movimentos pelo id (de qualquer importação), com as suas classificações, divisões e abates. Atenção: um movimento importado volta se o mesmo extrato for importado de novo.',
+    description: 'Apaga movimentos pelo id (de qualquer importação), com as suas classificações, divisões, abates, notas e anexos. Atenção: um movimento importado volta se o mesmo extrato for importado de novo.',
     inputSchema: S.obj({ ids: S.arr({ type: 'string' }, 'Ids dos movimentos.') }, ['ids']) },
   { name: 'importar_extrato', title: 'Importar um extrato',
     description: 'Importa um extrato CSV ou Excel (.xlsx), como o separador Importar: tenta os formatos personalizados (pelo texto de deteção), as Transações e o Extrato de conta da DEGIRO (CSV ou Excel) e o Excel do Crédito Agrícola. ' +
@@ -225,7 +229,7 @@ const TOOLS = [
       'Operações: definir (põe o valor no caminho), juntar (junta as chaves de um objeto ao que lá está), acrescentar (acrescenta a uma lista), remover (apaga a chave ou o elemento da lista). Para categorias e regras prefere as ferramentas próprias.',
     inputSchema: S.obj({ caminho: S.str('Caminho separado por pontos, ex.: "accounts.2.name", "trades", "fx.USD".'), operacao: S.str('definir, juntar, acrescentar ou remover'), valor: { description: 'Valor JSON (não é preciso para remover).' } }, ['caminho', 'operacao']) },
   { name: 'restaurar_copia', title: 'Restaurar cópia de segurança', destructive: true,
-    description: 'Substitui TODOS os dados do utilizador pelos de uma cópia (formato de exportar_dados ou de Descarregar cópia). Não há volta atrás: exporta antes. Exige confirmar=true.',
+    description: 'Substitui TODOS os dados do utilizador pelos de uma cópia (formato de exportar_dados ou de Descarregar cópia). Não há volta atrás: exporta antes. Os anexos que a cópia não refere são apagados do servidor. Exige confirmar=true.',
     inputSchema: S.obj({ copia: S.obj({}, null, 'Objeto { settings, batches } da cópia.'), confirmar: S.bool('Tem de ser true.') }, ['copia', 'confirmar']) },
 ];
 
@@ -298,13 +302,14 @@ function create(ctx) {
       && (!a.tipo || t.kind === a.tipo) && (a.valor_min == null || t.amount >= a.valor_min) && (a.valor_max == null || t.amount <= a.valor_max)
       && (!a.sem_categoria || (t.category === R.OUT && t.sub === R.NOCAT)) && (!ids || ids.has(t.id))
       && (!tag || Tags.ofMov(st, t, tag.g, ownParts(t)).ids.includes(tag.t.id)) && (!noTag || (Tags.applies(noTag, t.kind) && !Tags.ofMov(st, t, noTag, ownParts(t)).ids.length))
-      && (!q || R.norm([t.desc, t.counterparty, t.memo].filter(Boolean).join(' ')).includes(q)));
+      && (!q || R.norm([t.desc, t.counterparty, t.memo, Notas.search(st, t.id)].filter(Boolean).join(' ')).includes(q)));
   }
   const outMov = (st, t) => {
     const o = { id: t.id, data: t.date, descricao: t.desc || '', valor: t.amount, conta: t.account || null, conta_id: t.acc || null, categoria: t.category, subcategoria: t.sub || '', tipo: t.kind, classificacao: t.how };
     if (t.ccy) { o.moeda = t.ccy; o.valor_moeda_conta = t.amountOrig; }
     if (t.balance != null) o.saldo = t.balance;
     if (t.counterparty) o.contraparte = t.counterparty; if (t.memo) o.nota = t.memo;
+    const n = Notas.of(st, t.id); if (n.text) o.nota_pessoal = n.text; if (n.files.length) o.anexos = n.files.map(f => ({ id: f.id, nome: f.name, tipo: f.type, bytes: f.size }));
     if (t.parts) o.divisao = t.parts.map(p => ({ categoria: p.category, subcategoria: p.sub, valor: p.amount }));
     const tg = outTags(st, t); if (tg.length) o.etiquetas = tg;
     if (t.src === 'manual') o.a_mao = true; o.importacao = t.batch;
@@ -817,7 +822,20 @@ function create(ctx) {
       if (a.valor !== undefined) { r.amount = round2(+a.valor); r.balance = null; }
       if (a.contraparte !== undefined) r.counterparty = String(a.contraparte); if (a.nota !== undefined) r.memo = String(a.nota); row = r; }
       await saveBatch(u, b); }
-    return { ok: true, movimento: row, ...(a.valor !== undefined && d.st.splits && d.st.splits[a.id] ? { aviso: 'Este movimento tem uma divisão: confirma que as partes ainda somam o valor novo (dividir_movimento).' } : {}) };
+    if (a.nota_pessoal !== undefined) { need(d); Notas.setText(d.st, a.id, a.nota_pessoal); await saveSettings(u, d.st); }
+    return { ok: true, movimento: row, ...(a.nota_pessoal !== undefined ? { nota_pessoal: Notas.of(d.st, a.id).text } : {}), ...(a.valor !== undefined && d.st.splits && d.st.splits[a.id] ? { aviso: 'Este movimento tem uma divisão: confirma que as partes ainda somam o valor novo (dividir_movimento).' } : {}) };
+  };
+  H.gerir_anexos = async (u, a) => {
+    const d = await load(u); need(d); if (!d.batches.some(b => (b.rows || []).some(r => r.id === a.id))) fail('Movimento não encontrado');
+    const list = () => Notas.of(d.st, a.id).files.map(f => ({ id: f.id, nome: f.name, tipo: f.type, bytes: f.size }));
+    if (a.remover) {
+      if (!Notas.of(d.st, a.id).files.some(f => f.id === a.remover)) fail('Esse anexo não está neste movimento');
+      Notas.remove(d.st, a.id, a.remover); await saveSettings(u, d.st); await ctx.anexos().del(u.id, a.remover); return { ok: true, anexos: list() };
+    }
+    const name = String(a.nome || '').trim().slice(0, 200); if (!name || !a.base64) fail('Indica o nome e o conteúdo (base64) do ficheiro, ou o id do anexo a remover');
+    if (Notas.of(d.st, a.id).files.length >= Notas.MAX_FILES) fail(`Cada movimento leva até ${Notas.MAX_FILES} anexos`);
+    const f = await ctx.anexos().put(u.id, Buffer.from(String(a.base64), 'base64'));
+    Notas.add(d.st, a.id, { ...f, name, at: new Date().toISOString().slice(0, 10) }); await saveSettings(u, d.st); return { ok: true, anexos: list() };
   };
   H.apagar_movimentos = async (u, a) => {
     const d = await load(u), ids = new Set((a.ids || []).map(String)); if (!ids.size) fail('Indica os ids');
@@ -828,10 +846,10 @@ function create(ctx) {
       if (b.rows.length) await saveBatch(u, b); else await delBatch(u, b.id);
     }
     if (d.raw) {
-      const st = ensureObjs(d.st);
-      for (const id of found) { delete st.overrides[id]; delete st.splits[id]; delete st.offsets[id]; Tags.forget(st, id); }
+      const st = ensureObjs(d.st), files = [];
+      for (const id of found) { files.push(...Notas.forget(st, id)); delete st.overrides[id]; delete st.splits[id]; delete st.offsets[id]; Tags.forget(st, id); }
       for (const [k, v] of Object.entries(st.offsets)) if (found.has(v) || (v && found.has(v.a))) delete st.offsets[k];
-      await saveSettings(u, st);
+      await saveSettings(u, st); for (const f of files) await ctx.anexos().del(u.id, f);
     }
     return { ok: true, apagados: n, nao_encontrados: [...ids].filter(id => !found.has(id)) };
   };
