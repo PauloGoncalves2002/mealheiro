@@ -10,6 +10,13 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.50.1 — 2026-12-24
+
+- **Valor intrínseco disparatado em algumas empresas.** A McDonald's, por exemplo, entrega à SEC o número de ações em milhões, e a app lia-o como
+  unidades: o valor intrínseco, o DCF e os múltiplos (menos o P/E) saíam errados. A app passa a confirmar o número de ações com o lucro e o lucro
+  por ação, e corrige-o. Os alvos e avisos por DCF, valor intrínseco, fluxo livre ou vendas dessas empresas também ficam certos.
+- As contas de cada empresa são pedidas outra vez à SEC, uma vez.
+
 ## 0.50.0 — 2026-12-24
 
 - **Lista dos Ativos nova**, em Investimentos › Ativos:

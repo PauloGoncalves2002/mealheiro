@@ -7,7 +7,7 @@ const fsp = require('node:fs/promises');
 const Fund = require('../public/fund.js');
 const Seg = require('./segmentos.js');
 
-const V = 3, DV = 1, SV = 1, MAX_FILE = 40e6, DAY = 864e5, TICKER_RE = /^[A-Z0-9][A-Z0-9.-]{0,9}$/;
+const V = 4, DV = 1, SV = 1, MAX_FILE = 40e6, DAY = 864e5, TICKER_RE = /^[A-Z0-9][A-Z0-9.-]{0,9}$/;
 const FILE_RE = /^\w[\w.-]*\.(html?|txt|pdf|jpe?g|png|gif)$/i;
 class SecError extends Error { constructor(msg, status = 502, extra) { super(msg); this.status = status; Object.assign(this, extra); } }
 

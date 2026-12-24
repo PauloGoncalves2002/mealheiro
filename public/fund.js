@@ -112,9 +112,19 @@
       r.q = q; r.y = yr ? yr.y : lastY ? lastY.y + 1 : fyOf(end); outOf(r, ['ni', 'rev'].map(k => quarter(k, end)));
       for (const k of [...Object.keys(FLOW), ...DATED]) { const x = quarter(k, end); r[k] = x ? x.v : null; if (x && DATED.includes(k)) r[k + 'F'] = x.filed; }
       return finish(r); }).filter(r => r.rev != null || r.ni != null);
+    for (const L of [annual, quarters]) fixShares(L);
     let form = '', filed = ''; for (const c of [...FLOW.ni, 'Assets']) { const f = find(c); if (f) for (const L of Object.values(f.units || {})) for (const x of L) if (ANNUAL.test(x.form || '') && (x.filed || '') >= filed) { filed = x.filed; form = x.form.replace(/\/A$/, ''); } }
     return annual.length ? { name: j.entityName || '', ccy, form, annual, quarters } : null;
   };
+
+  // Há empresas (a McDonald's, desde 2021) que entregam o número de ações em milhares ou em milhões, como se fossem unidades. O lucro a
+  // dividir pelo lucro por ação diz quantas são: se a diferença for de mil vezes ou mais, acerta-se. Nos períodos em que não dá para
+  // saber (sem lucro por ação), compara-se com o período certo mais próximo.
+  function fixShares(L) {
+    const off = q => (q > 0 ? Math.pow(1000, Math.round(Math.log10(q) / 3)) : 1), sure = r => r.sh > 0 && r.ni * r.eps > 0;
+    for (const r of L) if (sure(r)) r.sh *= off(r.ni / r.eps / r.sh);
+    L.forEach((r, i) => { if (r.sh > 0 && !sure(r)) { const o = L.filter(sure).sort((a, b) => Math.abs(L.indexOf(a) - i) - Math.abs(L.indexOf(b) - i))[0]; if (o) r.sh *= off(o.sh / r.sh); } if (r.shb > 0 && r.sh > 0) r.shb *= off(r.sh / r.shb); });
+  }
 
   // trimestre fiscal que acabou antes de uma data. fye: último dia do ano fiscal, «MMDD», como a SEC o dá
   F.quarterBefore = function (date, fye) {
