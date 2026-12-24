@@ -14,11 +14,12 @@ const Subs = require('../public/subs.js');
 const Invest = require('../public/invest.js');
 const Fund = require('../public/fund.js');
 const Fire = require('../public/fire.js');
+const Irs = require('../public/irs.js');
 const Widget = require('./widget.js');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MANUAL_BATCH = 'b_manual';
-const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs', 'invCash'];
+const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'irs', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs', 'invCash'];
 
 class ToolError extends Error {}
 const fail = (msg) => { throw new ToolError(msg); };
@@ -144,6 +145,10 @@ const TOOLS = [
     inputSchema: S.obj({ avancada: S.bool('Versão avançada: impostos, pensão, custos e probabilidade (por omissão, a que está escolhida na app; true se deres algum argumento só dela).'), ano_nascimento: S.int('Ano de nascimento.'), investido: S.num('Capital já investido.'), investe_por_mes: S.num('Quanto investe por mês.'), gasta_por_mes: S.num('Quanto vai gastar por mês depois de parar.'),
       parar_aos: S.num('Avançada: idade em que quer parar (devolve quanto investir por mês).'), outros_rendimentos_mes: S.num('Avançada: rendas ou trabalho parcial depois de parar.'), pensao_mes: S.num('Avançada: pensão por mês.'), idade_pensao: S.num('Avançada: idade da pensão.'), tipo: S.str('fire (clássico), lean, fat, barista ou coast. Por omissão, o escolhido na app.'), ganho_tempo_parcial_mes: S.num('Barista: quanto ganha por mês a tempo parcial.'), rentabilidade: S.num('Rentabilidade anual até parar. Por omissão, a TIR da carteira (com pelo menos um ano) ou 7.'), rentabilidade_depois: S.num('Avançada: rentabilidade anual depois de parar.'),
       custos: S.num('Avançada: custos anuais dos fundos.'), inflacao: S.num('Avançada: inflação anual.'), taxa_levantamento: S.num('Avançada: taxa de levantamento anual.'), imposto: S.num('Avançada: imposto sobre os ganhos.'), idade_final: S.num('Avançada: até que idade o dinheiro tem de durar.') }) },
+  { name: 'calculadora_irs', ro: true, title: 'IRS dos investimentos (Portugal)',
+    description: 'Imposto sobre mais-valias, dividendos e juros de um ano e as linhas para a declaração (anexo J, quadros 8 A e 9.2 A; anexo G nas empresas portuguesas), com as mesmas contas que Investimentos › Ferramentas › IRS. Com o rendimento bruto do trabalho, compara os 28% com o englobamento e estima o acerto final. Usa o que o utilizador guardou na app; os argumentos servem para simular e não ficam guardados. É uma estimativa.',
+    inputSchema: S.obj({ ano: S.int('Ano dos rendimentos (por omissão, o que está por declarar).'), rendimento_bruto: S.num('Rendimento bruto do trabalho no ano.'), irs_retido: S.num('IRS já retido no ano.'), seguranca_social: S.num('Descontos para a Segurança Social (por omissão, 11%).'), irs_jovem_ano: S.int('Ano de IRS Jovem, de 1 a 10 (0 = não tem).'), perdas_anteriores: S.num('Perdas englobadas nos últimos cinco anos, por descontar.'),
+      despesas_gerais: S.num('Despesas gerais familiares do ano.'), saude: S.num('Despesas de saúde.'), educacao: S.num('Despesas de educação.'), rendas: S.num('Rendas da casa.'), outras_deducoes: S.num('Outras deduções à coleta, já calculadas.') }) },
   { name: 'watchlist', ro: true, title: 'Ver a watchlist de investimentos',
     description: 'Ativos que o utilizador segue sem os ter (ações, ETF, índices, cripto, câmbios), com o último preço do Yahoo Finance na moeda do ativo e a variação no dia, num mês, no ano (YTD), num ano e em 5 anos, o mínimo e máximo de 52 semanas, os preços-alvo de compra e de venda e a variação desde que foi acrescentado.',
     inputSchema: S.obj({ atualizar: S.bool('Pedir preços novos ao Yahoo em vez de usar a cache (no máximo a cada 10 minutos).') }) },
@@ -656,6 +661,21 @@ function create(ctx) {
       ...(X.scenarios ? { cenarios: X.scenarios.map(c => ({ nome: c.l, rentabilidade: c.ret, capital_preciso: r2(c.target), pode_parar_em: quando(c.k) })) } : {}),
       ...(X.usual !== undefined ? { aviso: `${p.ret}% por ano durante décadas é muito otimista. Com ${Fire.SIMPLE.ret}%, a data seria ${quando(X.usual)}.` } : {}),
       notas: 'tipos: fire = parar e viver só dos investimentos; lean = 70% dos gastos; fat = 150%; barista = trabalho a tempo parcial até à idade da pensão; coast = deixar de investir e só trabalhar para as despesas até à idade da pensão. Estimativa em dinheiro de hoje, com pressupostos fixos; não é aconselhamento financeiro. pode_parar_em nulo = não chega lá em 70 anos.' };
+  };
+  const IRS_ARGS = { rendimento_bruto: 'gross', irs_retido: 'ret', seguranca_social: 'ss', irs_jovem_ano: 'jovem', perdas_anteriores: 'losses', despesas_gerais: 'geral', saude: 'saude', educacao: 'educ', rendas: 'renda', outras_deducoes: 'outras' };
+  H.calculadora_irs = async (u, a) => {
+    const d = await load(u), st = d.st, hoje = new Date().toISOString().slice(0, 10), dg = dgRows(d.batches), movs = R.movements(st, d.batches);
+    if (R.baseCcy(st) !== 'EUR') fail('A declaração é em euros: a moeda base tem de ser EUR.');
+    const Y = Irs.years(st, dg, movs, hoje), ano = a.ano != null ? +a.ano : Irs.defaultYear(Y, hoje); if (!(Number.isInteger(ano) && ano >= Irs.FIRST && ano <= +hoje.slice(0, 4))) fail(`ano tem de estar entre ${Irs.FIRST} e ${hoje.slice(0, 4)}.`);
+    const s = JSON.parse(JSON.stringify(st.irs || {})), v = { ...((s.y || {})[ano] || {}) };
+    for (const [nome, k] of Object.entries(IRS_ARGS)) if (a[nome] != null) { const [lo, hi] = Irs.LIMITS[k]; if (typeof a[nome] !== 'number' || !(a[nome] >= lo && a[nome] <= hi)) fail(`«${nome}» tem de ser um número entre ${lo} e ${hi}`); v[k] = a[nome]; }
+    s.y = { ...s.y, [ano]: v }; const X = Irs.run(st, dg, movs, ano, s), num = c => (Irs.COUNTRIES[c] || [null])[0];
+    const AV = { rules: 'As regras deste ano ainda não estão na app: usa as de ' + X.rules.from, uncovered: 'Falta a compra; tudo conta como lucro', noprice: 'Falta o preço de alguma operação', free: 'Título recebido sem custo; confirmar o valor de aquisição', fx: 'Convertido com o câmbio atual, não com o do dia', adr: 'ADR: confirmar o país da empresa', country: 'País por confirmar', haven: 'Regime fiscal mais favorável: pode pagar 35% e as perdas podem não contar', lost: 'Imposto retido acima do limite da convenção; o excesso não se recupera em Portugal', crypto: 'Vendas de cripto ou metais fora destas contas' };
+    const op = o => ({ englobar_mais_valias: o.gE, englobar_dividendos: o.dE, imposto_dos_investimentos: o.invest, ...(X.has ? { imposto_total: o.total, acerto_final: o.balance } : {}) });
+    return { ano, regras_de: X.rules.from, mais_valias: { resultado: X.rawGains, que_conta: X.gains, com_menos_de_365_dias: X.shortNet }, dividendos_e_juros: { bruto: X.div, imposto_no_estrangeiro: X.foreignTax, recupera_em_portugal: X.credit }, melhor_opcao: op(X.best), ...(X.has ? { opcoes: X.options.map(op) } : { nota_englobamento: 'Indica rendimento_bruto para comparar com o englobamento.' }),
+      vendas: X.sales.map(x => ({ titulo: x.name, isin: x.isin || null, anexo: x.annex, quadro: x.annex === 'G' ? '9' : '9.2 A', pais_fonte: num(x.country), codigo: x.code, venda: x.sell, realizacao: x.sellVal, compra: x.buy, aquisicao: x.buyVal, despesas: x.fees, coeficiente: x.coef, exclusao_pct: x.exc, lucro: x.gain, conta: x.net })),
+      rendimentos_quadro_8A: X.income.filter(x => !x.pt).map(x => ({ codigo: x.code, pais_fonte: num(x.country), bruto: x.gross, imposto_no_estrangeiro: x.tax, recupera: x.credit, titulos: x.titles })), pais_contraparte: X.cp,
+      avisos: X.warnings.map(w => AV[w.id] + (w.names ? ': ' + w.names.join(', ') : '') + '.'), notas: 'acerto_final positivo = a pagar, negativo = a receber. Para quem entrega sozinho, sem dependentes, no continente. A conta na corretora estrangeira declara-se no quadro 11 do anexo J. Estimativa, não é aconselhamento fiscal: confirmar na simulação do Portal das Finanças.' };
   };
   H.dividendos = async (u, a) => {
     const d = await load(u), st = d.st, V = Invest.dividends(R.movements(st, d.batches), { accs: accIdsOf(st, a.conta) });

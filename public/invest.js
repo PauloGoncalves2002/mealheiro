@@ -266,7 +266,7 @@
   };
   const RE_TAX = /imposto|reten[cç]|withholding|dividend ?tax|tax\b|steuer|belasting|ritenuta|retenue/i;
   // dividendos a partir dos movimentos das contas: bruto (Investimentos › Dividendos), impostos retidos (das linhas
-  // da corretora com ISIN) e líquido, por ano, por mês, por título e linha a linha.
+  // da corretora com ISIN, menos o que a corretora devolveu em correções) e líquido, por ano, por mês, por título e linha a linha.
   //   movs: [{date, amount, category, sub, desc, isin, product, acc}]
   I.dividends = function (movs, opt) {
     const accs = opt && opt.accs ? new Set(opt.accs) : null, L = [];
@@ -275,7 +275,7 @@
       const parts = t.parts && t.parts.length ? t.parts : [{ category: t.category, sub: t.sub, amount: t.amount }];
       const div = parts.filter(p => p.sub === 'Dividendos').reduce((s, p) => s + p.amount, 0);
       if (div) L.push({ date: t.date, gross: div, tax: 0, name: t.product || t.desc || '', isin: t.isin || '', acc: t.acc });
-      else if (t.isin && t.amount < 0 && RE_TAX.test(t.desc || '')) L.push({ date: t.date, gross: 0, tax: t.amount, name: t.product || t.desc || '', isin: t.isin, acc: t.acc });
+      else if (t.isin && t.amount && RE_TAX.test(t.desc || '')) L.push({ date: t.date, gross: 0, tax: t.amount, name: t.product || t.desc || '', isin: t.isin, acc: t.acc });
     }
     L.sort((a, b) => b.date.localeCompare(a.date));
     const byYear = {}, byMonth = {}, byTitle = {};

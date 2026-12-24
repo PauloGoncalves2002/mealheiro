@@ -623,7 +623,7 @@ async function apiCall(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs','invCash'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','irs','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs','invCash'];
 async function initDb(){
   try{
     const st=await api('state');
@@ -1392,7 +1392,7 @@ function vPat(D){
 }
 // ---------- Investimentos: três abas ----------
 // Carteira (Resumo, Desempenho, Dividendos e Operações de todas as contas de investimento, com filtro de conta),
-// Ativos (o que se tem, o que se segue e o que já se vendeu, e a página de cada um) e Ferramentas (Super Gráfico, Super Tabela e a calculadora FIRE)
+// Ativos (o que se tem, o que se segue e o que já se vendeu, e a página de cada um) e Ferramentas (Super Gráfico, Super Tabela, a calculadora FIRE e o IRS)
 function aggTimeline(D,ws){ const Ps=ws.map(w=>invTimeline(D,w)).filter(P=>P.length); if(Ps.length<2) return Ps[0]||[];
   const ds=[...new Set(Ps.flatMap(P=>P.map(x=>x.d)))].sort(), ix=Ps.map(()=>-1);
   return ds.map(d=>{ const o={d,real:0,cost:0,val:0,missing:0,by:{}}; Ps.forEach((P,i)=>{ while(ix[i]+1<P.length&&P[ix[i]+1].d<=d) ix[i]++; const g=ix[i]>=0?P[ix[i]]:null; if(!g) return; o.real+=g.real; o.cost+=g.cost; o.val+=g.val; o.missing+=g.missing||0; Object.assign(o.by,g.by); }); o.unreal=o.val-o.cost; return o; }); }
@@ -1404,7 +1404,7 @@ function invOps(D,ws,key){ const out=[];
 function opsTable(L){ return L.length?`<div class="tw"><table><thead><tr><th>Data</th><th>Título</th><th>Conta</th><th>Operação</th><th class="n">Quantidade</th><th class="n">Preço</th><th class="n">Total</th></tr></thead><tbody>
   ${L.map(o=>`<tr><td>${fdate(o.date)}</td><td><button type="button" class="mopen tgo" data-k="${esc(o.key)}">${esc(o.name.slice(0,40))}</button></td><td>${esc(o.acc.name)}</td><td><span class="pill">${o.qty>0?'Compra':'Venda'}</span>${o.note?` <span class="mut">${esc(o.note)}</span>`:''}</td><td class="n">${numFmt(Math.abs(o.qty),6)}</td><td class="n">${o.price!=null?money(o.price,o.ccy):'–'}</td><td class="n ${o.total!=null?cls(o.total):''}">${o.total!=null?money(o.total,o.tccy):'–'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="mut">Sem operações.</div>'; }
 function vInvs(D){
-  const sec=S.sec.invs||'geral'; if(sec==='fire') return ferrNav('fire')+vFire(D); if(sec==='super') return ferrNav('super')+vSuper(D); if(sec==='graf') return ferrNav('graf')+vGraf(D); if(sec.startsWith('s:')) return vSeguido(sec.slice(2));
+  const sec=S.sec.invs||'geral'; if(sec==='fire') return ferrNav('fire')+vFire(D); if(sec==='irs') return ferrNav('irs')+vIrs(D); if(sec==='super') return ferrNav('super')+vSuper(D); if(sec==='graf') return ferrNav('graf')+vGraf(D); if(sec.startsWith('s:')) return vSeguido(sec.slice(2));
   const accs=invAccs(), ws=accs.map(a=>D.wallet.find(w=>w.a.id===a.id)).filter(Boolean);
   if(sec==='ativos') return vAtivos(D,ws);
   if(!ws.length) return emptyBox('Ainda sem contas de investimento','Importa as transações da DEGIRO ou cria uma conta de investimento no Património para registares operações à mão.','#goimp Importar');
@@ -1622,6 +1622,95 @@ function bindFire(D,on){
   on('#freset','click',()=>save({...fireSt(),v:{}}));
   // o resultado é redesenhado enquanto se escreve: os cliques apanham-se no contentor
   on('#fireout','click',e=>{ const b=e.target.closest('button'); if(!b) return; if(b.id==='fusual') save(put(fireSt(),{k:'ret',v:Fire.SIMPLE.ret})); else if(b.dataset.ty) save({...fireSt(),type:b.dataset.ty}); });
+}
+// ---------- Ferramentas › IRS ----------
+// Imposto sobre os investimentos e o que escrever na declaração (contas em irs.js, as mesmas do MCP). Fica guardado, em
+// S.settings.irs, só o que a pessoa escreveu: { cp: país da contraparte, titles: { título: {c: país, k: código} }, y: { ano: {campo: valor} } }
+const irsSt=()=>{ const s=S.settings.irs; return s&&typeof s==='object'?JSON.parse(JSON.stringify(s)):{}; };
+const irsMovs=D=>invMovs(D);
+function irsYear(D){ const Y=Irs.years(S.settings,D.dg,irsMovs(D),today()); return {Y,y:Y.includes(S.irsY)?S.irsY:Irs.defaultYear(Y,today())}; }
+// [campo, nome, ajuda]
+const IRS_WORK=[['gross','Rendimento bruto do ano','Antes de descontos, com subsídios. Está na declaração anual da tua entidade patronal.'],['ret','IRS já descontado no ano','A retenção na fonte.'],['ss','Segurança Social descontada','Vazio, conta 11% do bruto.']];
+const IRS_DED=[['geral','Despesas gerais familiares','Com 715 € chegas ao máximo, 250 €.'],['saude','Saúde','Deduz 15%, até 1000 €.'],['educ','Educação','Deduz 30%, até 800 €.'],['renda','Rendas da casa','Só com contrato nas Finanças. Deduz 15%.'],['outras','Outras deduções','O valor já calculado: IVA das faturas, PPR e donativos.']];
+const irsField=([k,l,h],v,spent)=>`<div class="ff"><label for="ii-${k}">${l}</label><div class="fin"><input id="ii-${k}" class="ii" data-k="${k}" inputmode="decimal" autocomplete="off" value="${v[k]!=null?esc(numFmt(v[k],2)):''}" aria-describedby="in-${k}"><span>€</span></div><small id="in-${k}">${h}${spent&&spent[k]>0&&v[k]==null?` <button type="button" class="lk iuse" data-k="${k}" data-v="${spent[k]}">Usar <span class="fval">${money(spent[k],'EUR')}</span> dos teus movimentos</button>`:''}</small></div>`;
+function vIrs(D){
+  const {Y,y}=irsYear(D), s=irsSt(), movs=irsMovs(D), v=(s.y||{})[y]||{}, sp=Irs.spent(movs,y), r=BASE()==='EUR'?Irs.run(S.settings,D.dg,movs,y,s):null;
+  const head=pageHead('IRS',{sub:`O imposto dos teus investimentos e o que escrever na declaração. Rendimentos de ${y}, a declarar de abril a junho de ${y+1}.`,act:Y.length>1?seg('Ano',Y.map(x=>[String(x),String(x)]),String(y),'iyear'):''});
+  if(BASE()!=='EUR') return head+emptyBox('A moeda base tem de ser o euro','A declaração é em euros. Muda a moeda base em Definições › Moeda e câmbios.','');
+  return head+`<div class="cols firec irsc"><div class="card ffs"><div class="ch"><h2>O resto do teu IRS</h2>${Object.keys(v).length?'<button type="button" class="lk" id="ireset">Limpar</button>':''}</div>
+    <div class="mut hint" style="margin:0 0 12px">Opcional. Serve para saber se englobar compensa e quanto recebes ou pagas no fim.</div>
+    ${IRS_WORK.map(f=>irsField(f,v)).join('')}
+    <div class="ff"><label for="ii-jovem">IRS Jovem</label><select id="ii-jovem" class="ijov" style="width:100%"><option value="0">Não tenho</option>${Irs.JOVEM.slice(1).map((p,i)=>`<option value="${i+1}" ${v.jovem===i+1?'selected':''}>${i+1}.º ano: ${p}% isento</option>`).join('')}</select><small>Até aos 35 anos, contado desde o primeiro ano em que trabalhaste.</small></div>
+    ${irsField(['losses','Perdas de anos anteriores','Só as que englobaste nos últimos cinco anos. Contam se voltares a englobar.'],v)}
+    <details class="fgrp" data-g="irs" ${S.irsDed??innerWidth>900?'open':''}><summary>Despesas que descontam${ico('down')}</summary><div class="mut hint" style="margin:0 0 12px">Usa os valores do e-Fatura: só contam as faturas com o teu NIF.</div>${IRS_DED.map(f=>irsField(f,v,sp)).join('')}</details></div>
+   <div id="irsout">${irsOut(r)}</div></div><div id="irslin">${irsLines(r)}</div>`;
+}
+const irsC=c=>(Irs.COUNTRIES[c]||[])[1]||c||'?', irsN=c=>(Irs.COUNTRIES[c]||['?'])[0];
+function irsWarn(w){
+  const n=w.names?esc(w.names.slice(0,4).join(', ')+(w.names.length>4?` e mais ${w.names.length-4}`:'')):'';
+  return {rules:`As regras deste ano ainda não estão na app. As contas usam as de ${w.year}.`,
+    uncovered:`<b>Falta a compra</b> de ${n}. Importa as transações da corretora desde o início: sem a compra, tudo o que recebeste conta como lucro.`,
+    noprice:`<b>Falta um preço</b> nas operações de ${n}, e o lucro está mal calculado.`,
+    free:`<b>Recebeste sem pagar</b> ${n} (uma cisão, por exemplo). Aqui custou 0 €. Pode haver um valor de compra a declarar, que baixa o imposto.`,
+    fx:`${n}: as operações foram convertidas com o câmbio de hoje. A declaração pede o do dia de cada operação.`,
+    adr:`<b>Confirma o país</b> de ${n}. É um certificado americano de uma empresa de outro país, e conta o país da empresa. Muda-o em «Países e códigos».`,
+    country:`<b>Falta o país</b> de ${n}. Escolhe-o em «Países e códigos».`,
+    haven:`${n}: país com regime fiscal mais favorável. O imposto pode ser de 35% e as perdas podem não contar.`,
+    lost:`<b>Retiveram-te imposto a mais</b> em ${n}. Portugal só desconta até ao limite do acordo com cada país. O resto pede-se ao país que o reteve.`,
+    crypto:`As vendas de ${n} não entram nestas contas. Criptomoedas e metais têm regras próprias.`}[w.id]||''; }
+function irsOut(r){
+  const e=v=>money(v,'EUR'), B=r.best, k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${c||''}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
+  if(!r.sales.length&&!r.income.length) return emptyBox('Nada para declarar em '+r.year,'Não há vendas nem dividendos deste ano. Se tens conta numa corretora estrangeira, declara-a na mesma no quadro 11 do anexo J.','');
+  const opt=o=>[o.gE?'mais-valias':'',o.dE?'dividendos':''].filter(Boolean).join(' e '), lab=o=>opt(o)?'Englobar '+opt(o):'Sem englobar (28%)';
+  const kp=[k('Imposto dos investimentos',e(B.invest),opt(B)?'a englobar '+opt(B):'à taxa de 28%'),k('Mais-valias que contam',e(r.gains),r.rawGains!==r.gains?`${e(r.rawGains)} antes da redução pelo tempo`:`${r.sales.length} ${r.sales.length===1?'linha':'linhas'} na declaração`,cls(r.gains)),k('Dividendos e juros',e(r.div),r.foreignTax>0?`${e(r.foreignTax)} já retidos lá fora`:'')];
+  if(r.has) kp.push(B.balance>0?k('Acerto final',e(B.balance),'a pagar ao Estado','neg'):k('Acerto final',e(-B.balance),'a receber do Estado','pos'));
+  const cmp=r.has?`<div class="card"><div class="ch"><h2>Compensa englobar?</h2></div><div class="tw"><table class="irsop"><thead><tr><th>Opção</th><th class="n">Imposto</th><th class="n">Acerto final</th></tr></thead><tbody>${r.options.map(o=>`<tr><td>${o===B?`<b>${lab(o)}</b> <span class="pill">melhor</span>`:lab(o)}</td><td class="n">${e(o.invest)}</td><td class="n">${o.balance>0?'pagas ':'recebes '}${e(Math.abs(o.balance))}</td></tr>`).join('')}</tbody></table></div>
+    <div class="mut hint">${B.must?'O teu rendimento chega ao último escalão, por isso o lucro do que tiveste menos de um ano é englobado sempre. ':''}O imposto é só o dos investimentos. Descontos das despesas: ${e(B.ded.total)}${B.ded.capped?', no limite para o teu rendimento':''}.${r.work.exempt?` IRS Jovem: ${e(r.work.exempt)} isentos.`:''}${r.work.gross>r.rules.min&&r.work.gross<r.rules.min*1.4?' Com este rendimento, o mínimo de existência pode baixar ainda mais o imposto do trabalho.':''}</div></div>`
+    :`<div class="card"><div class="ch"><h2>Compensa englobar?</h2></div><div>Escreve o teu rendimento bruto para comparar os 28% com os escalões do IRS.</div></div>`;
+  const loss=r.gains<0?`<div class="card"><div class="ch"><h2>Fechaste o ano com perdas</h2></div><div>Se escolheres englobar as mais-valias, podes descontar estes ${e(-r.gains)} nos lucros dos próximos cinco anos, desde que nesses anos também englobes.</div></div>`:'';
+  const W=r.warnings.map(irsWarn).filter(Boolean);
+  return `<div class="grid ${r.has?'g2':'g3'}">${kp.join('')}</div>
+  ${W.length?`<div class="card"><div class="ch"><h2>A confirmar</h2></div><ul class="irsw">${W.map(w=>`<li>${w}</li>`).join('')}</ul></div>`:''}${cmp}${loss}`;
+}
+// linhas para copiar para a declaração, a toda a largura
+function irsLines(r){
+  if(!r.sales.length&&!r.income.length) return irsHelp(r);
+  const e=v=>money(v,'EUR'), n2=v=>new Intl.NumberFormat('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}).format(v), dt=d=>d?d.split('-').reverse().join('/'):'–', J=r.sales.filter(x=>x.annex==='J'), G=r.sales.filter(x=>x.annex==='G'), inc=r.income.filter(x=>!x.pt), pt=r.income.filter(x=>x.pt);
+  const saleT=(L,j)=>`<div class="tw"><table class="irst"><thead><tr><th>Título</th>${j?'<th class="n">País da fonte</th>':''}<th>Código</th><th>Venda</th><th class="n">Realização</th><th>Compra</th><th class="n">Aquisição</th><th class="n">Despesas</th><th class="n">Lucro</th><th class="n">Conta</th></tr></thead><tbody>${L.map(x=>`<tr><td>${esc(x.name.slice(0,32))}</td>${j?`<td class="n" title="${esc(irsC(x.country))}">${irsN(x.country)}</td>`:''}<td>${x.code}</td><td>${dt(x.sell)}</td><td class="n">${n2(x.sellVal)}</td><td>${dt(x.buy)}</td><td class="n">${n2(x.buyVal)}</td><td class="n">${n2(x.fees)}</td><td class="n ${cls(x.gain)}">${n2(x.gain)}</td><td class="n">${n2(x.net)}${x.exc?`<small>−${x.exc}%</small>`:''}</td></tr>`).join('')}</tbody></table></div>`;
+  const sel=(t,f,L,cur)=>`<select class="itit" data-k="${esc(t.key)}" data-f="${f}" aria-label="${f==='c'?'País':'Código'} de ${esc(t.name)}">${L.map(([v,l])=>`<option value="${v}" ${v===cur?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
+  const seen={}, tit=[...r.sales.map(x=>({key:x.key,name:x.name,c:x.country,k:x.code})),...r.titles.filter(x=>/^E/.test(x.code)).map(x=>({key:x.key,name:x.name,c:x.country,k:{E22:'G20',E21:'G10'}[x.code]||'G01'}))].filter(x=>seen[x.key]?0:seen[x.key]=1).sort((a,b)=>a.name.localeCompare(b.name)), CL=Object.entries(Irs.COUNTRIES).map(([c,[n,l]])=>[c,`${l} (${n})`]).sort((a,b)=>a[1].localeCompare(b[1])), KL=Object.entries(Irs.CODES).map(([c,l])=>[c,`${c} · ${l}`]);
+  return `${J.length?`<div class="card"><div class="ch"><h2>Vendas: anexo J, quadro 9.2 A</h2><button type="button" class="b" id="icsv">Descarregar CSV</button></div>${saleT(J,1)}<div class="mut hint">Uma linha por cada compra vendida, das mais antigas para as mais recentes, como a lei manda. Escreve os valores de realização, aquisição e despesas tal como estão: as Finanças calculam o lucro. «Imposto pago no estrangeiro» fica a 0 e «admitido à negociação» fica «Sim».</div>
+    <div class="ff" style="margin:12px 0 0;max-width:280px"><label for="icp">País da contraparte</label><select id="icp" style="width:100%">${CL.map(([c,l])=>`<option value="${irsN(c)}" ${irsN(c)===r.cp?'selected':''}>${esc(l)}</option>`).join('')}</select><small>O país da corretora. A DEGIRO pertence ao flatexDEGIRO Bank, da Alemanha.</small></div></div>`:''}
+  ${G.length?`<div class="card"><div class="ch"><h2>Vendas de empresas portuguesas: anexo G, quadro 9</h2>${J.length?'':`<button type="button" class="b" id="icsv">Descarregar CSV</button>`}</div>${saleT(G,0)}</div>`:''}
+  ${inc.length?`<div class="card"><div class="ch"><h2>Dividendos e juros: anexo J, quadro 8 A</h2>${r.sales.length?'':`<button type="button" class="b" id="icsv">Descarregar CSV</button>`}</div><div class="tw"><table class="irst"><thead><tr><th>Código</th><th>País da fonte</th><th class="n">Rendimento bruto</th><th class="n">Imposto pago no estrangeiro</th><th class="n">Descontas em Portugal</th></tr></thead><tbody>${inc.map(x=>`<tr title="${esc(x.titles.join(', '))}"><td>${x.code}</td><td>${x.country?`${irsN(x.country)} · ${esc(irsC(x.country))}`:'o da corretora'}</td><td class="n">${n2(x.gross)}</td><td class="n">${n2(x.tax)}</td><td class="n">${n2(x.credit)}</td></tr>`).join('')}</tbody></table></div><div class="mut hint">E11 são dividendos de empresas, E22 os de ETF e fundos, E21 os juros. O que já pagaste lá fora desconta no imposto de cá.</div></div>`:''}
+  ${pt.length?`<div class="card"><div class="ch"><h2>Dividendos portugueses</h2></div><div>${esc(pt.flatMap(x=>x.titles).join(', '))}: ${e(sum(pt,x=>x.gross))}. O imposto já foi retido em Portugal, por isso só os declaras se quiseres englobar.</div></div>`:''}
+  <div class="card"><div class="ch"><h2>Conta no estrangeiro: anexo J, quadro 11</h2></div><div>Quem tem conta na DEGIRO ou noutra corretora de fora tem de indicar o IBAN dessa conta, mesmo sem lucros. O da DEGIRO começa por DE e está nos dados da conta, no site.</div></div>
+  <details class="card help" id="itits" ${S.irsTit?'open':''}><summary>Países e códigos</summary><p class="mut">A app tira o país do ISIN e o código do nome. Corrige aqui os que estiverem errados.</p><div class="tw"><table><thead><tr><th>Título</th><th>País</th><th>Código da venda</th></tr></thead><tbody>${tit.map(t=>`<tr><td>${esc(t.name.slice(0,36))}</td><td>${sel(t,'c',Irs.COUNTRIES[t.c]?CL:[['','Escolher'],...CL],t.c)}</td><td>${sel(t,'k',KL,t.k)}</td></tr>`).join('')}</tbody></table></div></details>${irsHelp(r)}`;
+}
+const irsHelp=r=>`<details class="card help"><summary>Como são feitas as contas</summary>
+  <p><b>Mais-valias.</b> Lucro = venda − compra − comissões. Paga 28%, já descontadas as perdas do ano. Nas ações com mais de dois anos, o valor da compra sobe com a inflação (coeficientes das Finanças).</p>
+  <p><b>Tempo.</b> Entre 2 e 5 anos, 10% do resultado não conta. A partir dos 5 são 20%, e a partir dos 8 são 30%. Isto também encolhe as perdas. É a leitura que a app faz da lei, que fala em saldo «positivo ou negativo».</p>
+  <p><b>Dividendos.</b> Pagam 28% sobre o valor bruto, menos o imposto pago lá fora, até ao limite do acordo com esse país (15% nos Estados Unidos).</p>
+  <p><b>Englobar.</b> Em vez dos 28%, os lucros somam-se ao salário e pagam a taxa do teu escalão. Vale para todas as mais-valias, para todos os dividendos, ou para ambos.</p>
+  <p><b>O que fica de fora.</b> Casais com declaração conjunta, dependentes, recibos verdes, rendas recebidas, criptomoedas e as taxas dos Açores e da Madeira. Os dividendos de empresas da União Europeia podem contar só por metade ao englobar, com um comprovativo que a app não pressupõe.</p>
+  <p>Regras dos rendimentos de ${r.rules.from}: Código do IRS, artigos 10.º, 22.º, 43.º, 50.º, 55.º, 68.º, 72.º e 81.º. É uma estimativa: confirma na simulação do Portal das Finanças antes de entregares.</p></details>`;
+function bindIrs(D,on){
+  if(S.tab!=='invs'||S.sec.invs!=='irs'||!$('#irsout')) return;
+  const {y}=irsYear(D), movs=irsMovs(D), run=s=>Irs.run(S.settings,D.dg,movs,y,s), show=s=>{ $('#irsout').innerHTML=irsOut(run(s)); };
+  const read=el=>{ const k=el.dataset.k, v=fnum(el.value), l=Irs.LIMITS[k]; return v==null?{k,v:null}:isNaN(v)||v<l[0]||v>l[1]?{k,bad:true}:{k,v}; };
+  const put=(s,{k,v})=>{ const Y=s.y||(s.y={}), o=Y[y]||(Y[y]={}); if(v==null||(k==='jovem'&&!v)) delete o[k]; else o[k]=v; if(!Object.keys(o).length) delete Y[y]; return s; };
+  // guarda e redesenha como na calculadora FIRE, sem perder o campo nem o clique que causou a mudança
+  const save=async s=>{ S.settings.irs=s; const w=saveSettings(); await new Promise(r=>pressed?document.addEventListener('pointerup',()=>setTimeout(r,30),{once:true}):setTimeout(r,0));
+    if(S.tab!=='invs'||S.sec.invs!=='irs') return w; const f=document.activeElement&&document.activeElement.id; render(); const el=f&&document.getElementById(f); if(el){ el.focus(); if(el.select) el.select(); } await w; };
+  on('.iyear','click',e=>{ S.irsY=+e.currentTarget.dataset.v; render(); });
+  on('.ii','input',e=>{ const r=read(e.target); e.target.setAttribute('aria-invalid',r.bad?'true':'false'); if(!r.bad) show(put(irsSt(),r)); });
+  on('.ii','change',e=>{ const r=read(e.target); if(r.bad){ toast('Escreve um valor em euros, por exemplo 1500'); e.target.value=e.target.defaultValue; e.target.setAttribute('aria-invalid','false'); show(irsSt()); return; } save(put(irsSt(),r)); });
+  on('.iuse','click',e=>save(put(irsSt(),{k:e.currentTarget.dataset.k,v:+e.currentTarget.dataset.v})));
+  on('.ijov','change',e=>save(put(irsSt(),{k:'jovem',v:+e.target.value})));
+  on('.fgrp[data-g="irs"]','toggle',e=>{ S.irsDed=e.currentTarget.open; });
+  on('#ireset','click',()=>{ const s=irsSt(); if(s.y) delete s.y[y]; save(s); });
+  on('#icsv','click',()=>download(`irs-${y}.csv`,Irs.csv(run(irsSt())),'text/csv;charset=utf-8'));
+  on('#icp,.itit','change',e=>{ const t=e.target, s=irsSt(); if(t.id==='icp') s.cp=+t.value; else if(t.classList.contains('itit')&&t.value){ S.irsTit=true; const T=s.titles||(s.titles={}); (T[t.dataset.k]||(T[t.dataset.k]={}))[t.dataset.f]=t.value; } else return; save(s); });
 }
 // página de um título: a posição, o preço, as operações e as vendas
 function vTitulo(D,ws,secs,key){
@@ -3121,13 +3210,13 @@ const NAV=[['resumo','Resumo'],['mov','Movimentos'],['inv','Património'],['invs
 const NAV_IC={resumo:'resumo',mov:'mov',inv:'pat',invs:'invs',imp:'imp',def:'def'};
 const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rendimentos'],['subs','Subscrições']],mov:[['lista','Todos'],['rever','Por rever'],['cat','Categorias'],['tags','Etiquetas'],['rules','Regras']],
   imp:[['imp','Ficheiros'],['bank','Bancos'],['hist','Histórico'],['fmt','Formatos']],
-  invs:[['geral','Resumo'],['perf','Desempenho'],['div','Dividendos'],['ops','Operações'],['ativos','Ativos'],['super','Super Gráfico'],['graf','Super Tabela'],['fire','Calculadora FIRE']],
+  invs:[['geral','Resumo'],['perf','Desempenho'],['div','Dividendos'],['ops','Operações'],['ativos','Ativos'],['super','Super Gráfico'],['graf','Super Tabela'],['fire','Calculadora FIRE'],['irs','IRS']],
   def:null};
 // Investimentos: as quatro primeiras são secções da aba Carteira; a barra só mostra as três abas
 const CART=SUBS.invs.slice(0,4), INV_TABS=[['geral','Carteira'],['ativos','Ativos'],['super','Ferramentas']];
 // secções da aba Ferramentas
-const ferrNav=cur=>`<div class="fbar"><nav class="seg snav" aria-label="Ferramentas">${[['super','Super Gráfico'],['graf','Super Tabela'],['fire','Calculadora FIRE']].map(([k,l])=>`<button type="button" class="subsec${cur===k?' on':''}" data-t="invs" data-s="${k}" ${cur===k?'aria-current="page"':''}>${l}</button>`).join('')}</nav></div>`;
-const invTab=s=>/^(super|graf|fire)$/.test(s)?'super':/^(ativos$|t:|s:)/.test(s||'')?'ativos':'geral';
+const ferrNav=cur=>`<div class="fbar"><nav class="seg snav" aria-label="Ferramentas">${[['super','Super Gráfico'],['graf','Super Tabela'],['fire','Calculadora FIRE'],['irs','IRS']].map(([k,l])=>`<button type="button" class="subsec${cur===k?' on':''}" data-t="invs" data-s="${k}" ${cur===k?'aria-current="page"':''}>${l}</button>`).join('')}</nav></div>`;
+const invTab=s=>/^(super|graf|fire|irs)$/.test(s)?'super':/^(ativos$|t:|s:)/.test(s||'')?'ativos':'geral';
 const AF_PATH={open:'posicoes',watch:'watchlist',closed:'vendidos'};
 // Definições: um menu por grupos (o grupo Administração só aparece ao administrador)
 const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios'],['invc','Investimentos'],['subs','Subscrições'],['avisos','Avisos']]],
@@ -3153,7 +3242,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={invc:'investimentos',perf:'desempenho',div:'dividendos',ops:'operacoes',fire:'fire',super:'super-grafico',graf:'graficos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
+const SUBPATH={invc:'investimentos',perf:'desempenho',div:'dividendos',ops:'operacoes',fire:'fire',irs:'irs',super:'super-grafico',graf:'graficos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
 const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
 const subsOf=tab=>tab==='inv'?null:SUBS[tab];
@@ -3272,7 +3361,7 @@ function bind(D){
   on('.subsec','click',e=>go(e.currentTarget.dataset.t,e.currentTarget.dataset.s));
   const goKpi=e=>go(e.currentTarget.dataset.go);
   on('.kpi[data-go]','click',goKpi); on('.kpi[data-go]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goKpi(e); } });
-  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindResult(on); bindValor(on); bindGraf(D,on); bindFire(D,on);
+  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindResult(on); bindValor(on); bindGraf(D,on); bindFire(D,on); bindIrs(D,on);
   on('.kpi[data-gos]','click',e=>go('mov',e.currentTarget.dataset.gos)); on('.kpi[data-gos]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go('mov',e.currentTarget.dataset.gos); } });
   on('.gocontas','click',e=>{ e.preventDefault(); go('inv','geral'); });
   on('#accnew','click',()=>openAcc(null)); on('#accq','click',()=>refreshAccQuotes());

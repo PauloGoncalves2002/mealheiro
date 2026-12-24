@@ -222,7 +222,7 @@ Ideias para próximas versões, sem ordem fixa.
 - [ ] Objetivos de poupança com progresso
 - [ ] Gráfico melhor e mais editável
 - [ ] Relatório mensal por email ou Discord
-- [ ] IRS: despesas dedutíveis e mais-valias
+- [x] IRS: mais-valias, dividendos e despesas dedutíveis (Investimentos › Ferramentas)
 
 ### Investimentos
 

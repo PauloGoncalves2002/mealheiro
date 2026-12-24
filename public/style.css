@@ -643,3 +643,10 @@ html[data-hide] .mks{filter:blur(7px)}
 .vp{color:var(--t2)}.vsens th[scope=row]{text-align:left;font-weight:400}.vsens td.up{background:color-mix(in srgb,var(--good) 13%,transparent)}.vsens td.dn{background:color-mix(in srgb,var(--bad) 9%,transparent)}.vsens td.me{outline:2px solid var(--s1);outline-offset:-2px;font-weight:650}
 .vmt tr.sel td{background:color-mix(in srgb,var(--s1) 8%,transparent)}.vmt .lk{text-align:left}.vck{display:inline-flex;padding:6px}
 @media (max-width:720px){.vhb>div{grid-template-columns:104px 1fr 78px;gap:8px}.vmt td,.vmt th{padding-left:5px;padding-right:5px}.vbig{font-size:28px}}
+/* Ferramentas › IRS */
+.irst th,.irst td{white-space:nowrap}.irst td small{display:block;color:var(--t2);font-size:11px}
+.irsop td:first-child{white-space:normal}.irsop .pill{white-space:nowrap}
+.irsw{margin:0;padding-left:18px;font-size:14px}.irsw li+li{margin-top:8px}
+#irsout .grid.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+/* no telemóvel, o resultado vem antes do formulário */
+@media (max-width:900px){ #irsout{order:-1}#irsout .grid.g3{grid-template-columns:minmax(0,1fr)} }
