@@ -1,7 +1,7 @@
 'use strict';
 // Envio de mensagens para fora da app: um canal, uma função que recebe a configuração do canal e a mensagem.
 //   mensagem: { title, body, html?, embeds?, priority?, click?, open? }. body é o texto simples e serve para todos; html só vai no email
-//   e embeds no Discord. click é o endereço que o aviso abre (ntfy e Discord), open o texto dessa ligação e priority a do ntfy (1 a 5)
+//   e embeds no Discord. click é o endereço que o aviso abre, open o texto dessa ligação e priority a do ntfy (1 a 5)
 //   configuração: ntfy { url, topic, token }, discord { url }, email { to }
 // O servidor de email é um só para toda a app (DATA_DIR/mail.json) e só o administrador o muda.
 // O SMTP está feito aqui porque o servidor não tem dependências externas.
@@ -82,7 +82,7 @@ function create({ readJson, writeJson, dataDir, fetchFn = fetch, tlsOpts, timeou
     email: async (c, m) => {
       const s = await loadMail(); if (!s) throw new SendError('ainda não está configurado');
       if (!EMAIL_RE.test(c.to || '')) throw new SendError('não aceita este endereço');
-      await smtp(s, { to: c.to, data: mime({ from: s.from, to: c.to, m }) }, { tlsOpts, timeout });
+      await smtp(s, { to: c.to, data: mime({ from: s.from, to: c.to, m: m.click && !m.html ? { ...m, body: `${m.body}\n\n${m.open || 'Abrir'}: ${m.click}` } : m }) }, { tlsOpts, timeout });
     },
   };
   // servidor de email, sem a palavra-passe: essa nunca volta para a página
