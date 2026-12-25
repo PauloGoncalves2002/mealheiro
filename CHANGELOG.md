@@ -10,6 +10,13 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.62.0 — 2026-12-25
+
+- **Regras sugeridas.** Quando mudas a categoria de um movimento à mão e há outros parecidos, a app propõe fazer o mesmo a esses. Mostra o texto que
+  vai procurar e os movimentos que mudam, e só cria a regra se aceitares. Também funciona ao mudar vários de uma vez.
+- Podes aplicar a regra aos antigos ou só aos próximos, e mudá-la antes de a guardar. O que classificaste à mão nunca muda.
+- Para não voltar a ver uma sugestão, escolhe «Não sugerir para este». Em Definições › Regras sugeridas vês as ignoradas e podes desligar tudo.
+
 ## 0.61.0 — 2026-12-25
 
 - **Insiders.** Cada empresa cotada nos EUA tem uma aba nova, **Acionistas**, com as compras e vendas de ações por administradores, diretores e donos

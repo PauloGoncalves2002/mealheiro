@@ -10,7 +10,7 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 - **Rendimentos e Despesas:** cada um na sua página, com o detalhe por categoria e subcategoria, as maiores despesas e o rendimento de cada mês.
 - **Gráficos em anel:** despesas, rendimentos, património, carteira, subscrições e segmentos das empresas, com as mesmas cores na lista ao lado.
 - **Movimentos:** pesquisa, filtros (com várias contas, categorias ou meses ao mesmo tempo), edição em massa, divisão de um movimento por várias categorias (uma parte em «Transferências › De terceiros» fica fora das despesas), **abater** um reembolso de terceiros a uma despesa (a despesa fica dividida e o reembolso passa a fluxo de terceiros) e exportação para CSV ou Excel (só o que está filtrado).
-- **Regras automáticas:** cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data, dia do mês) e aplica-se quando todas ou qualquer uma se cumprem. As regras correm ao importar. Quando mudas uma, a app mostra os movimentos antigos que mudavam e pergunta se os queres atualizar.
+- **Regras automáticas:** cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data, dia do mês) e aplica-se quando todas ou qualquer uma se cumprem. As regras correm ao importar. Quando mudas uma, a app mostra os movimentos antigos que mudavam e pergunta se os queres atualizar. Quando mudas a categoria de um movimento à mão, propõe uma regra para os parecidos.
 - **Etiquetas:** outra maneira de ver os movimentos, além da categoria: Prioridade (Essencial, Útil, Extra), Subscrição e as que criares. Põem-se à mão, por regras ou pela subcategoria, e as despesas podem ver-se por etiqueta. Num movimento dividido, cada parte pode ter a sua Prioridade.
 - **Subscrições** (desligadas de origem, em Definições › Subscrições): junta os pagamentos mensais e anuais numa página, com o custo por mês, o total gasto em cada uma, o próximo pagamento e as subidas de preço, e sugere os que se repetem.
 - **Orçamentos:** um limite por mês ou por ano para uma categoria, uma subcategoria ou todas as despesas, com uma barra que enche, um traço no dia de hoje e avisos quando chegas a 80% ou quando, a este ritmo, vais passar o limite.
@@ -175,7 +175,7 @@ DATA_DIR=./data npm start
 ```
 
 - `server/server.js`: servidor HTTP sem dependências (login, sessões, API, ficheiros).
-- `server/banks.js`: ligação direta aos bancos (Enable Banking: JWT, autorização, sincronização diária). `server/mcp.js`: servidor MCP (ferramentas para assistentes de IA); `server/rules.js`: regras e classificação do lado do servidor (cópia da lógica de `public/app.js`). `public/tags.js`: etiquetas, o mesmo ficheiro na página e no servidor, tal como `public/orc.js` (orçamentos) e `public/subs.js` (subscrições) e `public/notas.js` (notas e anexos). `server/anexos.js`: os ficheiros anexados.
+- `server/banks.js`: ligação direta aos bancos (Enable Banking: JWT, autorização, sincronização diária). `server/mcp.js`: servidor MCP (ferramentas para assistentes de IA); `server/rules.js`: regras e classificação do lado do servidor (cópia da lógica de `public/app.js`). `public/tags.js`: etiquetas, o mesmo ficheiro na página e no servidor, tal como `public/orc.js` (orçamentos) e `public/subs.js` (subscrições), `public/sugerir.js` (regras sugeridas) e `public/notas.js` (notas e anexos). `server/anexos.js`: os ficheiros anexados.
 - `public/parsers.js`: leitores dos extratos, também usados pelos testes em Node.
 - `public/app.js`: a interface.
 - `server/widget.js`: resumo para os widgets da app de telemóvel. `apps/movel`: a app para Android (Expo).
@@ -216,7 +216,7 @@ Ideias para próximas versões, sem ordem fixa.
 
 ### Categorização
 
-- [ ] Sugerir regras automáticas ao categorizar algo à mão
+- [x] Sugerir regras automáticas ao categorizar algo à mão
 - [x] Sistema de etiquetas (prioridade, subscrição e livres), à mão, por regras e por subcategoria
 
 ### Orçamento e análise
