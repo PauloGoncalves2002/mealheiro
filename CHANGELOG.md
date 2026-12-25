@@ -10,6 +10,15 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.64.0 — 2026-12-25
+
+- **Objetivos de poupança**, numa aba nova do Resumo. Dás um nome, um valor e uma data, e uma barra enche com o que juntas. O traço marca quanto devias ter hoje para
+  chegares a tempo, e a app diz quanto falta por mês e quando lá chegas a este ritmo.
+- **De onde vem o progresso:** do saldo de uma ou mais contas (podes deixar uma parte de fora) ou dos valores que registas à mão.
+- **Avisos:** a app avisa na aba e na Visão geral quando ficas para trás, quando a data passa e quando chegas ao valor. Um objetivo atingido pode ser marcado como concluído.
+- **MCP:** ferramentas novas `objetivos` e `gerir_objetivos`.
+- No telemóvel, a aba aberta fica sempre à vista, mesmo quando as abas não cabem todas no ecrã.
+
 ## 0.60.0 — 2026-12-25
 
 - **Clicar abre.** Clicar num movimento abre-o em qualquer lista: Despesas, Rendimentos, Maiores despesas, Últimos movimentos, a página de uma conta,

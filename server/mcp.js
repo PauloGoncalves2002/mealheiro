@@ -12,6 +12,7 @@ const R = require('./rules.js');
 const Tags = require('../public/tags.js');
 const Subs = require('../public/subs.js');
 const Orc = require('../public/orc.js');
+const Goals = require('../public/objetivos.js');
 const Notas = require('../public/notas.js');
 const Invest = require('../public/invest.js');
 const Fund = require('../public/fund.js');
@@ -21,7 +22,7 @@ const Widget = require('./widget.js');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MANUAL_BATCH = 'b_manual';
-const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'irs', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs', 'invCash', 'ativos', 'notas', 'budgets'];
+const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'irs', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs', 'invCash', 'ativos', 'notas', 'budgets', 'goals'];
 
 class ToolError extends Error {}
 const fail = (msg) => { throw new ToolError(msg); };
@@ -93,6 +94,9 @@ const TOOLS = [
   { name: 'orcamentos', ro: true, title: 'Orçamentos',
     description: 'Orçamentos mensais e anuais (limite de gastos por categoria, subcategoria ou para todas as despesas): gasto, limite, percentagem, parte do tempo já passada, quanto falta e total previsto no fim do período a este ritmo. ' +
       'estado: ok, a_este_ritmo_passa, perto_do_limite ou acima_do_limite. ha_periodos vê os meses e anos passados, com os limites de agora.', inputSchema: S.obj({ ha_periodos: { type: 'integer', minimum: 0, description: '0 = mês e ano atuais (por omissão), 1 = os anteriores, etc.' } }) },
+  { name: 'objetivos', ro: true, title: 'Objetivos de poupança',
+    description: 'Objetivos de poupança (juntar um valor até uma data): quanto já está junto, quanto falta, quanto devia estar hoje, quanto poupar por mês e quando lá chega a este ritmo. ' +
+      'O progresso vem do saldo de contas ou dos valores registados à mão. estado: ok, atrasado, data_passou, atingido ou concluido.', inputSchema: S.obj({}) },
   { name: 'listar_regras', ro: true, title: 'Listar regras automáticas',
     description: 'Regras automáticas pela ordem em que são testadas (para a categoria ganha a primeira que bate; as etiquetas de todas as que batem juntam-se), com índice, condições, categoria, etiquetas e quantos movimentos apanha.',
     inputSchema: S.obj({}) },
@@ -191,6 +195,11 @@ const TOOLS = [
   { name: 'gerir_orcamentos', title: 'Gerir orçamentos',
     description: 'Ações: definir (periodo, limite e, se não for para todas as despesas, categoria e subcategoria; se já existir um igual, muda o limite), apagar (id, de orcamentos), aviso (percentagem a partir da qual a app avisa).',
     inputSchema: S.obj({ acao: S.str('definir, apagar ou aviso'), periodo: S.str('mensal ou anual'), categoria: S.str('Vazia = todas as despesas.'), subcategoria: S.str('Vazia = a categoria toda.'), limite: { type: 'number', description: 'Na moeda base.' }, id: S.str('Id do orçamento (em apagar).'), percentagem: { type: 'number', description: 'De 1 a 100 (em aviso).' } }, ['acao']) },
+  { name: 'gerir_objetivos', title: 'Gerir objetivos de poupança',
+    description: 'Ações: criar (nome, valor, ate; com contas para o progresso vir do saldo delas, sem contas para o registar à mão; começa hoje), mudar (id e nome, valor, ate, contas ou nao_contar), ' +
+      'registar (id e valor posto de parte, negativo se saiu; data opcional; só nos objetivos sem contas), concluir (id), reabrir (id), apagar (id). Os ids vêm de objetivos.',
+    inputSchema: S.obj({ acao: S.str('criar, mudar, registar, concluir, reabrir ou apagar'), id: S.str('Id do objetivo.'), nome: S.str(''), valor: { type: 'number', description: 'Na moeda base.' }, ate: S.str('Data de fim, AAAA-MM-DD.'),
+      contas: S.arr(S.str(''), 'Contas (nome ou id) cujo saldo conta. Vazia = registo à mão.'), nao_contar: { type: 'number', description: 'Parte do saldo das contas que não conta.' }, data: S.str('Dia do registo, AAAA-MM-DD (hoje por omissão).') }, ['acao']) },
   { name: 'dividir_movimento', title: 'Dividir um movimento por categorias',
     description: 'Divide uma despesa ou rendimento por várias categorias (ex.: compra no supermercado com comida e casa). Os valores das partes são positivos e somam o valor do movimento. Lista vazia desfaz a divisão. ' +
       'Cada parte pode ter as suas etiquetas (ex.: a Prioridade), que ganham às do movimento; sem elas, uma parte que já existia mantém as que tinha.',
@@ -805,6 +814,27 @@ function create(ctx) {
     else if (ac === 'aviso') { if (!(a.percentagem >= 1 && a.percentagem <= 100)) fail('Indica a percentagem, de 1 a 100'); st.budgets.warn = Math.round(a.percentagem); }
     else fail('Ação desconhecida: ' + ac);
     await saveSettings(u, st); return { ok: true, ...extra };
+  };
+  const GST = { ok: 'ok', slow: 'atrasado', late: 'data_passou', done: 'atingido', closed: 'concluido' };
+  const goalBal = d => { const m = new Map(Widget.accountValues(d.st, R.movements(d.st, d.batches), Invest.portfolio(d.st, dgRows(d.batches))).map(x => [x.id, x.valor || 0])); return id => (m.has(id) ? m.get(id) : null); };
+  const outGoal = (st, x) => ({ id: x.g.id, nome: x.g.n, valor: x.target, junto: x.saved, percentagem: pc1(x.pct), falta: x.left, desde: x.g.from, ate: x.g.to, estado: GST[x.state],
+    ...(x.g.done ? { concluido_em: x.g.done.d } : { devia_ter_hoje: x.line, poupar_por_mes: x.perMonth, ...(x.when ? { chega_a_este_ritmo: x.when } : {}) }),
+    ...(x.byAcc ? { contas: x.g.acc.map(id => ((st.accounts || []).find(a => a.id === id) || { name: '(conta apagada)' }).name), ...(x.g.keep ? { nao_contar: x.g.keep } : {}) } : { registos: x.g.add.map(a => ({ data: a.d, valor: a.v })) }) });
+  H.objetivos = async (u) => { const d = await load(u), st = Goals.ensure(d.st); return { moeda: R.baseCcy(st), objetivos: Goals.all(st, goalBal(d), isoToday()).map(x => outGoal(st, x)) }; };
+  H.gerir_objetivos = async (u, a) => {
+    const d = await load(u); need(d); const st = Goals.ensure(ensureObjs(d.st)), ac = a.acao, hoje = isoToday(), bal = goalBal(d);
+    if (!['criar', 'mudar', 'registar', 'concluir', 'reabrir', 'apagar'].includes(ac)) fail('Ação desconhecida: ' + ac);
+    let g = ac === 'criar' ? null : Goals.find(st, a.id); if (ac !== 'criar' && !g) fail(`Não encontrei o objetivo «${a.id}»`);
+    if (ac === 'criar' || ac === 'mudar') {
+      const acc = a.contas ? a.contas.map(q => { const c = accRequired(st, q); if (!['cash', 'invest'].includes(c.kind || 'cash')) fail(`«${c.name}» não é uma conta de dinheiro nem de investimento`); return c.id; }) : g ? g.acc : [], keep = a.nao_contar ?? (g && g.keep) ?? 0; if (!(keep >= 0)) fail('nao_contar: um número positivo');
+      // o saldo do início guarda-se ao criar; se as contas mudarem, as novas contam desde hoje
+      const same = g && [...g.acc].sort().join() === [...acc].sort().join(), x = { n: a.nome ?? (g && g.n), v: a.valor ?? (g && g.v), from: same || (g && !acc.length) ? g.from : hoje, to: a.ate ?? (g && g.to), acc, keep, s0: same ? g.s0 : acc.reduce((s, id) => s + (bal(id) || 0), 0) }, bad = Goals.check(x); if (bad) fail(bad);
+      g = Goals.set(st, x, g && g.id);
+    } else if (ac === 'registar') {
+      if (g.acc.length) fail('O progresso deste objetivo vem do saldo das contas: não se regista à mão'); if (!Number.isFinite(a.valor) || !a.valor) fail('Indica o valor'); const dia = a.data || hoje; if (!Goals.isDate(dia) || dia > hoje) fail('data: AAAA-MM-DD, até hoje'); Goals.addTo(g, dia, a.valor);
+    } else if (ac === 'concluir') { if (!g.done) g.done = { d: hoje, v: Goals.info(g, bal, hoje).saved }; } else if (ac === 'reabrir') delete g.done;
+    else { Goals.remove(st, g.id); g = null; }
+    await saveSettings(u, st); return { ok: true, ...(g ? { objetivo: outGoal(st, Goals.info(g, bal, hoje)) } : {}) };
   };
   H.dividir_movimento = async (u, a) => {
     const d = await load(u); need(d); const st = ensureObjs(d.st);
