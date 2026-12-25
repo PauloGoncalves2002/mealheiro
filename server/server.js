@@ -525,10 +525,11 @@ async function handleCompany(req, res, u, p, m, url) {
     res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': 'application/pdf', 'Content-Length': b.length, 'Cache-Control': 'private, max-age=31536000, immutable' }); return res.end(b); }
   if (p.startsWith('company/file/') && m === 'GET') return sendFiling(res, p.slice(13).split('/'));
   const G = k => url.searchParams.get(k) || '';
-  if (!['company', 'company/results', 'company/documents', 'company/transcript', 'company/segments'].includes(p) || m !== 'GET') throw httpErr(404, 'Rota desconhecida');
+  if (!['company', 'company/results', 'company/documents', 'company/transcript', 'company/segments', 'company/insiders'].includes(p) || m !== 'GET') throw httpErr(404, 'Rota desconhecida');
   try {
     if (p === 'company/results') { const R = await sec().results(G('symbol')); return send(res, 200, { ...R, saved: await calls().saved(u.id, R.ticker), key: !!(await avKeyOf(u)) }); }
     if (p === 'company/segments') return send(res, 200, await sec().segments(G('symbol')));
+    if (p === 'company/insiders') return send(res, 200, await sec().insiders(G('symbol')));
     if (p === 'company/documents') return send(res, 200, { docs: await sec().documents(G('symbol'), G('acc')) });
     if (p === 'company/transcript') return send(res, 200, await calls().transcript(u.id, await avKeyOf(u), G('symbol'), G('quarter')));
     return send(res, 200, await sec().company(G('symbol')));
