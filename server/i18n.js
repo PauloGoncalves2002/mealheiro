@@ -3,6 +3,7 @@
 // textos dentro dos ficheiros da página antes de os enviar, com o dicionário server/lang/<língua>.json:
 //   text    textos da página. {0}, {1}… são os valores que entram no meio e podem mudar de ordem
 //   server  mensagens que vêm do servidor (erros e avisos)
+//   report  textos do relatório mensal (server/relatorio.js), à parte porque são curtos e apanhavam outras mensagens
 //   names   nomes que também são dados (categorias por defeito, dados da Super Tabela): o código fica com o nome em
 //           português, porque é o que está guardado, e só se traduz o que aparece no ecrã (public/nomes.js)
 //   skip    o que parece texto e não se traduz

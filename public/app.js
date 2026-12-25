@@ -2811,9 +2811,9 @@ function renderFmt(){
 function vDef(D){
   const admin=!!(S.me&&S.me.admin), groups=DEF_GROUPS.filter(g=>!g[2]||admin);
   let sec=S.sec.def; const menuOnly=!sec; if(!groups.some(g=>g[1].some(([k])=>k===sec))) sec='look';
-  const P={perfil:[vAccount,'Nome, palavra-passe e sessão'],look:[vLook,'Língua, estilo, modo, cores e largura. Fica guardado na tua conta.'],invc:[vInvCfg,'Como contam o dinheiro e os ETF monetários das contas de investimento'],moeda:[vMoeda,'A moeda em que vês os totais e os câmbios das outras'],subs:[vSubsCfg,'Os pagamentos que se repetem, mensais e anuais, juntos no Resumo'],avisos:[vAlertsCfg,'Quando o preço de um ativo entra ou sai de um preço-alvo'],
+  const P={perfil:[vAccount,'Nome, palavra-passe e sessão'],look:[vLook,'Língua, estilo, modo, cores e largura. Fica guardado na tua conta.'],invc:[vInvCfg,'Como contam o dinheiro e os ETF monetários das contas de investimento'],moeda:[vMoeda,'A moeda em que vês os totais e os câmbios das outras'],subs:[vSubsCfg,'Os pagamentos que se repetem, mensais e anuais, juntos no Resumo'],avisos:[vAlertsCfg,'Quando o preço de um ativo entra ou sai de um preço-alvo'],relat:[vReport,'O teu mês em resumo, por email ou Discord'],
     cot:[vQuotesCfg,'De onde vêm os preços dos títulos e das outras moedas'],disp:[vDevices,'Telemóveis com a app do Mealheiro ligados à tua conta'],ebcfg:[vBankCfg,'Ligação direta aos bancos para ir buscar os movimentos'],mcp:[vMcp,'Chaves para um assistente como o Claude ler e mudar os teus dados'],
-    data:[()=>vData(D),'Descarregar e restaurar tudo o que é teu'],wipe:[()=>vWipe(D),'Apagar todos os teus dados'],users:[vUsers,'Contas de quem usa este servidor'],mkt:[vMkt,'Registo dos pedidos ao Yahoo Finance e teste de ligação'],about:[vAbout,'Versão, código e licença']}[sec];
+    data:[()=>vData(D),'Descarregar e restaurar tudo o que é teu'],wipe:[()=>vWipe(D),'Apagar todos os teus dados'],users:[vUsers,'Contas de quem usa este servidor'],mail:[vMail,'Por onde saem os emails da app'],mkt:[vMkt,'Registo dos pedidos ao Yahoo Finance e teste de ligação'],about:[vAbout,'Versão, código e licença']}[sec];
   const title=SUBS.def.find(([k])=>k===sec)[1];
   return `<div class="setw${menuOnly?' monly':''}"><nav class="setnav" aria-label="Definições">${groups.map(([g,L])=>`<div class="sg">${g}</div>${L.map(([k,l])=>`<button type="button" class="subsec${k===sec&&!menuOnly?' on':''}" data-t="def" data-s="${k}">${l}</button>`).join('')}`).join('')}</nav>
    <div class="setp"><button type="button" class="b setback subsec" data-t="def" data-s="">${ico('left')} Definições</button>${pageHead(title,{sub:P[1]})}${P[0]()}</div></div>`;
@@ -3406,10 +3406,10 @@ const ferrNav=cur=>`<div class="fbar"><nav class="seg snav" aria-label="Ferramen
 const invTab=s=>/^(super|graf|fire|irs)$/.test(s)?'super':/^(ativos$|t:|s:)/.test(s||'')?'ativos':'geral';
 const AF_PATH={open:'posicoes',watch:'watchlist',closed:'vendidos'};
 // Definições: um menu por grupos (o grupo Administração só aparece ao administrador)
-const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios'],['invc','Investimentos'],['subs','Subscrições'],['avisos','Avisos']]],
+const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios'],['invc','Investimentos'],['subs','Subscrições'],['avisos','Avisos'],['relat','Relatório mensal']]],
   ['Ligações',[['disp','Dispositivos'],['cot','Cotações'],['ebcfg','Bancos (Enable Banking)'],['mcp','Assistentes de IA (MCP)']]],
   ['Dados',[['data','Cópias de segurança'],['wipe','Apagar dados']]],
-  ['Administração',[['users','Utilizadores'],['mkt','Diagnóstico do Yahoo']],true],
+  ['Administração',[['users','Utilizadores'],['mail','Servidor de email'],['mkt','Diagnóstico do Yahoo']],true],
   ['Sobre',[['about','Sobre o Mealheiro']]]];
 SUBS.def=DEF_GROUPS.flatMap(g=>g[1]);
 const PATH={resumo:'resumo',inv:'patrimonio',invs:'investimentos',mov:'movimentos',imp:'importar',def:'definicoes'};
@@ -3429,7 +3429,8 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={invc:'investimentos',perf:'desempenho',div:'dividendos',ops:'operacoes',fire:'fire',irs:'irs',super:'super-grafico',graf:'graficos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',orc:'orcamentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
+const {vReport,vMail,bindReport}=RelatorioUI({S,$,api,esc,render,toast,pD,fdate,low,alertAt,LOC});
+const SUBPATH={invc:'investimentos',perf:'desempenho',div:'dividendos',ops:'operacoes',fire:'fire',irs:'irs',super:'super-grafico',graf:'graficos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',orc:'orcamentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',relat:'relatorio',mail:'email',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
 const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
 const subsOf=tab=>tab==='inv'?null:SUBS[tab];
@@ -3549,7 +3550,7 @@ function bind(D){
   on('.subsec','click',e=>go(e.currentTarget.dataset.t,e.currentTarget.dataset.s));
   const goKpi=e=>go(e.currentTarget.dataset.go);
   on('.kpi[data-go]','click',goKpi); on('.kpi[data-go]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goKpi(e); } });
-  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindOrc(D,on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindResult(on); bindValor(on); bindGraf(D,on); bindFire(D,on); bindIrs(D,on);
+  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindOrc(D,on); bindWatch(D,on); bindAlerts(on); bindReport(on); bindContas(on); bindResult(on); bindValor(on); bindGraf(D,on); bindFire(D,on); bindIrs(D,on);
   on('.kpi[data-gos]','click',e=>go('mov',e.currentTarget.dataset.gos)); on('.kpi[data-gos]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go('mov',e.currentTarget.dataset.gos); } });
   on('.gocontas','click',e=>{ e.preventDefault(); go('inv','geral'); });
   on('#accnew','click',()=>openAcc(null)); on('#accq','click',()=>refreshAccQuotes());

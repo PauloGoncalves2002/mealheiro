@@ -93,6 +93,8 @@ const TOOLS = [
   { name: 'orcamentos', ro: true, title: 'Orçamentos',
     description: 'Orçamentos mensais e anuais (limite de gastos por categoria, subcategoria ou para todas as despesas): gasto, limite, percentagem, parte do tempo já passada, quanto falta e total previsto no fim do período a este ritmo. ' +
       'estado: ok, a_este_ritmo_passa, perto_do_limite ou acima_do_limite. ha_periodos vê os meses e anos passados, com os limites de agora.', inputSchema: S.obj({ ha_periodos: { type: 'integer', minimum: 0, description: '0 = mês e ano atuais (por omissão), 1 = os anteriores, etc.' } }) },
+  { name: 'relatorio_mensal', ro: true, title: 'Relatório mensal',
+    description: 'O relatório de um mês já acabado, igual ao que a app envia por email ou Discord: rendimento, despesas e poupança (com o mês anterior e a média dos até 6 meses antes), despesas por categoria, maiores despesas, orçamentos e património no fim do mês, com a variação e os últimos 12 meses. Só lê: não envia nada.', inputSchema: S.obj({ mes: S.str('Mês, AAAA-MM. Por omissão, o último mês completo.') }) },
   { name: 'listar_regras', ro: true, title: 'Listar regras automáticas',
     description: 'Regras automáticas pela ordem em que são testadas (para a categoria ganha a primeira que bate; as etiquetas de todas as que batem juntam-se), com índice, condições, categoria, etiquetas e quantos movimentos apanha.',
     inputSchema: S.obj({}) },
@@ -795,6 +797,7 @@ function create(ctx) {
     const per = p => { const sp = Orc.span(p, hoje, n); return { de: sp.from, ate: sp.to, tempo_passado_pct: pc1(sp.at), orcamentos: Orc.all(st, p, movs, allParts, hoje, n).map(outBud) }; };
     return { moeda: R.baseCcy(st), aviso_pct: st.budgets.warn, mensais: per('m'), anuais: per('y') };
   };
+  H.relatorio_mensal = (u, a) => ctx.report(u, a.mes ? String(a.mes) : '');
   H.gerir_orcamentos = async (u, a) => {
     const d = await load(u); need(d); const st = Orc.ensure(ensureObjs(d.st)), ac = a.acao; let extra = {};
     if (ac === 'definir') {

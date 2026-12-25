@@ -14,6 +14,7 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 - **Etiquetas:** outra maneira de ver os movimentos, além da categoria: Prioridade (Essencial, Útil, Extra), Subscrição e as que criares. Põem-se à mão, por regras ou pela subcategoria, e as despesas podem ver-se por etiqueta. Num movimento dividido, cada parte pode ter a sua Prioridade.
 - **Subscrições** (desligadas de origem, em Definições › Subscrições): junta os pagamentos mensais e anuais numa página, com o custo por mês, o total gasto em cada uma, o próximo pagamento e as subidas de preço, e sugere os que se repetem.
 - **Orçamentos:** um limite por mês ou por ano para uma categoria, uma subcategoria ou todas as despesas, com uma barra que enche, um traço no dia de hoje e avisos quando chegas a 80% ou quando, a este ritmo, vais passar o limite.
+- **Relatório mensal:** o servidor envia-te por email ou Discord, no dia que escolheres, o resumo do mês que acabou: rendimento, despesas e poupança, categorias, maiores despesas, orçamentos e a evolução do património. Vês como fica e ligas em Definições › Relatório mensal. Para o email, o administrador configura antes o servidor SMTP em Definições › Servidor de email.
 - **Categorias configuráveis:** as categorias e as regras de partida são genéricas. Podes mudá-las, apagá-las, repor as predefinidas e exportá-las ou importá-las em JSON.
 - **Importação de qualquer banco:** há formatos incluídos e podes criar o teu para qualquer CSV ou Excel, com pré-visualização.
 - **Ligação direta aos bancos:** liga a CGD, o Crédito Agrícola, a Moey e outros bancos europeus pelo Enable Banking (PSD2) e os movimentos novos chegam sozinhos todos os dias, sem extratos.
@@ -227,7 +228,7 @@ Ideias para próximas versões, sem ordem fixa.
 - [ ] Património líquido ao longo do tempo
 - [ ] Objetivos de poupança com progresso
 - [ ] Gráfico melhor e mais editável
-- [ ] Relatório mensal por email ou Discord
+- [x] Relatório mensal por email ou Discord
 - [x] IRS: mais-valias, dividendos e despesas dedutíveis (Investimentos › Ferramentas)
 
 ### Investimentos
