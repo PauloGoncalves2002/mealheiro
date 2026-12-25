@@ -1322,6 +1322,7 @@ const OPEN={
   movcat:c=>movsOf({cat:[c]}), movtag:id=>movsOf({tag:[id]}),
   imp:id=>openImport(id),
   divs:k=>openDivs(k),
+  calday:d=>openCalDay(d),
   rule:i=>openRule(+i),
   goal:id=>openGoal(derive(),id),
   go:k=>go(k)};
@@ -1501,7 +1502,7 @@ function vPat(D){
   return a?vPatAcc(D,a):vPatGeral(D);
 }
 // ---------- Investimentos: três abas ----------
-// Carteira (Resumo, Desempenho, Dividendos e Operações de todas as contas de investimento, com filtro de conta),
+// Carteira (Resumo, Desempenho, Dividendos, Calendário e Operações de todas as contas de investimento, com filtro de conta),
 // Ativos (o que se tem, o que se segue e o que já se vendeu, e a página de cada um) e Ferramentas (Super Gráfico, Super Tabela, a calculadora FIRE e o IRS)
 function aggTimeline(D,ws){ const Ps=ws.map(w=>invTimeline(D,w)).filter(P=>P.length); if(Ps.length<2) return Ps[0]||[];
   const ds=[...new Set(Ps.flatMap(P=>P.map(x=>x.d)))].sort(), ix=Ps.map(()=>-1);
@@ -1526,6 +1527,7 @@ function vInvs(D){
   if(sec.startsWith('t:')) return vTitulo(D,ws,secs,sec.slice(2));
   if(sec==='perf') return bar+vPerf(D,sel);
   if(sec==='div') return bar+vDivs(D,sel);
+  if(sec==='cal') return bar+vCal(D,sel);
   if(sec==='ops') return bar+`<div class="card">${opsTable(invOps(D,sel))}</div>`;
   const open=secs.filter(x=>x.open), totV=sum(open,x=>x.val||0);
   // Resumo: uma conta escolhida mostra a página completa da conta
@@ -3583,10 +3585,10 @@ const NAV=[['resumo','Resumo'],['mov','Movimentos'],['inv','Património'],['invs
 const NAV_IC={resumo:'resumo',mov:'mov',inv:'pat',invs:'invs',imp:'imp',def:'def'};
 const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rendimentos'],['orc','Orçamentos'],['obj','Objetivos'],['subs','Subscrições']],mov:[['lista','Todos'],['rever','Por rever'],['cat','Categorias'],['tags','Etiquetas'],['rules','Regras']],
   imp:[['imp','Ficheiros'],['bank','Bancos'],['hist','Histórico'],['fmt','Formatos']],
-  invs:[['geral','Resumo'],['perf','Desempenho'],['div','Dividendos'],['ops','Operações'],['ativos','Ativos'],['super','Super Gráfico'],['graf','Super Tabela'],['fire','Calculadora FIRE'],['irs','IRS']],
+  invs:[['geral','Resumo'],['perf','Desempenho'],['div','Dividendos'],['cal','Calendário'],['ops','Operações'],['ativos','Ativos'],['super','Super Gráfico'],['graf','Super Tabela'],['fire','Calculadora FIRE'],['irs','IRS']],
   def:null};
-// Investimentos: as quatro primeiras são secções da aba Carteira; a barra só mostra as três abas
-const CART=SUBS.invs.slice(0,4), INV_TABS=[['geral','Carteira'],['ativos','Ativos'],['super','Ferramentas']];
+// Investimentos: as cinco primeiras são secções da aba Carteira; a barra só mostra as três abas
+const CART=SUBS.invs.slice(0,5), INV_TABS=[['geral','Carteira'],['ativos','Ativos'],['super','Ferramentas']];
 // secções da aba Ferramentas
 const ferrNav=cur=>`<div class="fbar"><nav class="seg snav" aria-label="Ferramentas">${[['super','Super Gráfico'],['graf','Super Tabela'],['fire','Calculadora FIRE'],['irs','IRS']].map(([k,l])=>`<button type="button" class="subsec${cur===k?' on':''}" data-t="invs" data-s="${k}" ${cur===k?'aria-current="page"':''}>${l}</button>`).join('')}</nav></div>`;
 const invTab=s=>/^(super|graf|fire|irs)$/.test(s)?'super':/^(ativos$|t:|s:)/.test(s||'')?'ativos':'geral';
@@ -3615,7 +3617,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={invc:'investimentos',perf:'desempenho',div:'dividendos',ops:'operacoes',fire:'fire',irs:'irs',super:'super-grafico',graf:'graficos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',orc:'orcamentos',obj:'objetivos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',rules:'regras',rsug:'regras-sugeridas',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
+const SUBPATH={invc:'investimentos',perf:'desempenho',div:'dividendos',cal:'calendario',ops:'operacoes',fire:'fire',irs:'irs',super:'super-grafico',graf:'graficos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',orc:'orcamentos',obj:'objetivos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',rules:'regras',rsug:'regras-sugeridas',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
 const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
 const subsOf=tab=>tab==='inv'?null:SUBS[tab];
@@ -3665,6 +3667,7 @@ window.addEventListener('popstate',()=>{ if(fromHash()){ S.dr={m:null,cat:null,s
 const {vValor,bindValor}=Avaliacao({S,$,esc,toast,num,today,fdate,chg,sgn,pct,seg,numFmt,money,bigN,render,saveSettings,contasGate,facts,openWatch});
 UI_IC.gear=IC.def;
 const AT=AtivosUI({S,$,esc,ico,api,toast,modal,closeModal,seg,rid,render,saveSettings,download,csvCell,eur,pct,money,chg,bigN,numFmt,fdate,today,cls,sgn,spark,facts,secSym,chartTrades,toBase,invOps,invMovs,wShown}), zonePill=AT.zonePill;
+const {vCal,bindCal,openCalDay}=CalPagina({S,$,esc,ico,api,seg,eur,money,fdate,today,mLabel,MN,DOWL,low,pad2,opn,emptyBox,openPanel,dayLabel,derive,render,go,invAccs,wList});
 const {vGraf,bindGraf,ctTable,ctRows,stYear,CTABS}=SuperTabela({S,$,esc,ico,api,toast,modal,closeModal,seg,pageHead,moreMenu,rid,render,saveSettings,download,bigN,wShown,loadCompany,secSym,contasGate,accKind,invSecs,symOf,wList});
 const svgIc=k=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
 const logoSvg=()=>{ const p=MealheiroUI.get(); return MealheiroLogo.svg(p.logo,p.logoCor,{k:.8}); };
@@ -3736,7 +3739,7 @@ function bind(D){
   on('.subsec','click',e=>go(e.currentTarget.dataset.t,e.currentTarget.dataset.s));
   const goKpi=e=>go(e.currentTarget.dataset.go);
   on('.kpi[data-go]','click',goKpi); on('.kpi[data-go]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goKpi(e); } });
-  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindSug(on); bindOrc(D,on); bindGoals(on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindResult(on); bindValor(on); bindGraf(D,on); bindFire(D,on); bindIrs(D,on);
+  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindSug(on); bindOrc(D,on); bindGoals(on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindResult(on); bindValor(on); bindGraf(D,on); bindFire(D,on); bindIrs(D,on); bindCal(on);
   on('.kpi[data-gos]','click',e=>go('mov',e.currentTarget.dataset.gos)); on('.kpi[data-gos]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go('mov',e.currentTarget.dataset.gos); } });
   on('.gocontas','click',e=>{ e.preventDefault(); go('inv','geral'); });
   on('#accnew','click',()=>openAcc(null)); on('#accq','click',()=>refreshAccQuotes());

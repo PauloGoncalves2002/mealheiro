@@ -15,6 +15,7 @@ const Orc = require('../public/orc.js');
 const Goals = require('../public/objetivos.js');
 const Notas = require('../public/notas.js');
 const Invest = require('../public/invest.js');
+const Cal = require('../public/calendario.js');
 const Fund = require('../public/fund.js');
 const Insiders = require('../public/insiders.js');
 const Fire = require('../public/fire.js');
@@ -153,6 +154,9 @@ const TOOLS = [
   { name: 'dividendos', ro: true, title: 'Dividendos recebidos',
     description: 'Dividendos (Investimentos › Dividendos) e impostos retidos (linhas da corretora com ISIN): totais, por ano, por título e os pagamentos, do mais recente para o mais antigo.',
     inputSchema: S.obj({ conta: S.str('Só esta conta (nome ou id).'), ano: S.str('Só este ano (AAAA).'), limite: S.num('Máximo de pagamentos (omissão 100).') }) },
+  { name: 'calendario_investimentos', ro: true, title: 'Calendário de dividendos e resultados',
+    description: 'Próximos dividendos (dia sem direito e dia do pagamento) e próximas apresentações de resultados das posições abertas e dos ativos da watchlist, até daqui a um ano, com o total de dividendos por mês na moeda base (antes de impostos, com as unidades de hoje). As linhas com prevista=true são estimativas a partir do último ano; as outras foram anunciadas ou vêm da Alpha Vantage, que ainda as pode mudar.',
+    inputSchema: S.obj({ tipo: S.str('dividendos ou resultados (por omissão, os dois).'), so_carteira: S.bool('Só o que está na carteira, sem a watchlist.'), ate: S.str('Até esta data (AAAA-MM-DD; por omissão, daqui a 3 meses).') }) },
   { name: 'calculadora_fire', ro: true, title: 'Calculadora FIRE (independência financeira)',
     description: 'Quanto é preciso ter investido para viver dos investimentos e quando se lá chega, com as mesmas contas que Investimentos › Ferramentas › Calculadora FIRE. Sem argumentos usa o que o utilizador guardou na app e, no resto, os dados da conta (valor investido, médias mensais de poupança e despesas). Os argumentos servem para simular e não ficam guardados. Valores na moeda base, em dinheiro de hoje; percentagens em pontos (7 = 7%).',
     inputSchema: S.obj({ avancada: S.bool('Versão avançada: impostos, pensão, custos e probabilidade (por omissão, a que está escolhida na app; true se deres algum argumento só dela).'), ano_nascimento: S.int('Ano de nascimento.'), investido: S.num('Capital já investido.'), investe_por_mes: S.num('Quanto investe por mês.'), gasta_por_mes: S.num('Quanto vai gastar por mês depois de parar.'),
@@ -721,6 +725,15 @@ function create(ctx) {
     return { moeda_base: R.baseCcy(st), total: o(V), por_ano: Object.fromEntries(Object.entries(V.byYear).sort((x, y) => y[0].localeCompare(x[0])).map(([k, e]) => [k, o(e)])),
       por_titulo: V.byTitle.map(t => ({ titulo: t.name, isin: t.isin || null, pagamentos: t.n, ultimo: t.last, ...o(t) })),
       pagamentos: L.slice(0, n).map(x => ({ data: x.date, titulo: x.name, isin: x.isin || null, tipo: x.gross ? 'dividendo' : 'imposto retido', valor: r2(x.gross + x.tax) })), total_pagamentos: L.length };
+  };
+  H.calendario_investimentos = async (u, a) => {
+    if (a.ate && !isDate(a.ate)) fail('Data inválida (AAAA-MM-DD)'); if (a.tipo && !['dividendos', 'resultados'].includes(a.tipo)) fail('Tipo: dividendos ou resultados');
+    const { st, P } = await pf(u), T = Cal.titles(st, P.positions).filter(t => t.held || !a.so_carteira); if (!T.length) return { eventos: [], nota: 'Não há posições abertas com símbolo do Yahoo nem ativos na watchlist.' };
+    const X = await ctx.calendar(u), hoje = new Date().toISOString().slice(0, 10), B = Cal.build(st, T, X.items, { today: hoje, eurusd: P.eurusd }), ate = a.ate || Cal.plus(hoje, 92), KIND = { ex: 'dia sem direito ao dividendo', pay: 'pagamento de dividendo', res: 'resultados' };
+    return { eventos: B.ev.filter(e => e.date >= hoje && e.date <= ate && (!a.tipo || (a.tipo === 'resultados') === (e.type === 'res'))).map(e => ({ data: e.date, tipo: KIND[e.type], simbolo: e.sym, nome: e.name, na_carteira: e.held, prevista: e.est,
+      ...(e.type === 'res' ? { trimestre_ate: e.end || null, lucro_por_acao_esperado: e.eps == null ? null : e.eps } : { por_acao: e.amt, moeda: e.ccy, total: r2(e.total) }) })),
+      dividendos_por_mes: B.months.map(m => ({ mes: m.m, anunciado: r2(m.sure), previsto: r2(m.est) })), dividendos_12_meses: r2(B.total), moeda_base: P.base,
+      notas: [X.busy ? 'A app ainda está a pedir datas: volta a perguntar daqui a um minuto.' : '', X.key ? '' : 'Sem chave da Alpha Vantage (Definições › Cotações): só há previsões.', X.warn, B.noFx.length ? 'Sem câmbio para ' + B.noFx.join(', ') + '.' : ''].filter(Boolean) };
   };
   H.exportar_dados = async (u) => { const st = await ctx.loadState(u); if (st.settings) delete st.settings.avKey; return { app: 'mealheiro', version: 1, exportedAt: new Date().toISOString(), ...st }; };
 
