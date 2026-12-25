@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-const P = window.Parsers, TG = window.Tags, SB = window.Subs;
+const P = window.Parsers, TG = window.Tags, SB = window.Subs, OR = window.Orc;
 const $ = (s, el=document) => el.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // valores na moeda base (EUR por omissão; muda em Património)
@@ -638,7 +638,7 @@ async function apiCall(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','irs','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs','invCash','ativos','notas'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','irs','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs','invCash','ativos','notas','budgets'];
 async function initDb(){
   try{
     const st=await api('state');
@@ -1160,6 +1160,7 @@ function vResumo(D){
   if(unc) alerts.push([`${unc} movimentos sem categoria`,'Rever','gounc']);
   if(unp.length) alerts.push([`${unp.length} transferências próprias sem par entre contas importadas (provavelmente de/para a corretora ou de extratos em falta)`,'Ver','gounp']);
   { const n=newAlerts(); if(n.length) alerts.push([n.length===1?n[0].title+'. '+n[0].body:n.length+' avisos novos dos teus preços-alvo','Ver','goalerts']); }
+  { const b=budWarn(D); if(b) alerts.push([b,'Ver','gobud']); }
   for(const l of bankWarn()) alerts.push([l.status==='expired'?`O acesso ao banco ${l.aspsp} expirou`:`O acesso ao banco ${l.aspsp} acaba ${l.daysLeft<=0?'hoje':l.daysLeft===1?'amanhã':'daqui a '+l.daysLeft+' dias'}`,l.status==='expired'?'Voltar a ligar':'Renovar','gobank']);
   for(const mo of Object.values(D.accs)){ if(mo.src!=='moey'||!mo.months.size) continue; const ms=[...mo.months].sort(), miss=monthsBetween(ms[0],ms.at(-1)).filter(m=>!mo.months.has(m)); if(miss.length) alerts.push(['Meses em falta em '+mo.name+': '+miss.map(mLabel).join(', '),'Importar','goimp2']); }
   const topE=catTotals(tx,'expense'), totE=sum(topE,x=>x[1].t), maxE=topE[0]?topE[0][1].t||1:1, restE=topE.slice(5), restV=sum(restE,x=>x[1].t);
@@ -3136,6 +3137,66 @@ function bindSubs(D,on){
   on('#sbon','change',e=>{ st.subs.on=e.target.checked; done(); }); on('#sbtag','change',e=>{ st.subTag=e.target.value; done(); });
   on('#sbsug','change',e=>{ st.subs.noSug=!e.target.checked; done(); }); on('.sbun','click',e=>{ st.subs.ignored.splice(+e.currentTarget.dataset.i,1); done(); });
 }
+// ---------- Resumo › Orçamentos (contas em orc.js, as mesmas do servidor) ----------
+const budName=b=>!b.c?'Todas as despesas':label(b.c,b.s);
+const budNow=D=>['m','y'].flatMap(p=>OR.all(S.settings,p,D.bank,partsOf,today()));
+// aviso do Resumo: um orçamento diz tudo, vários ficam juntos numa linha
+function budWarn(D){
+  const L=budNow(D).filter(x=>x.state!=='ok'); if(!L.length) return null; if(L.length>1) return `${L.length} orçamentos pedem atenção: ${L.map(x=>budName(x.b)+(x.b.p==='m'?' (mês)':' (ano)')).join(', ')}`;
+  return `${L[0].b.p==='m'?'Orçamento do mês':'Orçamento do ano'}, ${budName(L[0].b)}: ${budMsg(L[0])}`;
+}
+// o que dizer de um orçamento em curso
+function budMsg(x){
+  const end=x.b.p==='m'?'no fim do mês':'no fim do ano';
+  if(x.state==='over') return `passaste o limite em ${eur(-x.left)}.`+(x.fast&&x.proj-x.spent>=1?` A este ritmo chegas a ${eur(x.proj,0)} ${end}.`:'');
+  if(x.fast) return `a este ritmo chegas a ${eur(x.proj,0)} ${end}, ${eur(x.proj-x.limit,0)} acima do limite.`;
+  if(x.state==='near') return `já gastaste ${Math.round(x.pct*100)}% do limite.`+(x.ahead&&x.proj!=null?` A este ritmo ficas dentro dele, com ${eur(x.proj,0)} ${end}.`:'');
+  return x.ahead&&x.proj!=null?`vais à frente do dia de hoje, mas a este ritmo ficas dentro do limite, com ${eur(x.proj,0)} ${end}.`:'';
+}
+const cap1=s=>s.charAt(0).toUpperCase()+s.slice(1);
+function budRow(x){
+  const sp=x.span, w=Math.max(0,Math.min(100,x.pct*100)), at=(sp.at*100).toFixed(2), msg=sp.past?(x.left<0?`passaste o limite em ${eur(-x.left)}.`:''):budMsg(x), warn=S.settings.budgets.warn, p=Math.round(x.pct*100);
+  const now=x.b.p==='m'?`Hoje: dia ${sp.day} de ${sp.days}`:`Hoje: mês ${+today().slice(5,7)} de 12`;
+  return `<button type="button" class="orr ${sp.past&&x.state!=='over'?'ok':x.state}" data-k="${esc(x.b.id)}" data-back="${x.b.p==='m'?S.budM||0:S.budY||0}">
+   <span class="orh"><b>${esc(budName(x.b))}</b><span class="orv">${eur(x.spent)} de ${eur(x.limit)}</span></span>
+   <span class="orl"><span class="orb" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100,Math.max(0,p))}" aria-valuetext="${p}% gasto" aria-label="${esc(budName(x.b))}"><span class="ort"><i style="width:${w.toFixed(2)}%"></i>${warn<100?`<s style="left:${warn}%"></s>`:''}</span>${sp.past?'':`<em style="left:${at}%"></em>`}</span><span class="orp">${p}%</span></span>
+   ${sp.past?'':`<span class="orn"><span style="--at:${at}%">${now}</span></span>`}
+   ${msg?`<span class="orm">${x.state==='ok'?'':ico('alert')}<span>${cap1(msg)}</span></span>`:''}
+   ${!sp.past&&x.left>0?`<small>Ainda tens ${eur(x.left)}${x.daysLeft>1?`: ${eur(x.perDay)} por dia até ao fim`:' para hoje'}</small>`:''}</button>`;
+}
+function vOrc(D){
+  if(!D.bank.length) return emptyState();
+  OR.ensure(S.settings); const all=OR.list(S.settings), add='<button type="button" class="b pri" id="ornew">Novo orçamento</button>';
+  const head=pageHead('Orçamentos',{sub:'A barra enche com o que gastas. O traço marca o dia de hoje: se a barra o passar, estás a gastar mais depressa do que o tempo passa.',act:all.length?add:''});
+  if(!all.length) return head+emptyBox('Ainda sem orçamentos','Escolhe uma categoria, ou todas as despesas, e quanto queres gastar no máximo por mês ou por ano.',add);
+  const card=(p,title,back)=>{ const L=OR.all(S.settings,p,D.bank,partsOf,today(),back), sp=OR.span(p,today(),back), name=p==='m'?mLabel(sp.from.slice(0,7)):sp.from.slice(0,4);
+    const nav=`<div class="ornav"><button type="button" class="b ib orgo" data-p="${p}" data-d="1" title="Período anterior" aria-label="Período anterior">${ico('left')}</button><b>${name}</b><button type="button" class="b ib orgo" data-p="${p}" data-d="-1" ${back?'':'disabled'} title="Período seguinte" aria-label="Período seguinte">${ico('right')}</button></div>`;
+    return `<div class="card"><div class="ch"><h2>${title}</h2>${L.length?nav:''}</div>${L.map(budRow).join('')||`<div class="mut">${p==='m'?'Ainda sem orçamentos mensais.':'Ainda sem orçamentos anuais.'}</div>`}${back&&L.length?'<div class="mut hint">Os períodos passados comparam com os limites de agora.</div>':''}</div>`; };
+  return head+card('m','Mensais',S.budM||0)+card('y','Anuais',S.budY||0)+
+   `<div class="card"><div class="srow"><div><b>Avisar aos</b><div class="mut">O aviso aparece aqui e no Resumo. Também avisa quando, a este ritmo, vais passar o limite.</div></div><select id="orwarn" aria-label="Percentagem do aviso">${[...new Set([50,60,70,80,90,100,S.settings.budgets.warn])].sort((a,b)=>a-b).map(v=>`<option value="${v}" ${v===S.settings.budgets.warn?'selected':''}>${v}%</option>`).join('')}</select></div></div>`;
+}
+function openBud(D,id,back){
+  const st=OR.ensure(S.settings), b=id?OR.list(st).find(x=>x.id===id):null; if(id&&!b) return; const cur=b?b.c+SEP+b.s:SEP, x=b&&OR.info(st,b,D.bank,partsOf,today(),back);
+  // só categorias de despesa, e «Outros», onde caem as despesas por classificar
+  const cats=st.cats.filter(c=>c.kind==='expense'||c.name===OUT), lost=b&&b.c&&!cats.some(c=>c.name===b.c&&(!b.s||c.subs.includes(b.s)));
+  const opt=(v,l)=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(l)}</option>`, rows=x?x.rows.slice().sort((p,q)=>q.t.date.localeCompare(p.t.date)):[];
+  const pb=openPanel(b?budName(b):'Novo orçamento',`<div class="mdet"><label class="fl">O que conta<select id="orc">${opt(SEP,'Todas as despesas')}${lost?opt(cur,budName(b)):''}${cats.map(c=>`<optgroup label="${esc(c.name)}">${opt(c.name+SEP,c.name)}${c.subs.map(s=>opt(c.name+SEP+s,s)).join('')}</optgroup>`).join('')}</select></label>
+   <label class="fl">Período<select id="orp"><option value="m">Mensal</option><option value="y" ${b&&b.p==='y'?'selected':''}>Anual</option></select></label>
+   <label class="fl">Limite (${esc(BASE())})<input id="orv" inputmode="decimal" value="${b?numFmt(b.v,2):''}" placeholder="0,00"></label><div class="mut" id="oru" style="font-size:13px;margin-top:6px"></div>
+   <div class="row" style="margin-top:14px"><button class="b pri" id="ors">Guardar</button>${b?'<button class="b" id="ord">Apagar</button>':''}</div>
+   ${x?`<h3 style="margin:20px 0 6px;font-size:14px">Movimentos que contam (${rows.length})</h3>${rows.slice(0,60).map(r=>`<div class="lr"><span class="d" style="width:auto;min-width:92px">${dayMon(r.t.date)}</span><span class="t">${esc(r.t.desc.slice(0,40))}</span><b>${eur(r.v)}</b></div>`).join('')||'<div class="mut">Nenhum neste período.</div>'}${rows.length>60?`<div class="mut">e mais ${rows.length-60}</div>`:''}`:''}</div>`), q=s=>pb.querySelector(s);
+  const read=()=>{ const [c,s]=splitKey(q('#orc').value); return {p:q('#orp').value,c,s}; };
+  const usual=()=>{ const y=read(), u=OR.usual(y,D.bank,partsOf,today()); q('#oru').textContent=!u?'':y.p==='y'?`No ano passado gastaste ${eur(u.v,0)}.`:u.n===1?`No mês passado gastaste ${eur(u.v,0)}.`:`Nos últimos ${u.n} meses gastaste em média ${eur(u.v,0)} por mês.`; };
+  usual(); q('#orc').addEventListener('change',usual); q('#orp').addEventListener('change',usual);
+  const save=async()=>{ const v=fnum(q('#orv').value); if(!(v>=.01)) return toast('Escreve um limite maior do que zero'); if(!OR.set(st,{...read(),v},b&&b.id)) return toast('Já tens um orçamento igual para esse período'); closePanel(); await saveSettings(); render(); };
+  q('#ors').addEventListener('click',save); q('#orv').addEventListener('keydown',e=>{ if(e.key==='Enter') save(); });
+  if(b) q('#ord').addEventListener('click',async e=>{ const x=e.currentTarget; if(!x.dataset.sure){ x.dataset.sure='1'; x.textContent='Confirmar?'; return; } OR.remove(st,b.id); closePanel(); await saveSettings(); render(); toast('Orçamento apagado'); });
+}
+function bindOrc(D,on){
+  on('.gobud','click',()=>go('orc')); on('#ornew','click',()=>openBud(D)); on('.orr','click',e=>openBud(D,e.currentTarget.dataset.k,+e.currentTarget.dataset.back));
+  on('.orgo','click',e=>{ const {p,d}=e.currentTarget.dataset, k=p==='m'?'budM':'budY'; S[k]=Math.max(0,(S[k]||0)+ +d); render(); });
+  on('#orwarn','change',async e=>{ S.settings.budgets.warn=+e.target.value; await saveSettings(); render(); });
+}
 // ---------- editor de regras ----------
 const RK={expense:'Despesa',income:'Rendimento',transfer:'Transf. própria',pass:'Terceiros (neutro)',sign:'Auto (pelo sinal)'};
 function openRule(i,pos){ const r=i>=0?JSON.parse(JSON.stringify(S.settings.rules[i])):{name:'',on:true,match:'all',conds:[{f:'text',op:'contains',v:['']}],category:'',sub:'',kind:'expense'}; S.redit={i,pos:pos||'end',r}; renderRule(); }
@@ -3275,7 +3336,7 @@ IC.invs=IC.inv; IC.mais='<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12"
 // chaves internas: inv = Património, invs = Investimentos
 const NAV=[['resumo','Resumo'],['mov','Movimentos'],['inv','Património'],['invs','Investimentos'],['imp','Importar']];
 const NAV_IC={resumo:'resumo',mov:'mov',inv:'pat',invs:'invs',imp:'imp',def:'def'};
-const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rendimentos'],['subs','Subscrições']],mov:[['lista','Todos'],['rever','Por rever'],['cat','Categorias'],['tags','Etiquetas'],['rules','Regras']],
+const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rendimentos'],['orc','Orçamentos'],['subs','Subscrições']],mov:[['lista','Todos'],['rever','Por rever'],['cat','Categorias'],['tags','Etiquetas'],['rules','Regras']],
   imp:[['imp','Ficheiros'],['bank','Bancos'],['hist','Histórico'],['fmt','Formatos']],
   invs:[['geral','Resumo'],['perf','Desempenho'],['div','Dividendos'],['ops','Operações'],['ativos','Ativos'],['super','Super Gráfico'],['graf','Super Tabela'],['fire','Calculadora FIRE'],['irs','IRS']],
   def:null};
@@ -3309,7 +3370,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={invc:'investimentos',perf:'desempenho',div:'dividendos',ops:'operacoes',fire:'fire',irs:'irs',super:'super-grafico',graf:'graficos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
+const SUBPATH={invc:'investimentos',perf:'desempenho',div:'dividendos',ops:'operacoes',fire:'fire',irs:'irs',super:'super-grafico',graf:'graficos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',orc:'orcamentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
 const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
 const subsOf=tab=>tab==='inv'?null:SUBS[tab];
@@ -3343,7 +3404,7 @@ function fromHash(){
   return true;
 }
 function go(tab,sec){
-  if(tab==='rend'||tab==='gastos'||tab==='subs'){ sec=tab; tab='resumo'; }
+  if(tab==='rend'||tab==='gastos'||tab==='subs'||tab==='orc'){ sec=tab; tab='resumo'; }
   if(tab==='resumo'&&!sec) sec='geral';
   if(tab==='inv'&&sec&&sec.startsWith('a:')) [tab,sec]=accDest(sec.slice(2));
   if(S.tab!==tab) S.dr={m:null,cat:null,sub:null,kind:null,from:null};
@@ -3410,7 +3471,7 @@ function render(){
   const sub=(SUBS[S.tab]||subsOf(S.tab)||[]).find(([k])=>k===S.sec[S.tab]);
   document.title=[sub&&sub[0]!=='geral'&&S.tab!=='invs'?sub[1]:'',TITLE[S.tab],'Mealheiro'].filter(Boolean).join(' · ');
   const vr=$('#ver'); if(vr) vr.innerHTML=S.version?`<a href="${LINKS.changelog}" target="_blank" rel="noopener" title="Novidades desta versão${S.build?' (build '+esc(S.build)+')':''}">Mealheiro v${esc(S.version)}${S.build?' · '+esc(S.build):''}</a><span aria-hidden="true">·</span><a href="${REPO}" target="_blank" rel="noopener" title="Código no GitHub" aria-label="Código no GitHub"><svg viewBox="0 0 16 16" aria-hidden="true">${GH_ICON}</svg></a>`:'';
-  applyColors(); const RES={geral:vResumo,gastos:vGastos,rend:vRend,subs:vSubs};
+  applyColors(); const RES={geral:vResumo,gastos:vGastos,rend:vRend,orc:vOrc,subs:vSubs};
   const v={resumo:RES[S.sec.resumo]||vResumo,inv:vPat,invs:vInvs,mov:vMov,imp:vImp,def:vDef}[S.tab](D); $('#main').innerHTML=(S.tab==='def'?'':subnav(S.tab))+v; bind(D);
   if(S.scrollDr){ S.scrollDr=false; const el=$('#drill'); if(el){ const r=el.getBoundingClientRect(); if(r.top<0||r.top>innerHeight-120) el.scrollIntoView({block:'start'}); } }
   if(S.pendingSave&&!S.pendingCls){ S.pendingSave=false; saveSettings(); }
@@ -3429,7 +3490,7 @@ function bind(D){
   on('.subsec','click',e=>go(e.currentTarget.dataset.t,e.currentTarget.dataset.s));
   const goKpi=e=>go(e.currentTarget.dataset.go);
   on('.kpi[data-go]','click',goKpi); on('.kpi[data-go]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goKpi(e); } });
-  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindResult(on); bindValor(on); bindGraf(D,on); bindFire(D,on); bindIrs(D,on);
+  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindOrc(D,on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindResult(on); bindValor(on); bindGraf(D,on); bindFire(D,on); bindIrs(D,on);
   on('.kpi[data-gos]','click',e=>go('mov',e.currentTarget.dataset.gos)); on('.kpi[data-gos]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go('mov',e.currentTarget.dataset.gos); } });
   on('.gocontas','click',e=>{ e.preventDefault(); go('inv','geral'); });
   on('#accnew','click',()=>openAcc(null)); on('#accq','click',()=>refreshAccQuotes());
@@ -3566,7 +3627,7 @@ function bind(D){
   const eachRef=fn=>{ st.rules.forEach(fn); Object.values(st.overrides).forEach(fn); Object.values(st.splits).forEach(a=>a.forEach(fn)); };
   on('#ncadd','click',async()=>{ const n=$('#ncn').value.trim(); if(!nameOk(n)) return toast('Escolhe um nome novo para a categoria'); st.catDel=st.catDel.filter(x=>x!==n); st.cats.push({name:n,kind:$('#nck').value,subs:[]}); await saveSettings(); render(); });
   on('.cn','change',async e=>{ const c=st.cats[+e.target.closest('[data-ci]').dataset.ci], n=e.target.value.trim(); if(n===c.name) return; if(!nameOk(n)){ toast('Nome inválido ou já existe'); return render(); }
-    const old=c.name, origs=origCats(old); eachRef(r=>{ if(r.category===old) r.category=n; }); for(const o of origs) st.catAlias[o]=n; TG.renameCat(st,old,n); c.name=n; await saveSettings(); render(); });
+    const old=c.name, origs=origCats(old); eachRef(r=>{ if(r.category===old) r.category=n; }); for(const o of origs) st.catAlias[o]=n; TG.renameCat(st,old,n); OR.renameCat(st,old,n); c.name=n; await saveSettings(); render(); });
   on('#creset','click',async e=>{ if(!needOk(e,'Confirmar? (apaga as categorias que criaste e que não estão em uso)')) return;
     const used=new Map(); eachRef(r=>{ if(!used.has(r.category)) used.set(r.category,new Set()); if(r.sub) used.get(r.category).add(r.sub); });
     const old=st.cats; st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS));
@@ -3575,16 +3636,16 @@ function bind(D){
       for(const sb of c.subs) if(u.has(sb)&&!x.subs.includes(sb)) x.subs.push(sb); }
     st.catAlias={}; st.subAlias={}; st.catDel=[]; st.catsV=CATS_V; await saveSettings(); render(); toast('Categorias repostas'); });
   on('.cdel','click',async e=>{ const c=st.cats[+e.target.closest('[data-ci]').dataset.ci]; if(e.target.dataset.sure!=='1'){ e.target.dataset.sure='1'; e.target.textContent='Confirmar? (move para Outros)'; return; }
-    eachRef(r=>{ if(r.category===c.name){ r.category=OUT; r.sub=NOCAT; } }); for(const o of origCats(c.name)) if(!st.catDel.includes(o)) st.catDel.push(o); TG.renameCat(st,c.name,null); st.cats.splice(st.cats.indexOf(c),1); await saveSettings(); render(); });
+    eachRef(r=>{ if(r.category===c.name){ r.category=OUT; r.sub=NOCAT; } }); for(const o of origCats(c.name)) if(!st.catDel.includes(o)) st.catDel.push(o); TG.renameCat(st,c.name,null); OR.renameCat(st,c.name,null); st.cats.splice(st.cats.indexOf(c),1); await saveSettings(); render(); });
   on('.sadd-b','click',async e=>{ const card=e.target.closest('[data-ci]'), c=st.cats[+card.dataset.ci], n=card.querySelector('.sadd').value.trim(); if(!n||c.subs.includes(n)) return toast('Subcategoria vazia ou já existe'); c.subs.push(n); await saveSettings(); render(); });
   on('.sn','change',async e=>{ const c=st.cats[+e.target.closest('[data-ci]').dataset.ci], k=+e.target.dataset.k, old=c.subs[k], n=e.target.value.trim(); if(n===old) return; if(!n||c.subs.includes(n)){ toast('Nome inválido ou já existe'); return render(); }
     eachRef(r=>{ if(r.category===c.name&&r.sub===old) r.sub=n; });
     for(const oc of origCats(c.name)){ let hit=false; for(const key of Object.keys(st.subAlias)) if(key.startsWith(oc+SEP)&&st.subAlias[key]===old){ st.subAlias[key]=n; hit=true; } if(!hit) st.subAlias[oc+SEP+old]=n; }
-    TG.renameSub(st,c.name,old,n); c.subs[k]=n; await saveSettings(); render(); });
+    TG.renameSub(st,c.name,old,n); OR.renameSub(st,c.name,old,n); c.subs[k]=n; await saveSettings(); render(); });
   on('.sdel','click',async e=>{ const c=st.cats[+e.target.closest('[data-ci]').dataset.ci], k=+e.target.dataset.k, old=c.subs[k];
     eachRef(r=>{ if(r.category===c.name&&r.sub===old) r.sub=''; });
     for(const oc of origCats(c.name)){ let hit=false; for(const key of Object.keys(st.subAlias)) if(key.startsWith(oc+SEP)&&st.subAlias[key]===old){ st.subAlias[key]=''; hit=true; } if(!hit) st.subAlias[oc+SEP+old]=''; }
-    TG.renameSub(st,c.name,old,''); c.subs.splice(k,1); await saveSettings(); render(); });
+    TG.renameSub(st,c.name,old,''); OR.renameSub(st,c.name,old,''); c.subs.splice(k,1); await saveSettings(); render(); });
   // ordem das categorias (dentro do mesmo tipo) e das subcategorias
   const cI=e=>+e.currentTarget.closest('[data-ci]').dataset.ci, mvC=d=>async e=>{ const i=cI(e), j=catNb(i,d); if(j<0) return; [st.cats[i],st.cats[j]]=[st.cats[j],st.cats[i]]; await saveSettings(); render(); };
   on('.cup','click',mvC(-1)); on('.cdn','click',mvC(1));
