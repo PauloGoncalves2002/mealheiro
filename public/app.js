@@ -1329,7 +1329,7 @@ const OPEN={
   rule:i=>openRule(+i),
   goal:id=>openGoal(derive(),id),
   prev:k=>openPrev(k), prevfix:k=>openPrevFix(k),
-  go:k=>go(...k.split('/'))};
+  go:k=>go(...k.split('/')), path:p=>{ location.hash='#'+p; }};
 const openEl=el=>OPEN[el.dataset.o](el.dataset.oid);
 document.addEventListener('click',e=>{ const el=e.target.closest('[data-o]'); if(!el) return;
   // os botões e campos dentro da linha fazem o que já faziam, e selecionar texto não abre nada
@@ -3731,7 +3731,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const {news:newAlerts,card:alertsCard,vAlertsCfg,bindAlerts}=AvisosUI({S,$,api,esc,render,toast,num,numFmt,alertAt,opn,ico,go,targets:()=>wList().filter(w=>Invest.targetsOf(w).length&&!w.mute).length});
+const {news:newAlerts,card:alertsCard,vAlertsCfg,bindAlerts}=AvisosUI({S,$,api,esc,render,toast,num,numFmt,alertAt,opn,ico,go,base:BASE,targets:()=>wList().filter(w=>Invest.targetsOf(w).length&&!w.mute).length});
 const {vReport,vMail,bindReport}=RelatorioUI({S,$,api,esc,render,toast,pD,fdate,low,alertAt,LOC});
 const SUBPATH={invc:'investimentos',perf:'desempenho',div:'dividendos',cal:'calendario',ops:'operacoes',fire:'fire',irs:'irs',super:'super-grafico',graf:'graficos',fund:'insiders-e-fundos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',orc:'orcamentos',prev:'previsao',obj:'objetivos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',relat:'relatorio',mail:'email',rules:'regras',rsug:'regras-sugeridas',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);

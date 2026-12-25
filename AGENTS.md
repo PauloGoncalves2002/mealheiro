@@ -67,6 +67,18 @@ escreve as notas no `CHANGELOG.md` de lá. No merge sai a release `movel-vX.Y.Z`
 - Dentro de `<option>` não há SVG: aí fica só o texto.
 - Antes de acrescentar ícones novos, mostra uma pré-visualização ao dono para ele escolher.
 
+## Avisos
+
+A central (`server/alerts.js`) trata do envio, do silêncio, das repetições e do histórico. Para juntar um tipo de aviso:
+
+1. Acrescenta uma entrada em `server/avisos-tipos.js`: textos, opções, `run` (o que mudou desde a última vez), `say` (o que se lê) e `sample`. O cabeçalho
+   do ficheiro explica cada campo. A página, a validação das opções, o MCP e a app de telemóvel usam essa descrição, sem mais nada.
+2. Se precisar de dados que ainda não estão em `c`, junta-os em `checkTypes` (`server/alerts.js`) como `needs`, com um limite de pedidos.
+3. À primeira vez, `run` recebe `state` a `null` e não avisa: só toma nota. Cada coisa avisa uma vez.
+4. Põe as traduções em `server` no `en.json`. `test/avisos-tipos.test.js` diz as que faltam. Junta lá também um teste de quando avisa.
+
+O que acontece noutra parte do servidor (como ligar um telemóvel) manda-se com `alerts().push(u, tipo, evento)`.
+
 ## Língua
 
 O código da app, a documentação e os commits estão em português de Portugal. A página também aparece em inglês.

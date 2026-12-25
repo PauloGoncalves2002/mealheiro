@@ -20,6 +20,14 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 - As carteiras são uma fotografia do fim do trimestre, conhecida até 45 dias depois. Ficam guardadas no servidor.
 - **MCP:** ferramentas novas `carteira_investidor` e `investidores_empresa`.
 
+## 0.70.0 — 2026-12-25
+
+- **Mais tipos de aviso**, cada um com as suas opções em Definições › Avisos: conta que pode ficar curta, subscrição a cobrar ou que subiu de preço, objetivo
+  de poupança atingido ou atrasado, marco do património, banco que deixou de sincronizar e novo dispositivo ligado à tua conta.
+- **Desligados de origem**, para ligares se quiseres: movimento grande, ordenado recebido, variação forte de um ativo num dia, dividendo a chegar, resultados de
+  uma empresa e margem acima de um valor.
+- **Não avisar mais disto:** em cada aviso novo do histórico, para calar só esse orçamento, ativo, subscrição ou objetivo. Voltas atrás no fim da aba Avisos.
+
 ## 0.69.0 — 2026-12-25
 
 - **Avisos por email.** Novo canal em Definições › Avisos › Canais. Usa o servidor de email que o administrador já configura para o relatório mensal.

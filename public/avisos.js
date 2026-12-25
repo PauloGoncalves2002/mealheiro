@@ -7,14 +7,17 @@ function AvisosUI(X){
   const dests=c=>[...CH.map(([h,l])=>[h,l,h==='phone'?c.phone:c[h].on]),...c.extra.map(x=>[x.id,x.name,x.on])];
   const DAYS=['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
   const LV=[['urgent','Urgente'],['normal','Normal'],['quiet','Discreto']];
-  const GROUPS=[['Orçamentos',[['orc_over','Limite passado','Gastaste mais do que o limite do orçamento.'],['orc_near','Perto do limite','Chegaste à percentagem escolhida em Resumo › Orçamentos.'],['orc_pace','A gastar depressa demais','A este ritmo vais passar o limite até ao fim do mês ou do ano.']]],
-    ['Contas',[['rever','Movimentos por categorizar','Entraram movimentos que nenhuma regra apanhou.']]],
-    ['Investimentos',[['alvo','Preços-alvo','Um preço entrou ou saiu de um alvo teu.']]],
-    ['Sistema',[['banco','Ligação ao banco a acabar','Volta a ligar o banco antes que os movimentos deixem de entrar.'],['canal','Um canal deixou de funcionar','O webhook do Discord foi apagado: o aviso chega pelos outros canais.']]]];
-  const NAME=Object.fromEntries(GROUPS.flatMap(g=>g[1].map(([k,t])=>[k,t])));
+  const OWN={orc:[['orc_over','Limite passado','Gastaste mais do que o limite do orçamento.'],['orc_near','Perto do limite','Chegaste à percentagem escolhida em Resumo › Orçamentos.'],['orc_pace','A gastar depressa demais','A este ritmo vais passar o limite até ao fim do mês ou do ano.']],
+    contas:[['rever','Movimentos por categorizar','Entraram movimentos que nenhuma regra apanhou.']],
+    inv:[['alvo','Preços-alvo','Um preço entrou ou saiu de um alvo teu.']],
+    sis:[['banco','Ligação ao banco a acabar','Volta a ligar o banco antes que os movimentos deixem de entrar.'],['canal','Um canal deixou de funcionar','O webhook do Discord foi apagado: o aviso chega pelos outros canais.']]};
+  // os tipos que o servidor descreve (server/avisos-tipos.js) juntam-se aos grupos, por esta ordem
+  const SECS=[['orc','Orçamentos'],['contas','Contas'],['subs','Subscrições'],['pat','Poupança e património'],['inv','Investimentos'],['sis','Sistema']];
+  const groups=A=>SECS.map(([id,n])=>[n,[...(OWN[id]||[]),...A.tipos.filter(t=>t.sec===id).map(t=>[t.k,esc(t.title),esc(t.text),t])]]).filter(g=>g[1].length);
   const OPEN={alvo:e=>opn('sym',e.sym),orc_over:()=>opn('go','orc'),orc_near:()=>opn('go','orc'),orc_pace:()=>opn('go','orc'),rever:()=>opn('go','mov/rever'),banco:()=>opn('go','imp/bank'),canal:()=>opn('go','def/avisos'),resumo:()=>''};
   const news=k=>((S.alerts&&S.alerts.log)||[]).filter(e=>!e.seen&&(!k||e.kind===k));
-  const row=e=>{ const X1=((S.alerts.cfg||{}).extra||[]), ch=L=>L.map(c=>CN[c]||esc((X1.find(x=>x.id===c)||{name:'outro destino'}).name)).join(' e '); return `<div class="srow"><div ${OPEN[e.kind](e)}><b>${esc(e.title)}</b><div class="mut">${e.items?e.items.slice(0,5).map(i=>esc(i.title)).join(' · ')+(e.items.length>5?'…':''):esc(e.body)} · ${alertAt(e.at)}${e.remind?` · volta ${alertAt(new Date(e.remind).toISOString())}`:''}${e.sent.length?` · enviado por ${ch(e.sent)}`:''}${e.wait?' · <span>à espera do fim do silêncio ou da pausa</span>':''}${e.failed.length?` · <span class="neg">não chegou por ${ch(e.failed)}</span>`:''}</div></div><span class="row" style="margin:0;flex:none">${e.seen?'':'<span class="pill">Novo</span>'}${e.remind?`<button type="button" class="b pp alrem" data-id="${e.id}" data-off="1">Não lembrar</button>`:e.seen||e.items?'':`<button type="button" class="b pp alrem" data-id="${e.id}">Lembrar amanhã</button>`}</span></div>`; };
+  const row=e=>{ const X1=((S.alerts.cfg||{}).extra||[]), ch=L=>L.map(c=>CN[c]||esc((X1.find(x=>x.id===c)||{name:'outro destino'}).name)).join(' e '); const act=(e.remind?`<button type="button" class="b pp alrem" data-id="${e.id}" data-off="1">Não lembrar</button>`:e.seen||e.items?'':`<button type="button" class="b pp alrem" data-id="${e.id}">Lembrar amanhã</button>`)+(e.can&&!e.seen?`<button type="button" class="b pp almute" data-id="${e.id}">Não avisar mais disto</button>`:'');
+    return `<div class="srow"><div ${(OPEN[e.kind]||(()=>opn('path',e.p)))(e)}><b>${esc(e.title)}</b><div class="mut">${e.items?e.items.slice(0,5).map(i=>esc(i.title)).join(' · ')+(e.items.length>5?'…':''):esc(e.body)} · ${alertAt(e.at)}${e.remind?` · volta ${alertAt(new Date(e.remind).toISOString())}`:''}${e.sent.length?` · enviado por ${ch(e.sent)}`:''}${e.wait?' · <span>à espera do fim do silêncio ou da pausa</span>':''}${e.failed.length?` · <span class="neg">não chegou por ${ch(e.failed)}</span>`:''}</div></div>${e.seen?'':'<span class="pill">Novo</span>'}</div>${act?`<div class="alr">${act}</div>`:''}`; };
   // cartão em Investimentos › Ativos: só os preços-alvo
   const card=()=>{ const L=news('alvo'); return L.length?`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Avisos novos</h2><button type="button" class="b alseen" data-k="alvo">Marcar como vistos</button></div>${L.slice(0,5).map(row).join('')}${L.length>5?`<div class="mut" style="font-size:12px">E mais ${L.length-5}, em Definições › Avisos.</div>`:''}</div>`:''; };
 
@@ -22,7 +25,13 @@ function AvisosUI(X){
   const sel=(k,v,L,l)=>`<select class="alsel" data-k="${k}" aria-label="${esc(l)}">${L.map(([a,b])=>`<option value="${a}" ${String(a)===String(v)?'selected':''}>${b}</option>`).join('')}</select>`;
   const time=(k,v,l)=>`<input type="time" class="altm" data-k="${k}" value="${v}" aria-label="${esc(l)}">`;
 
-  function extra(A,k){ const c=A.cfg, x=c.kinds[k];
+  // as opções de um tipo descrito pelo servidor
+  const opts=(A,t)=>(t.off==='prices'&&!A.prices?'<div class="mut">Este aviso precisa das cotações do Yahoo Finance, que estão desligadas neste servidor.</div>':'')+t.opts.map(o=>{ const k=`kinds.${t.k}.${o.k}`, v=A.cfg.kinds[t.k][o.k], n=esc(o.text);
+    if(o.type==='flag') return `<label><input type="checkbox" class="alsw" data-k="${k}" ${v?'checked':''}> ${n}</label>`;
+    if(o.type==='num') return `<label>${n} <input class="alnum" data-k="${k}" data-min="${o.min}" data-max="${o.max}" ${o.int?'data-int="1"':''} inputmode="decimal" value="${esc(numFmt(v,o.int?0:2))}" style="width:88px"> ${o.suf==='ccy'?esc(X.base()):o.suf||''}</label>`;
+    const L=o.type==='cat'?[...new Set([v,...(S.settings.cats||[]).filter(c=>c.kind===o.of).map(c=>c.name)])].map(c=>[c,esc(c)]):o.vals.map(x=>[x.v,esc(x.text)]);
+    return `<label>${n} <select class="alsel" data-k="${k}">${L.map(([a,b])=>`<option value="${esc(a)}" ${a===v?'selected':''}>${b}</option>`).join('')}</select></label>`; }).join('');
+  function extra(A,k,t){ const c=A.cfg, x=c.kinds[k]; if(t) return opts(A,t);
     if(k==='rever') return `<label>A partir de ${sel('kinds.rever.min',x.min,[...new Set([1,5,10,20,50,x.min])].sort((a,b)=>a-b).map(v=>[v,v]),'A partir de quantos movimentos')} movimentos novos</label>`;
     if(k==='banco') return `<label>Avisar ${sel('kinds.banco.days',x.days,[...new Set([3,7,14,x.days])].sort((a,b)=>a-b).map(v=>[v,v]),'Quantos dias antes')} dias antes</label>`;
     if(k!=='alvo') return ''; if(!A.prices) return '<div class="mut">Este aviso precisa das cotações do Yahoo Finance, que estão desligadas neste servidor.</div>';
@@ -34,10 +43,11 @@ function AvisosUI(X){
   // botões dos destinos de um tipo de aviso, e o de experimentar
   const chips=(A,k)=>{ const x=A.cfg.kinds[k], D=dests(A.cfg); return D.map(([h,l,on])=>`<button type="button" class="b pp alch1${x.ch[h]?' on':''}" data-k="kinds.${k}.ch.${h}" aria-pressed="${!!x.ch[h]}" ${on?'':'disabled title="Liga primeiro este canal em Canais"'}>${esc(l)}</button>`).join('')+(D.some(([h,,on])=>h!=='phone'&&on&&x.ch[h])?`<button type="button" class="b pp altest" data-kind="${k}">Experimentar</button>`:''); };
   function vKinds(A){ const c=A.cfg, dig=c.kinds.resumo.on;
-    const one=([k,t,d])=>{ const x=c.kinds[k], on=k==='alvo'?c.on:x.on, quiet=x.level==='quiet';
+    const one=([k,t,d,T])=>{ const x=c.kinds[k], on=k==='alvo'?c.on:x.on, quiet=x.level==='quiet';
       return `<div class="alk"><div class="tgl"><div><b>${t}</b><div class="mut">${d}</div></div>${sw(k==='alvo'?'on':`kinds.${k}.on`,on,t)}</div>
-       ${on?`<div class="alo">${sel(`kinds.${k}.level`,x.level,LV,'Urgência: '+t)}${quiet?`<span class="mut">${dig?'Só aparece na app e no resumo.':'Só aparece na app.'}</span>`:chips(A,k)}</div><div class="alx">${extra(A,k)}</div>`:''}</div>`; };
-    return `<div class="card"><div class="mut">«Urgente» chega sempre, mesmo durante o silêncio. «Normal» espera pelo fim dele. «Discreto» aparece só na app e no resumo, que se liga em Horas.</div></div>`+GROUPS.map(([g,L])=>`<div class="card"><h2>${g}</h2>${L.map(one).join('')}</div>`).join(''); }
+       ${on?`<div class="alo">${sel(`kinds.${k}.level`,x.level,LV,'Urgência: '+t)}${quiet?`<span class="mut">${dig?'Só aparece na app e no resumo.':'Só aparece na app.'}</span>`:chips(A,k)}</div><div class="alx">${extra(A,k,T)}</div>`:''}</div>`; };
+    return `<div class="card"><div class="mut">«Urgente» chega sempre, mesmo durante o silêncio. «Normal» espera pelo fim dele. «Discreto» aparece só na app e no resumo, que se liga em Horas.</div></div>`+groups(A).map(([g,L])=>`<div class="card"><h2>${g}</h2>${L.map(one).join('')}</div>`).join('')+
+    (c.mute.length?`<div class="card"><h2>Calados</h2>${c.mute.map(m=>line(esc(m.name||m.ref),(groups(A).flatMap(g=>g[1]).find(x=>x[0]===m.kind)||[])[1]||'',`<button type="button" class="b pp alunmute" data-kind="${esc(m.kind)}" data-ref="${esc(m.ref)}">Voltar a avisar</button>`)).join('')}</div>`:''); }
   // os campos de um canal. d: ntfy, discord, email ou o id de outro destino
   function form(A,d,type,c){ const i=(f,v,ph,l,x='')=>`<input data-f="${f}" value="${esc(v)}" placeholder="${ph}" aria-label="${l}" ${x}>`, has=type==='ntfy'?c.topic:type==='email'?c.to:c.hasUrl;
     const F=type==='ntfy'?i('url',c.url,'https://ntfy.sh','Servidor do ntfy')+i('topic',c.topic,'Tópico','Tópico do ntfy','autocomplete="off"')+i('token','',c.hasToken?'Chave guardada':'Chave de acesso (opcional)','Chave de acesso do ntfy','type="password" autocomplete="new-password"')
@@ -101,10 +111,14 @@ function AvisosUI(X){
     on('.alclear','click',e=>{ const d=e.currentTarget.dataset.d; put(dest(d,d==='ntfy'?{token:null}:{on:false,url:null}),'Apagado'); });
     on('.aldel','click',e=>{ const d=e.currentTarget.dataset.d; put({extra:S.alerts.cfg.extra.filter(x=>x.id!==d).map(x=>({id:x.id}))},'Apagado'); });
     on('#alnew','click',()=>{ const name=$('#alnn').value.trim(); if(!name) return toast('Dá um nome a este destino'); put({extra:[...S.alerts.cfg.extra.map(x=>({id:x.id})),{type:$('#alnt').value,name}]}); });
+    on('.alnum','change',e=>{ const {k,min,max,int}=e.target.dataset, v=num(e.target.value); if(v==null||v<+min||v>+max||(int&&v%1)){ toast(int?`Escreve um número inteiro entre ${min} e ${max}`:`Escreve um valor entre ${min} e ${max}`); return render(); } put(nest(k,v)); });
+    const calar=async(b,msg)=>{ const y=scrollY; try{ S.alerts=await api('alerts/mute',{method:'POST',body:b}); toast(msg); }catch(x){ toast(x.message); } render(); scrollTo(0,y); };
+    on('.almute','click',e=>calar({id:e.currentTarget.dataset.id},'Não te aviso mais disto. Podes voltar atrás em Definições › Avisos.'));
+    on('.alunmute','click',e=>{ const {kind,ref}=e.currentTarget.dataset; calar({kind,ref,off:true},'Volto a avisar'); });
     on('.alrem','click',async e=>{ const {id,off}=e.currentTarget.dataset; try{ S.alerts=await api('alerts/remind',{method:'POST',body:{id,off:!!off}}); if(!off) toast('Volta amanhã às 9h'); }catch(x){ toast(x.message); } render(); });
     on('.altest','click',async e=>{ const b=e.currentTarget; b.disabled=true; try{ await api('alerts/test',{method:'POST',body:b.dataset.kind?{kind:b.dataset.kind}:{channel:b.dataset.c}}); toast('Aviso de teste enviado'); }catch(x){ toast(x.message); } b.disabled=false; });
     on('#almore','click',()=>{ S.alMax=(S.alMax||30)+50; const y=scrollY; render(); scrollTo(0,y); });
     on('#alcheck','click',async()=>{ S.alBusy=true; render(); try{ S.alerts=await api('alerts/check',{method:'POST',body:{}}); }catch(e){ toast(e.message); } S.alBusy=false; render(); });
   }
-  return {news,card,vAlertsCfg,bindAlerts,NAME};
+  return {news,card,vAlertsCfg,bindAlerts};
 }
