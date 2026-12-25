@@ -47,8 +47,8 @@ versão.
 A app de telemóvel (`apps/movel`) tem versão própria: sobe-a com `npm run versao -- patch|minor` dentro dessa pasta e
 escreve as notas no `CHANGELOG.md` de lá. No merge sai a release `movel-vX.Y.Z` com o APK
 (`.github/workflows/movel.yml`). Se a app precisar de algo novo do servidor, sobe também a versão mínima em
-`verServidor` (`apps/movel/src/ligacao.js`). O património dos widgets (`server/widget.js`) e o da página
-(`buildWallet` em `public/app.js`) têm de dar sempre o mesmo.
+`verServidor` (`apps/movel/src/ligacao.js`). O património dos widgets (`server/widget.js`), o do relatório mensal
+(`server/patrimonio.js`) e o da página (`buildWallet` em `public/app.js`) têm de dar sempre o mesmo.
 
 ## A ter em conta
 
@@ -78,6 +78,7 @@ O código da app, a documentação e os commits estão em português de Portugal
     tiver duas traduções, junta à chave o texto que vem antes no código: `amt>Valor`. Uma palavra só, em minúsculas e sozinha entre
     plicas, pode ser um código da app, por isso só se traduz com plicas na chave: `'dia'`.
   - `server`: mensagens da API e avisos.
+  - `report`: textos do relatório mensal (`server/relatorio.js`). O teste `test/relatorio.test.js` diz os que faltam.
   - `names`: nomes que também ficam guardados (categorias por defeito, dados da Super Tabela, camadas do gráfico). Os dados ficam em
     português e `public/nomes.js` troca só o que se vê. `frames` são as frases à volta deles, como `Hide {}`.
   - `skip`: o que parece texto mas não se traduz.

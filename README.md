@@ -16,6 +16,7 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 - **Orçamentos:** um limite por mês ou por ano para uma categoria, uma subcategoria ou todas as despesas, com uma barra que enche, um traço no dia de hoje e avisos quando chegas a 80% ou quando, a este ritmo, vais passar o limite.
 - **Objetivos de poupança:** um valor e uma data, com uma barra que enche a partir do saldo de contas ou do que registas à mão, um traço em quanto devias ter hoje e quando lá chegas a este ritmo.
 - **Previsão do saldo:** quanto deves ter em cada conta no fim deste mês e do próximo, com as subscrições, o ordenado, o que se repete e os gastos habituais, e um aviso quando uma conta pode ficar curta.
+- **Relatório mensal:** o servidor envia-te por email ou Discord, no dia que escolheres, o resumo do mês que acabou: rendimento, despesas e poupança, categorias, maiores despesas, orçamentos e a evolução do património. Vês como fica e ligas em Definições › Relatório mensal. Para o email, o administrador configura antes o servidor SMTP em Definições › Servidor de email.
 - **Categorias configuráveis:** as categorias e as regras de partida são genéricas. Podes mudá-las, apagá-las, repor as predefinidas e exportá-las ou importá-las em JSON.
 - **Importação de qualquer banco:** há formatos incluídos e podes criar o teu para qualquer CSV ou Excel, com pré-visualização.
 - **Ligação direta aos bancos:** liga a CGD, o Crédito Agrícola, a Moey e outros bancos europeus pelo Enable Banking (PSD2) e os movimentos novos chegam sozinhos todos os dias, sem extratos.
@@ -229,7 +230,7 @@ Ideias para próximas versões, sem ordem fixa.
 - [ ] Património líquido ao longo do tempo
 - [x] Objetivos de poupança com progresso
 - [ ] Gráfico melhor e mais editável
-- [ ] Relatório mensal por email ou Discord
+- [x] Relatório mensal por email ou Discord
 - [x] IRS: mais-valias, dividendos e despesas dedutíveis (Investimentos › Ferramentas)
 
 ### Investimentos

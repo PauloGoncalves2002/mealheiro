@@ -13,6 +13,8 @@ const Banks = require('./banks.js');
 const Widget = require('./widget.js');
 const I18n = require('./i18n.js');
 const Alerts = require('./alerts.js');
+const Envio = require('./envio.js');
+const Mensal = require('./mensal.js');
 const Sec = require('./sec.js');
 const Calls = require('./calls.js');
 const Fundos = require('../public/fundos.js');
@@ -285,12 +287,12 @@ async function loadState(u) {
 }
 async function wipeUser(uid, keepFiles) {
   // as ligações aos bancos não são dados financeiros: ficam, como a ligação a um serviço
-  const bk = await readJson(banksFile(uid), null), keepAlerts = await alerts().keep(uid);
+  const bk = await readJson(banksFile(uid), null), keepAlerts = await alerts().keep(uid), keepReport = await mensal().keep(uid);
   let names = []; try { names = await fsp.readdir(userDir(uid)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   for (const n of names) if (!keepFiles || n !== 'anexos') await fsp.rm(path.join(userDir(uid), n), { recursive: true, force: true });
   await fsp.mkdir(path.join(userDir(uid), 'batches'), { recursive: true });
   if (bk) { for (const l of (bk.links || [])) for (const a of (l.accounts || [])) { delete a.syncedTo; delete a.lastNew; } await writeJson(banksFile(uid), bk); }
-  await keepAlerts();
+  await keepAlerts(); await keepReport();
 }
 function checkBatch(b, id) {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw httpErr(400, 'Importação inválida');
@@ -337,7 +339,7 @@ function mcpUser(tok) {
 }
 let MCPS = null;
 const loadXlsx = () => { try { return require('xlsx'); } catch (_) { try { return require(path.join(CFG.vendorDirs.xlsx, 'xlsx.full.min.js')); } catch (__) { return null; } } };
-const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx, market: () => (CFG.yahoo ? market() : null), sec: () => (CFG.sec ? sec() : null), calls, avKeyOf, calendar: calendarOf, docs, anexos }));
+const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx, market: () => (CFG.yahoo ? market() : null), sec: () => (CFG.sec ? sec() : null), calls, avKeyOf, calendar: calendarOf, docs, anexos, report: (u, month) => mensal().data(u, month) }));
 // POST /mcp (chave em «Authorization: Bearer …») ou POST /mcp/<chave> (para clientes que só aceitam um URL)
 async function handleMcp(req, res, pth) {
   const mh = { 'Cache-Control': 'no-store' };
@@ -456,6 +458,33 @@ async function handleAlerts(req, res, u, p, m) {
   if (p === 'alerts/check' && m === 'POST') return send(res, 200, { enabled: true, ...(await A.check(u)) });
   if (p === 'alerts/seen' && m === 'POST') return send(res, 200, { enabled: true, ...(await A.seen(u)) });
   if (p === 'alerts/test' && m === 'POST') return send(res, 200, await A.test(u, await readBody(req, 1024)));
+  throw httpErr(404, 'Rota desconhecida');
+}
+
+// envio de mensagens para fora (o servidor de email é partilhado e só o administrador o muda) e relatório mensal
+let ENVIO = null, MENSAL = null;
+const envio = () => ENVIO || (ENVIO = Envio.create({ readJson, writeJson, dataDir: CFG.dataDir }));
+const mensal = () => MENSAL || (MENSAL = Mensal.create({ readJson, writeJson, userDir, loadState, envio: envio(), shared: uid => alerts().discord(uid), market: () => (CFG.yahoo ? market() : null), url: CFG.publicUrl }));
+async function handleMail(req, res, u, p, m) {
+  if (!u.admin) throw httpErr(403, 'Só um administrador muda o servidor de email');
+  if (p === 'mail' && m === 'GET') return send(res, 200, { mail: await envio().mail() });
+  if (p === 'mail' && m === 'PUT') return send(res, 200, { mail: await envio().setMail(await readBody(req, 4096)) });
+  if (p === 'mail/test' && m === 'POST') {
+    const l = I18n.pick(parseCookies(req).mealheiro_lang), to = String((await readBody(req, 1024)).to || '').trim(); if (!Envio.EMAIL_RE.test(to)) throw httpErr(400, 'O endereço de email não é válido');
+    try { await envio().send('email', { to }, { title: I18n.msg(l, 'Email de teste do Mealheiro'), body: I18n.msg(l, 'O servidor de email está a funcionar.') }); } catch (e) { throw httpErr(e.status || 502, `${Envio.NAMES.email} ${e.message}`); }
+    return send(res, 200, { ok: true });
+  }
+  throw httpErr(404, 'Rota desconhecida');
+}
+async function handleReport(req, res, u, p, m, url) {
+  const M = mensal();
+  if (p === 'report' && m === 'GET') return send(res, 200, await M.status(u));
+  if (p === 'report' && m === 'PUT') return send(res, 200, await M.setConfig(u, await readBody(req, 4096)));
+  if (p === 'report/send' && m === 'POST') return send(res, 200, await M.sendNow(u, await readBody(req, 1024)));
+  if (p === 'report/html' && m === 'GET') {
+    const b = Buffer.from(await M.html(u, url.searchParams.get('month') || ''));
+    res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': MIME['.html'], 'Content-Length': b.length, 'Cache-Control': 'no-store', 'Content-Security-Policy': "sandbox allow-same-origin allow-popups; default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" }); return res.end(b);
+  }
   throw httpErr(404, 'Rota desconhecida');
 }
 
@@ -662,6 +691,8 @@ async function handleApi(req, res, url) {
   if (p === 'calendar' && m === 'GET') return send(res, 200, await calendarOf(u));
   if (p === 'company' || p === 'funds' || p.startsWith('company/') || p.startsWith('funds/')) return handleCompany(req, res, u, p, m, url);
   if (p === 'alerts' || p.startsWith('alerts/')) return handleAlerts(req, res, u, p, m);
+  if (p === 'mail' || p.startsWith('mail/')) return handleMail(req, res, u, p, m);
+  if (p === 'report' || p.startsWith('report/')) return handleReport(req, res, u, p, m, url);
   if (p === 'banks' || p.startsWith('banks/')) return handleBanks(req, res, u, p, m);
   // chaves de acesso do servidor MCP (cada utilizador gere as suas)
   if (p === 'mcp/tokens' && m === 'GET') return send(res, 200, { enabled: CFG.mcp, tokens: (u.mcpTokens || []).map(pubToken) });
@@ -768,6 +799,7 @@ if (require.main === module) {
     });
     if (CFG.banks) banks().start(() => USERS);
     if (CFG.yahoo) alerts().start(() => USERS);
+    mensal().start(() => USERS);
     const stop = () => { srv.close(); writeJson(sessionsFile(), SESSIONS).finally(() => process.exit(0)); };
     process.on('SIGTERM', stop); process.on('SIGINT', stop);
   }).catch(e => {

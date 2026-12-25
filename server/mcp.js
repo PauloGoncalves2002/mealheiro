@@ -104,6 +104,8 @@ const TOOLS = [
   { name: 'previsao_saldo', ro: true, title: 'Previsão do saldo',
     description: 'Saldo previsto de cada conta de dinheiro no fim deste mês ou do próximo: saldo de agora, o que ainda deve entrar e sair (subscrições, ordenado e o que se repete todos os meses, movimentos já registados com data futura) e os gastos habituais. ' +
       '«fica_curta» diz quando a conta desce abaixo de zero, ou do mínimo que o utilizador escolheu, e quanto falta. É uma estimativa: transferências e compras fora do habitual não entram. Cartões de crédito e contas de investimento ficam de fora.', inputSchema: S.obj({ proximo_mes: S.bool('Prever até ao fim do próximo mês (por omissão, até ao fim deste).') }) },
+  { name: 'relatorio_mensal', ro: true, title: 'Relatório mensal',
+    description: 'O relatório de um mês já acabado, igual ao que a app envia por email ou Discord: rendimento, despesas e poupança (com o mês anterior e a média dos até 6 meses antes), despesas por categoria, maiores despesas, orçamentos e património no fim do mês, com a variação e os últimos 12 meses. Só lê: não envia nada.', inputSchema: S.obj({ mes: S.str('Mês, AAAA-MM. Por omissão, o último mês completo.') }) },
   { name: 'listar_regras', ro: true, title: 'Listar regras automáticas',
     description: 'Regras automáticas pela ordem em que são testadas (para a categoria ganha a primeira que bate; as etiquetas de todas as que batem juntam-se), com índice, condições, categoria, etiquetas e quantos movimentos apanha.',
     inputSchema: S.obj({}) },
@@ -872,6 +874,7 @@ function create(ctx) {
       contas: P.accs.map(x => ({ id: x.id, nome: x.name, saldo_agora: x.now, saldo_previsto: x.end, ...(x.dead ? { nota: `sem movimentos desde ${x.lastD}: não dá para prever` } : { mais_baixo: { data: x.min.d, saldo: x.min.v }, gastos_habituais_por_mes: x.rate, gastos_habituais_ate_la: -x.use }), ...(x.stale ? { extrato_ate: x.known } : {}),
         ...(x.floor ? { minimo_escolhido: x.floor } : {}), fica_curta: x.short ? { data: x.short.d, falta: x.short.need } : null, ...(x.off ? { avisos_desligados: true } : {}), previstos: x.ev.map(ev), ...(x.skipped.length ? { nao_contam: x.skipped.map(ev) } : {}) })) };
   };
+  H.relatorio_mensal = (u, a) => ctx.report(u, a.mes ? String(a.mes) : '');
   H.gerir_orcamentos = async (u, a) => {
     const d = await load(u); need(d); const st = Orc.ensure(ensureObjs(d.st)), ac = a.acao; let extra = {};
     if (ac === 'definir') {
