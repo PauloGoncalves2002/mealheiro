@@ -1,12 +1,12 @@
 'use strict';
 // Tipos de aviso que se descrevem todos aqui: a central (server/alerts.js) corre-os e a página desenha-os a partir desta lista.
 // Para juntar um tipo novo basta uma entrada (ver «Avisos» no AGENTS.md):
-//   sec      grupo na página: contas, subs, pat, inv ou sis (nomes em public/avisos.js)
+//   sec      grupo na página: meus, contas, subs, pat, inv ou sis (nomes em public/avisos.js)
 //   group    canal do Android: contas, orcamentos, investimentos ou sistema
 //   p        página que o aviso abre
 //   title, text   nome e explicação, em Definições › Avisos
 //   def      { on, level, … } de origem, com os valores das opções. Os canais vêm todos ligados
-//   opts     opções: [{ k, type: 'num' | 'flag' | 'sel' | 'cat', text, suf, min, max, vals }]. suf: 'ccy' põe a moeda base
+//   opts     opções: [{ k, type: 'num' | 'flag' | 'sel' | 'cat' | 'rules', text, suf, min, max, vals }]. suf: 'ccy' põe a moeda base
 //   needs    o que pede à rede: 'quotes' (de hora a hora), 'cal' (uma vez por dia) ou 'links' (ligações aos bancos)
 //   run(c, state, k)   devolve { state, events }. state é null à primeira vez, que só serve de ponto de partida e não avisa; k são as
 //            opções. Cada evento leva só dados: { ref, name, … }. ref diz a que é que pertence, para se poder calar só isso
@@ -19,6 +19,7 @@ const Prev = require('../public/prev.js');
 const Marcos = require('../public/marcos.js');
 const Invest = require('../public/invest.js');
 const Widget = require('./widget.js');
+const crypto = require('node:crypto');
 
 const DAY = 864e5, r2 = v => Math.round(v * 100) / 100, days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY), plus = (d, n) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
 const dm = d => `${+d.slice(8, 10)}/${+d.slice(5, 7)}`, when = n => (n <= 0 ? 'hoje' : n === 1 ? 'amanhã' : `daqui a ${n} dias`), pct = v => String(Math.round(Math.abs(v) * 1000) / 10).replace('.', ',');
@@ -49,7 +50,48 @@ function phased(state, L, month) {
 }
 const subsOf = c => (Subs.status(c.st).ok ? Subs.list(c.st, c.movs, c.parts, c.today) : []);
 
+// ---------- avisos à medida ----------
+// o que uma regra pode vigiar: ref é a conta, a categoria ou o texto, ops os sentidos possíveis e int se o valor é em dias
+const WATCH = { saldo: { ops: ['below', 'above'] }, patrimonio: { ops: ['below', 'above'] }, gasto: { ops: ['above'] }, mov: { ops: ['above'] }, parado: { ops: ['above'], int: true } }, MAX_RULES = 20;
+const text = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+// deita fora o que não faz sentido em vez de recusar tudo
+const cleanRules = L => L.slice(0, MAX_RULES).filter(r => r && Object.hasOwn(WATCH, String(r.f))).map(r => {
+  const W = WATCH[r.f], v = +r.v; return { id: /^m[0-9a-f]{8}$/.test(r.id) ? r.id : 'm' + crypto.randomBytes(4).toString('hex'), f: r.f, ref: r.f === 'patrimonio' ? '' : text(r.ref, 80), op: W.ops.includes(r.op) ? r.op : W.ops[0], v: Number.isFinite(v) && Math.abs(v) <= 1e9 ? (W.int ? Math.min(365, Math.max(1, Math.round(v))) : r2(v)) : 0 };
+}).filter((r, i, A) => (r.ref || !['saldo', 'mov', 'parado'].includes(r.f)) && A.findIndex(x => x.id === r.id) === i);
+const plain = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function custom(c, state, k) {
+  const next = {}, events = [], month = c.today.slice(0, 7); let vals; const acc = id => (vals = vals || c.values()).find(a => a.id === id);
+  for (const r of k.list) {
+    const sig = [r.f, r.ref, r.op, r.v].join('|'), old = state && state[r.id], was = old && old.sig === sig ? old.st : null, ev = { ref: r.id, name: r.f === 'patrimonio' ? 'Património' : r.f === 'gasto' ? r.ref || 'Todas as despesas' : r.ref, f: r.f, op: r.op, max: r.v, ccy: c.base }; let res;
+    if (r.f === 'mov') { const q = plain(r.ref); res = fresh(c, was, sig, t => Math.abs(t.amount) >= r.v && plain(`${t.counterparty || ''} ${t.desc || ''}`).includes(q), t => ({ ...ev, what: String(t.counterparty || t.desc || '').slice(0, 60), v: t.amount, date: t.date })); }
+    else {
+      let v = null, s = 'on', what = '';
+      if (r.f === 'saldo') { const a = acc(r.ref); if (a) { v = a.valor; what = a.nome; } }
+      else if (r.f === 'patrimonio') { acc(''); v = r2(vals.filter(a => !a.escondida).reduce((n, a) => n + (a.valor || 0), 0)); }
+      else if (r.f === 'gasto') { v = 0; for (const t of c.movs) if (t.kind === 'expense' && t.date.slice(0, 7) === month && t.date <= c.today) for (const p of t.parts || [t]) if (!r.ref || p.category === r.ref) v -= p.amount; v = r2(v); s = month; if (r.ref) ev.cat = r.ref; }
+      else { const last = c.movs.reduce((d, t) => (t.acc === r.ref && t.date > d && t.date <= c.today ? t.date : d), ''); if (last) { v = days(last, c.today); s = last; what = accName(c.st, r.ref); } }
+      if (v == null) { if (old) next[r.id] = old; continue; }   // a conta já não existe ou ainda não tem nada
+      res = phased(was, [{ id: 'x', s: (r.op === 'below' ? v < r.v : v > r.v) ? s : '', ev: { ...ev, ...(what ? { what, name: what } : {}), v } }]);
+    }
+    next[r.id] = { sig, st: res.state }; events.push(...res.events);
+  }
+  return { state: next, events };
+}
+function sayCustom(e, hide, m) {
+  const lim = hide ? '' : m(e.max), low = e.op === 'below', T = (title, body) => ({ title, body });
+  return e.f === 'saldo' ? T(`${e.what}: saldo ${low ? 'abaixo' : 'acima'} do valor que escolheste`, hide ? 'Vê o saldo na app.' : `Está em ${m(e.v)} e o teu limite é ${lim}.`)
+    : e.f === 'patrimonio' ? T(low ? 'Património abaixo do valor que escolheste' : 'Património acima do valor que escolheste', hide ? 'Vê o valor na app.' : `Está em ${m(e.v)} e o teu limite é ${lim}.`)
+      : e.f === 'gasto' ? T(e.cat ? `${e.cat}: gastaste mais do que o valor que escolheste` : 'Gastaste mais do que o valor que escolheste', hide ? 'Vê os gastos deste mês na app.' : `Vais em ${m(e.v)} este mês e o teu limite é ${lim}.`)
+        : e.f === 'mov' ? T(`Movimento novo: ${e.what || 'sem descrição'}`, hide ? `A ${dm(e.date)}.` : `${m(e.v)} a ${dm(e.date)}.`)
+          : T(`${e.what}: sem movimentos há ${e.v === 1 ? '1 dia' : `${e.v} dias`}`, 'Pode faltar importar um extrato.');
+}
+
 module.exports = {
+  medida: {
+    sec: 'meus', group: 'contas', p: '/resumo', title: 'Avisos à medida', text: 'Escolhes o que vigiar e a partir de que valor. Avisa quando passar a ser verdade.',
+    def: { on: true, level: 'normal', list: [] }, opts: [{ k: 'list', type: 'rules', text: 'Avisa-me quando', clean: cleanRules }],
+    run: custom, say: sayCustom, sample: { f: 'saldo', op: 'below', what: 'Conta à ordem', v: 80, max: 100, ccy: 'EUR' },
+  },
   grande: {
     sec: 'contas', group: 'contas', p: '/movimentos/lista', title: 'Movimento grande', text: 'Entrou ou saiu mais do que o valor que escolheres. As transferências entre as tuas contas não contam.',
     def: { on: false, level: 'normal', min: 500, dir: 'all' },

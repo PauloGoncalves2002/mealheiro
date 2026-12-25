@@ -15,7 +15,7 @@ const mov = (id, amount, x = {}) => ({ id, amount, date: '2026-12-10', kind: amo
 test('cada tipo está completo, com exemplo e com tradução', () => {
   const en = (s, w) => { assert.ok(s, w); assert.notStrictEqual(I.msg('en', s), s, `Falta traduzir em «server» de server/lang/en.json: ${s}`); }, m = v => v + ' €';
   for (const [k, t] of Object.entries(T)) {
-    en(t.title, k); en(t.text, k); assert.ok(['contas', 'subs', 'pat', 'inv', 'sis'].includes(t.sec), k); assert.ok(['contas', 'orcamentos', 'investimentos', 'sistema'].includes(t.group), k); assert.match(t.p, /^\//);
+    en(t.title, k); en(t.text, k); assert.ok(['meus', 'contas', 'subs', 'pat', 'inv', 'sis'].includes(t.sec), k); assert.ok(['contas', 'orcamentos', 'investimentos', 'sistema'].includes(t.group), k); assert.match(t.p, /^\//);
     for (const o of t.opts || []) { en(o.text, k); assert.ok(o.k in t.def, `${k}: falta o valor de origem de ${o.k}`); for (const v of o.vals || []) en(v[1], k); }
     for (const h of [false, true]) { const x = t.say(t.sample, h, m); en(x.title, k); en(x.body, k); if (h) assert.doesNotMatch(x.title + x.body, /€/, k); }
   }
@@ -57,4 +57,17 @@ test('central: opções validadas, desligar esquece o ponto de partida, calar um
   t += 3 * 864e5; s = await A.check(u); assert.strictEqual(s.log[0].kind, 'sinc'); s = await A.mute(u, { id: s.log[0].id }); assert.deepStrictEqual(s.cfg.mute, [{ kind: 'sinc', ref: 'l1', name: 'Banco' }]); assert.strictEqual(s.log[0].seen, true);
   links[0].accounts[0].lastSync = new Date(t).toISOString(); await A.check(u); t += 3 * 864e5; const n = s.log.length; assert.strictEqual((await A.check(u)).log.length, n); s = await A.setConfig(u, { mute: [] }); assert.strictEqual(s.cfg.mute.length, 1); s = await A.mute(u, { kind: 'sinc', ref: 'l1', off: true }); assert.deepStrictEqual(s.cfg.mute, []);
   await A.push(u, 'dispositivo', { ref: 'd1', name: 'Pixel' }); s = await A.status(u); assert.strictEqual(s.log[0].title, 'Novo dispositivo na tua conta: Pixel'); assert.strictEqual((await A.forPhone(u, S.settings))[0].urgente, true);
+});
+const R0 = (o, list) => go('medida', o, null, { list }).state;
+test('à medida: valida as regras e avisa só quando passam a ser verdade', () => {
+  const clean = T.medida.opts[0].clean, L = clean([{ f: 'saldo', ref: 'a1', op: 'below', v: 100 }, { f: 'saldo', v: 5 }, { f: 'mov', ref: 'Loja', op: 'below', v: 20 }, { f: 'gasto', op: 'below', v: 50 }, { f: 'parado', ref: 'a1', v: 9.6 }, { f: 'toString' }, null, { f: 'patrimonio', op: 'above', v: 'x' }]);
+  assert.deepStrictEqual(L.map(r => [r.f, r.op, r.v]), [['saldo', 'below', 100], ['mov', 'above', 20], ['gasto', 'above', 50], ['parado', 'above', 10], ['patrimonio', 'above', 0]]); assert.deepStrictEqual(clean(L), L); assert.strictEqual(new Set(L.map(r => r.id)).size, 5);
+  let v = 80; const c = base({ values: () => [{ id: 'a1', nome: 'Conta', valor: v }], movs: [mov('1', -10)] }), run = (s, l = L) => go('medida', c, s, { list: l }), saldo = [L[0]];
+  let r = run(R0(c, saldo), saldo); assert.deepStrictEqual(r.events, [], 'já era verdade ao criar'); v = 120; r = run(r.state, saldo); v = 99; r = run(r.state, saldo); assert.deepStrictEqual(said('medida', r), ['Conta: saldo abaixo do valor que escolheste']); assert.deepStrictEqual(run(r.state, saldo).events, []);
+  assert.deepStrictEqual(run(r.state, [{ ...L[0], v: 200 }]).events, [], 'mudar o valor parte do que há');
+  const gasto = [{ ...L[2], ref: 'Outros' }]; r = run(R0(c, gasto), gasto); c.movs.push(mov('2', -45)); r = run(r.state, gasto); assert.strictEqual(r.events[0].v, 55); assert.strictEqual(r.events[0].cat, 'Outros');
+  c.today = '2027-01-10'; c.movs.push(mov('3', -60, { date: '2027-01-05' })); r = run(r.state, gasto); assert.strictEqual(r.events.length, 1, 'num mês novo volta a avisar');
+  const novo = [L[1]]; r = run(R0(c, novo), novo); c.movs.push(mov('4', -20, { date: '2027-01-09', desc: 'A LÔJA' }), mov('5', -19, { date: '2027-01-09' })); r = run(r.state, novo); assert.strictEqual(r.events.length, 1); assert.strictEqual(run(r.state, novo).events.length, 0);
+  const parado = [L[3]]; r = run(R0(c, parado), parado); c.today = '2027-01-20'; r = run(r.state, parado); assert.deepStrictEqual(said('medida', r), ['Conta: sem movimentos há 11 dias']); assert.deepStrictEqual(run(r.state, parado).events, []);
+  const en = s => assert.notStrictEqual(I.msg('en', s), s, s); for (const e of [{ f: 'saldo', op: 'above', what: 'A' }, { f: 'patrimonio', op: 'above' }, { f: 'patrimonio', op: 'below' }, { f: 'gasto', cat: 'A' }, { f: 'gasto' }, { f: 'mov', what: 'A', date: '2026-01-02' }, { f: 'parado', what: 'A', v: 3 }]) for (const h of [false, true]) { const x = T.medida.say({ v: 1, max: 2, ...e }, h, n => n + ' €'); en(x.title); en(x.body); if (h) assert.doesNotMatch(x.title + x.body, /€/); }
 });

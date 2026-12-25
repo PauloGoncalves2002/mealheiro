@@ -2,18 +2,20 @@
 // Envio de mensagens para fora da app: um canal, uma função que recebe a configuração do canal e a mensagem.
 //   mensagem: { title, body, html?, embeds?, priority?, click?, open? }. body é o texto simples e serve para todos; html só vai no email
 //   e embeds no Discord. click é o endereço que o aviso abre, open o texto dessa ligação e priority a do ntfy (1 a 5)
-//   configuração: ntfy { url, topic, token }, discord { url }, email { to }
+//   e path a página, para o browser. tag: avisos com a mesma substituem-se no browser
+//   configuração: ntfy { url, topic, token }, discord { url }, email { to }, web { endpoint, p256dh, auth }
 // O servidor de email é um só para toda a app (DATA_DIR/mail.json) e só o administrador o muda.
 // O SMTP está feito aqui porque o servidor não tem dependências externas.
 const net = require('node:net');
 const tls = require('node:tls');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const Push = require('./webpush.js');
 
 const DISCORD_RE = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w-]+$/;
 const EMAIL_RE = /^[\w.!#$%&'*+/=?^`{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,250}[A-Za-z0-9])?$/;
 const SECURE = ['tls', 'starttls', 'none'], TIMEOUT = 30e3;
-const NAMES = { ntfy: 'O ntfy', discord: 'O Discord', email: 'O servidor de email' };
+const NAMES = { ntfy: 'O ntfy', discord: 'O Discord', email: 'O servidor de email', web: 'O browser' };
 class SendError extends Error { constructor(msg, status = 400) { super(msg); this.status = status; } }
 
 // ---------- mensagem de email ----------
@@ -69,14 +71,19 @@ async function smtp(cfg, mail, { tlsOpts = {}, timeout = TIMEOUT } = {}) {
 
 // ---------- canais ----------
 function create({ readJson, writeJson, dataDir, fetchFn = fetch, tlsOpts, timeout }) {
-  async function post(url, body, headers = {}) {
-    let r; try { r = await fetchFn(url, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(10e3) }); }
+  const post = (url, body, headers = {}) => raw(url, JSON.stringify(body), { 'content-type': 'application/json', ...headers });
+  async function raw(url, body, headers) {
+    let r; try { r = await fetchFn(url, { method: 'POST', redirect: 'manual', headers, body, signal: AbortSignal.timeout(10e3) }); }
     catch (e) { throw new SendError(e.name === 'TimeoutError' ? 'não respondeu a tempo' : 'não consegui ligar', 502); }
     if (r.body && r.body.cancel) r.body.cancel().catch(() => {});
     if (!r.ok) throw Object.assign(new SendError('respondeu com o erro ' + r.status, 502), { code: r.status });
   }
   const file = () => path.join(dataDir, 'mail.json'), loadMail = async () => (await readJson(file(), null)) || null;
+  // chaves dos avisos no browser: criadas uma vez e iguais para toda a app. Se mudarem, cada browser tem de se ligar outra vez
+  let keys = null; const pushFile = () => path.join(dataDir, 'push.json');
+  const pushKeys = () => keys || (keys = (async () => { const k = await readJson(pushFile(), null); if (k && k.pub && k.priv) return k; const n = Push.newKeys(); await writeJson(pushFile(), n); return n; })().catch(e => { keys = null; throw e; }));
   const SEND = {
+    web: async (c, m) => { if (!Push.valid(c)) throw new SendError('não aceita este endereço'); const r = Push.request(await pushKeys(), c, m); await raw(c.endpoint, r.body, r.headers); },
     ntfy: (c, m) => post(c.url, { topic: c.topic, title: m.title, message: m.body, ...(m.priority ? { priority: m.priority } : {}), ...(m.click ? { click: m.click } : {}) }, c.token ? { authorization: 'Bearer ' + c.token } : {}),
     discord: (c, m) => post(c.url, { content: m.embeds ? `**${m.title}**` : `**${m.title}**\n${m.body}${m.click ? `\n[${m.open || 'Abrir'}](<${m.click}>)` : ''}`, ...(m.embeds ? { embeds: m.embeds } : {}), allowed_mentions: { parse: [] } }),
     email: async (c, m) => {
@@ -102,6 +109,6 @@ function create({ readJson, writeJson, dataDir, fetchFn = fetch, tlsOpts, timeou
     if (!c.user) c.pass = '';
     await writeJson(file(), c); return pubMail(c);
   }
-  return { send: (ch, cfg, m) => SEND[ch](cfg, m), mail: async () => pubMail(await loadMail()), setMail };
+  return { send: (ch, cfg, m) => SEND[ch](cfg, m), mail: async () => pubMail(await loadMail()), pushKey: async () => (await pushKeys()).pub, setMail };
 }
 module.exports = { create, mime, smtp, SendError, DISCORD_RE, EMAIL_RE, NAMES };

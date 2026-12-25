@@ -2,7 +2,7 @@
 // servidor (server/alerts.js).
 function AvisosUI(X){
   const {S,$,api,esc,render,toast,num,numFmt,alertAt,opn,ico,targets}=X;
-  const CH=[['phone','Telemóvel'],['ntfy','ntfy'],['discord','Discord'],['email','Email']], CN=Object.fromEntries(CH), OUT=['ntfy','discord','email'];
+  const CH=[['phone','Telemóvel'],['ntfy','ntfy'],['discord','Discord'],['email','Email']], CN={...Object.fromEntries(CH),web:'Browser'}, OUT=['ntfy','discord','email'];
   // os canais e os outros destinos: [[id, nome, ligado]]
   const dests=c=>[...CH.map(([h,l])=>[h,l,h==='phone'?c.phone:c[h].on]),...c.extra.map(x=>[x.id,x.name,x.on])];
   const DAYS=['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
@@ -12,7 +12,7 @@ function AvisosUI(X){
     inv:[['alvo','Preços-alvo','Um preço entrou ou saiu de um alvo teu.']],
     sis:[['banco','Ligação ao banco a acabar','Volta a ligar o banco antes que os movimentos deixem de entrar.'],['canal','Um canal deixou de funcionar','O webhook do Discord foi apagado: o aviso chega pelos outros canais.']]};
   // os tipos que o servidor descreve (server/avisos-tipos.js) juntam-se aos grupos, por esta ordem
-  const SECS=[['orc','Orçamentos'],['contas','Contas'],['subs','Subscrições'],['pat','Poupança e património'],['inv','Investimentos'],['sis','Sistema']];
+  const SECS=[['meus','Os meus avisos'],['orc','Orçamentos'],['contas','Contas'],['subs','Subscrições'],['pat','Poupança e património'],['inv','Investimentos'],['sis','Sistema']];
   const groups=A=>SECS.map(([id,n])=>[n,[...(OWN[id]||[]),...A.tipos.filter(t=>t.sec===id).map(t=>[t.k,esc(t.title),esc(t.text),t])]]).filter(g=>g[1].length);
   const OPEN={alvo:e=>opn('sym',e.sym),orc_over:()=>opn('go','orc'),orc_near:()=>opn('go','orc'),orc_pace:()=>opn('go','orc'),rever:()=>opn('go','mov/rever'),banco:()=>opn('go','imp/bank'),canal:()=>opn('go','def/avisos'),resumo:()=>''};
   const news=k=>((S.alerts&&S.alerts.log)||[]).filter(e=>!e.seen&&(!k||e.kind===k));
@@ -25,8 +25,36 @@ function AvisosUI(X){
   const sel=(k,v,L,l)=>`<select class="alsel" data-k="${k}" aria-label="${esc(l)}">${L.map(([a,b])=>`<option value="${a}" ${String(a)===String(v)?'selected':''}>${b}</option>`).join('')}</select>`;
   const time=(k,v,l)=>`<input type="time" class="altm" data-k="${k}" value="${v}" aria-label="${esc(l)}">`;
 
+  // avisos à medida: o que se pode vigiar. ref: que escolha pede (conta, categoria ou texto)
+  const WATCH=[['saldo','O saldo de uma conta','acc'],['patrimonio','O património',''],['gasto','Os gastos do mês','cat'],['mov','Um movimento com um texto','text'],['parado','Uma conta sem movimentos','acc']];
+  const accs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden), accN=id=>((S.settings.accounts||[]).find(a=>a.id===id)||{name:'Conta apagada'}).name;
+  const amount=v=>`${numFmt(v,v%1?2:0)} ${X.base()}`;
+  const ruleText=r=>r.f==='saldo'?(r.op==='below'?`O saldo de «${esc(accN(r.ref))}» descer abaixo de ${amount(r.v)}`:`O saldo de «${esc(accN(r.ref))}» passar ${amount(r.v)}`):r.f==='patrimonio'?(r.op==='below'?`O património descer abaixo de ${amount(r.v)}`:`O património passar ${amount(r.v)}`)
+    :r.f==='gasto'?(r.ref?`Os gastos do mês em «${esc(r.ref)}» passarem ${amount(r.v)}`:`Os gastos do mês passarem ${amount(r.v)}`):r.f==='mov'?(r.v?`Entrar um movimento com «${esc(r.ref)}», a partir de ${amount(r.v)}`:`Entrar um movimento com «${esc(r.ref)}»`):`«${esc(accN(r.ref))}» estar mais de ${r.v===1?'1 dia':`${r.v} dias`} sem movimentos`;
+  function rules(k,L){ const d=S.alRule=S.alRule||{f:'saldo',ref:'',op:'below',v:''}, need=WATCH.find(w=>w[0]===d.f)[2], o=(v,t,c)=>`<option value="${esc(v)}" ${v===c?'selected':''}>${t}</option>`;
+    const ref=need==='acc'?`<select class="alrf" data-f="ref" aria-label="Conta">${accs().map(a=>o(a.id,esc(a.name),d.ref)).join('')}</select>`:need==='cat'?`<select class="alrf" data-f="ref" aria-label="Categoria">${o('','Todas as despesas',d.ref)}${(S.settings.cats||[]).filter(c=>c.kind==='expense').map(c=>o(c.name,esc(c.name),d.ref)).join('')}</select>`:need==='text'?`<input class="alrf" data-f="ref" maxlength="80" value="${esc(d.ref)}" placeholder="Texto, por exemplo o nome da loja" aria-label="Texto do movimento">`:'';
+    const op=d.f==='saldo'||d.f==='patrimonio'?`<select class="alrf" data-f="op" aria-label="Sentido">${o('below','Desce abaixo de',d.op)}${o('above','Passa',d.op)}</select>`:`<span class="mut" style="flex:none">${d.f==='mov'?'A partir de':'Mais de'}</span>`;
+    return `<div class="alrs">${L.map(r=>`<div class="srow"><div>${ruleText(r)}</div><button type="button" class="b pp alrdel" data-k="${k}" data-id="${r.id}">Apagar</button></div>`).join('')}
+     ${L.length>=20?'<div class="mut">Já tens 20, o máximo.</div>':`<div class="alch alrn"><select class="alrf" data-f="f" aria-label="O que vigiar">${WATCH.map(w=>o(w[0],w[1],d.f)).join('')}</select>${ref}${op}<span class="alt"><input class="alrf" data-f="v" inputmode="decimal" value="${esc(d.v)}" placeholder="${d.f==='mov'?'0':'Valor'}" aria-label="Valor" style="width:96px"> ${d.f==='parado'?'dias':esc(X.base())}</span><button type="button" class="b alradd" data-k="${k}">Adicionar</button></div>`}</div>`; }
+  // avisos no browser: só com HTTPS (ou no próprio computador) e num browser que os aceite
+  const canPush=()=>window.isSecureContext&&'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+  const print=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s.endpoint)))].slice(0,8).map(b=>b.toString(16).padStart(2,'0')).join('');
+  const mySub=async()=>{ const r=await navigator.serviceWorker.getRegistration(); return r?r.pushManager.getSubscription():null; };
+  const here=()=>{ const f=S.alFp; return f&&S.alerts.cfg.extra.find(x=>x.fp===f); };
+  // descobre se este browser já está ligado
+  async function findMe(){ if(S.alFp!==undefined) return; S.alFp=''; if(canPush()) try{ const s=await mySub(); S.alFp=s?await print(s):''; if(S.alFp) render(); }catch(_){ /* fica como desligado */ } }
+  const myName=()=>{ const u=navigator.userAgent, b=/Edg/.test(u)?'Edge':/OPR/.test(u)?'Opera':/Firefox/.test(u)?'Firefox':/Chrome/.test(u)?'Chrome':/Safari/.test(u)?'Safari':'Browser', s=/Android/.test(u)?'Android':/iPhone|iPad/.test(u)?'iOS':/Windows/.test(u)?'Windows':/Mac/.test(u)?'Mac':/Linux/.test(u)?'Linux':''; return (b+' '+s).trim(); };
+  async function subscribe(){
+    if(await Notification.requestPermission()!=='granted') throw new Error('O browser não deixou. Autoriza os avisos nas definições deste site e tenta outra vez.');
+    await navigator.serviceWorker.register('sw.js'); const reg=await navigator.serviceWorker.ready, old=await reg.pushManager.getSubscription(); if(old) await old.unsubscribe();
+    const raw=atob(S.alerts.pushKey.replace(/-/g,'+').replace(/_/g,'/')), key=Uint8Array.from(raw,c=>c.charCodeAt(0)); let sub;
+    try{ sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key}); }catch(_){ throw new Error('O browser não conseguiu ligar-se ao serviço de avisos dele.'); }
+    S.alFp=await print(sub); return sub.toJSON();
+  }
+
   // as opções de um tipo descrito pelo servidor
   const opts=(A,t)=>(t.off==='prices'&&!A.prices?'<div class="mut">Este aviso precisa das cotações do Yahoo Finance, que estão desligadas neste servidor.</div>':'')+t.opts.map(o=>{ const k=`kinds.${t.k}.${o.k}`, v=A.cfg.kinds[t.k][o.k], n=esc(o.text);
+    if(o.type==='rules') return rules(k,v);
     if(o.type==='flag') return `<label><input type="checkbox" class="alsw" data-k="${k}" ${v?'checked':''}> ${n}</label>`;
     if(o.type==='num') return `<label>${n} <input class="alnum" data-k="${k}" data-min="${o.min}" data-max="${o.max}" ${o.int?'data-int="1"':''} inputmode="decimal" value="${esc(numFmt(v,o.int?0:2))}" style="width:88px"> ${o.suf==='ccy'?esc(X.base()):o.suf||''}</label>`;
     const L=o.type==='cat'?[...new Set([v,...(S.settings.cats||[]).filter(c=>c.kind===o.of).map(c=>c.name)])].map(c=>[c,esc(c)]):o.vals.map(x=>[x.v,esc(x.text)]);
@@ -63,9 +91,14 @@ function AvisosUI(X){
     ${card('ntfy','ntfy','Chega logo ao telemóvel ou ao computador com a app do ntfy. O texto passa pelo servidor do ntfy. No ntfy.sh, quem souber o tópico lê os avisos: escolhe um difícil de adivinhar.')}
     ${card('discord','Discord','Escreve num canal teu. Cria o webhook em Definições do canal › Integrações.')}
     ${card('email','Email','Um email por aviso. Para receberes menos, liga o resumo em Horas.')}
+    ${vBrowser(A,dsw,hide)}
     <div class="card"><h2>Outros destinos</h2><div class="mut" style="font-size:13px;padding-bottom:12px">Mais canais, com nome. Por exemplo, um do Discord só para os investimentos. Depois escolhes em Avisos o que vai para cada um.</div>
-     ${c.extra.map(x=>`<div class="alk"><div class="tgl"><div><b>${esc(x.name)}</b><div class="mut">${CN[x.type]}</div></div>${dsw(x.id,'on',x.on,x.name)}</div><div style="height:8px"></div>${form(A,x.id,x.type,x)}${hide(x.id,x.hide,x.name)}</div>`).join('')}
+     ${c.extra.filter(x=>x.type!=='web').map(x=>`<div class="alk"><div class="tgl"><div><b>${esc(x.name)}</b><div class="mut">${CN[x.type]}</div></div>${dsw(x.id,'on',x.on,x.name)}</div><div style="height:8px"></div>${form(A,x.id,x.type,x)}${hide(x.id,x.hide,x.name)}</div>`).join('')}
      <div class="alch" style="padding:14px 0 0"><select id="alnt" aria-label="Tipo de destino">${OUT.map(t=>`<option value="${t}">${CN[t]}</option>`).join('')}</select><input id="alnn" maxlength="30" placeholder="Nome do destino" aria-label="Nome do destino"><button type="button" class="b" id="alnew">Adicionar</button></div></div>`; }
+  function vBrowser(A,dsw,hide){ findMe(); const L=A.cfg.extra.filter(x=>x.type==='web'), me=here();
+    return `<div class="card">${line('Browser','Chega ao computador ou ao telemóvel mesmo com esta página fechada. O texto vai cifrado e só este browser o consegue ler. No iPhone e no iPad, junta primeiro o Mealheiro ao ecrã principal.',me||!canPush()||!A.pushKey?'':'<button type="button" class="b" id="alweb" style="flex:none">Avisar neste browser</button>')}
+     ${canPush()?'':`<div class="mut" style="font-size:13px;padding-bottom:10px">${window.isSecureContext?'Este browser não aceita avisos.':'Só funciona quando abres o Mealheiro por HTTPS.'}</div>`}
+     ${L.map(x=>`<div class="alk"><div class="tgl"><div><b>${esc(x.name)}</b>${x===me?'<div class="mut">Este browser</div>':''}</div>${dsw(x.id,'on',x.on,x.name)}</div><div class="alo"><button type="button" class="b pp altest" data-c="${x.id}">Testar</button><button type="button" class="b pp aldel" data-d="${x.id}">Apagar</button></div>${hide(x.id,x.hide,x.name)}</div>`).join('')}</div>`; }
   function vDigest(A){ const k=A.cfg.kinds.resumo;
     return `<div class="card">${line('Resumo dos avisos','Junta os avisos discretos numa só mensagem. Se não houver nenhum, não é enviado.',sw('kinds.resumo.on',k.on,'Resumo dos avisos'))}
      ${k.on?`<div class="alo" style="border-top:1px solid var(--line);padding:12px 0">${sel('kinds.resumo.every',k.every,[['day','Todos os dias'],['week','Uma vez por semana']],'De quanto em quanto tempo')}${k.every==='week'?sel('kinds.resumo.wd',k.wd,[1,2,3,4,5,6,0].map(d=>[d,DAYS[d]]),'Dia da semana'):''}${time('kinds.resumo.at',k.at,'Hora do resumo')}</div>
@@ -109,7 +142,14 @@ function AvisosUI(X){
     on('#algap','change',e=>{ const v=num(e.target.value); if(v==null||v<0||v>20){ toast('A folga tem de estar entre 0 e 20%'); return render(); } put({gap:v}); });
     on('.alsave','click',e=>{ const d=e.currentTarget.dataset.d; put(dest(d,fields(d)),'Guardado'); });
     on('.alclear','click',e=>{ const d=e.currentTarget.dataset.d; put(dest(d,d==='ntfy'?{token:null}:{on:false,url:null}),'Apagado'); });
-    on('.aldel','click',e=>{ const d=e.currentTarget.dataset.d; put({extra:S.alerts.cfg.extra.filter(x=>x.id!==d).map(x=>({id:x.id}))},'Apagado'); });
+    on('.aldel','click',async e=>{ const d=e.currentTarget.dataset.d, me=here(); if(me&&me.id===d) try{ const s=await mySub(); if(s) await s.unsubscribe(); S.alFp=''; }catch(_){ /* o servidor deixa de enviar na mesma */ } put({extra:S.alerts.cfg.extra.filter(x=>x.id!==d).map(x=>({id:x.id}))},'Apagado'); });
+    on('#alweb','click',async e=>{ const b=e.currentTarget; b.disabled=true; try{ const sub=await subscribe(); await put({extra:[...S.alerts.cfg.extra.map(x=>({id:x.id})),{type:'web',name:myName(),on:true,sub}]},'Este browser já recebe avisos'); }catch(x){ toast(x.message); render(); } });
+    // avisos à medida: o que está a ser escrito fica em S.alRule, para não se perder quando a página se redesenha
+    on('.alrf','input',e=>{ S.alRule[e.target.dataset.f]=e.target.value; });
+    on('.alrf','change',e=>{ if(e.target.dataset.f==='f'){ const y=scrollY; S.alRule={f:e.target.value,ref:'',op:'below',v:S.alRule.v}; render(); scrollTo(0,y); } });
+    on('.alradd','click',e=>{ const k=e.currentTarget.dataset.k, d=S.alRule, v=d.f==='mov'&&!String(d.v).trim()?0:num(d.v), need=WATCH.find(w=>w[0]===d.f)[2], ref=(need==='acc'?d.ref||(accs()[0]||{}).id:d.ref)||''; if(need==='text'&&!ref.trim()) return toast('Escreve o texto a procurar'); if(need==='acc'&&!ref) return toast('Ainda não tens contas');
+      if(v==null||(d.f==='parado'&&!(v>=1&&v<=365&&v%1===0))) return toast(d.f==='parado'?'Escreve os dias, de 1 a 365':'Escreve um valor'); S.alRule=null; put(nest(k,[...S.alerts.cfg.kinds.medida.list,{f:d.f,ref,op:d.op,v}]),'Aviso criado'); });
+    on('.alrdel','click',e=>{ const {k,id}=e.currentTarget.dataset; put(nest(k,S.alerts.cfg.kinds.medida.list.filter(r=>r.id!==id)),'Apagado'); });
     on('#alnew','click',()=>{ const name=$('#alnn').value.trim(); if(!name) return toast('Dá um nome a este destino'); put({extra:[...S.alerts.cfg.extra.map(x=>({id:x.id})),{type:$('#alnt').value,name}]}); });
     on('.alnum','change',e=>{ const {k,min,max,int}=e.target.dataset, v=num(e.target.value); if(v==null||v<+min||v>+max||(int&&v%1)){ toast(int?`Escreve um número inteiro entre ${min} e ${max}`:`Escreve um valor entre ${min} e ${max}`); return render(); } put(nest(k,v)); });
     const calar=async(b,msg)=>{ const y=scrollY; try{ S.alerts=await api('alerts/mute',{method:'POST',body:b}); toast(msg); }catch(x){ toast(x.message); } render(); scrollTo(0,y); };
