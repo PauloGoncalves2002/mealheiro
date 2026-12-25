@@ -559,6 +559,7 @@ html[data-hide] .pvc>span,html[data-hide] .pvm{filter:blur(7px)}
 .alo,.alx{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.alo{padding:10px 0 2px}.alo .altest{margin-left:auto}.alo+.srow{margin-top:12px}
 .alx{gap:8px 18px;font-size:13px;color:var(--t2)}.alx:not(:empty){padding-top:10px}.alx label{display:inline-flex;gap:6px;align-items:center}.alx .mut{flex-basis:100%}
 .alr{display:flex;flex-wrap:wrap;gap:8px;padding:0 0 12px}
+.alrs{flex:1 1 100%;color:var(--t1,inherit)}.alrn{padding:12px 0 2px;align-items:center}.alrn select,.alrn .alch input{min-width:0;max-width:100%}.alrn .alt input{flex:none}
 .alt{display:inline-flex;gap:6px;align-items:center;flex:none;white-space:nowrap}
 /* a lista dos Ativos (ativos.js): primeira coluna e títulos fixos, e as zonas de compra (verde) e de venda (vermelho) */
 .pill.zbuy{background:var(--good);color:var(--surface);font-weight:600}.pill.zsell{background:var(--bad);color:var(--surface);font-weight:600}
