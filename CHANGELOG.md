@@ -10,6 +10,20 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.68.0 — 2026-12-25
+
+- **Central de avisos.** Definições › Avisos tem agora quatro abas: Avisos, Canais, Horas e Histórico. Para cada tipo escolhes se o queres, por onde chega
+  (app de telemóvel, ntfy, Discord) e a urgência. «Experimentar» manda um exemplo.
+- **Orçamentos fora da app.** Recebes um aviso quando estás perto do limite, quando gastas depressa demais e quando passas o limite: uma vez cada por mês ou por
+  ano. Cada orçamento pode ser calado na sua própria janela. As ligações aos bancos a acabar e os movimentos por categorizar também podem ir para o ntfy e o Discord.
+- **Horas de silêncio e pausa.** De origem, os avisos normais esperam das 23h às 8h, com horário diferente ao fim de semana se quiseres. Podes pôr tudo em pausa
+  por uma hora, até amanhã ou por uma semana. Os preços-alvo ficam como urgentes, que chegam sempre, como até aqui.
+- **Esconder os valores:** no ntfy e no Discord, os avisos dos orçamentos vão sem euros. Podes mudar isso em cada canal.
+- **Segurança:** a chave do ntfy e o webhook do Discord deixam de voltar para o browser depois de guardados. Se o webhook for apagado no Discord, a app
+  desliga esse canal e avisa pelos outros.
+- **MCP:** `avisos` mostra o histórico e as opções, e `configurar_avisos` muda-as.
+- Para os avisos novos no telemóvel é preciso a app 0.4.0. As definições que já tinhas ficam como estavam.
+
 ## 0.67.0 — 2026-12-25
 
 - **Relatório mensal.** Todos os meses, no dia e hora que escolheres, o servidor envia-te o resumo do mês que acabou por email, Discord ou os dois: rendimento,

@@ -94,7 +94,7 @@ const BOOT_REV = Date.now();   // ao reiniciar não se sabe o que mudou antes: a
 let REV = BOOT_REV;
 const DATA_REV = new Map();    // uid -> versão da última alteração
 const dataRev = (uid) => DATA_REV.get(uid) || BOOT_REV;
-const touched = (uid) => { DATA_REV.set(uid, ++REV); return REV; };
+const touched = (uid) => { DATA_REV.set(uid, ++REV); const u = USERS.find(x => x.id === uid); if (u) alerts().poke(u); return REV; };
 function checkRev(req, u) {
   const h = req.headers['x-mealheiro-rev']; if (!h) return;
   if (dataRev(u.id) > +h) throw httpErr(409, 'Os dados foram alterados fora desta página. A recarregar…');
@@ -210,7 +210,7 @@ async function deviceWidget(req, res) {
   // as cotações vêm da cache do servidor; se o Yahoo demorar, o widget segue sem as variações do dia
   if (syms.length) { let t; quotes = await Promise.race([market().watch({ items: syms.map(symbol => ({ symbol })) }).then(r => r.items).catch(() => ({})), new Promise(r => { t = setTimeout(r, 8000, {}); })]); clearTimeout(t); }
   const avisos = CFG.banks ? await banks().warnings(x.u) : [];
-  return send(res, 200, { ...Widget.summary({ settings, batches, quotes, avisos }), alvos: CFG.yahoo ? await alerts().forPhone(x.u, settings) : [], utilizador: x.u.username, versao: VERSION });
+  return send(res, 200, { ...Widget.summary({ settings, batches, quotes, avisos }), alvos: CFG.yahoo ? await alerts().forPhone(x.u, settings, 'alvo') : [], notificacoes: await alerts().forPhone(x.u, settings), utilizador: x.u.username, versao: VERSION });
 }
 
 // limite simples de tentativas de login por IP
@@ -338,7 +338,7 @@ function mcpUser(tok) {
 }
 let MCPS = null;
 const loadXlsx = () => { try { return require('xlsx'); } catch (_) { try { return require(path.join(CFG.vendorDirs.xlsx, 'xlsx.full.min.js')); } catch (__) { return null; } } };
-const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx, market: () => (CFG.yahoo ? market() : null), sec: () => (CFG.sec ? sec() : null), calls, avKeyOf, calendar: calendarOf, docs, anexos, report: (u, month) => mensal().data(u, month) }));
+const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx, market: () => (CFG.yahoo ? market() : null), sec: () => (CFG.sec ? sec() : null), calls, avKeyOf, calendar: calendarOf, docs, anexos, report: (u, month) => mensal().data(u, month), alerts }));
 // POST /mcp (chave em «Authorization: Bearer …») ou POST /mcp/<chave> (para clientes que só aceitam um URL)
 async function handleMcp(req, res, pth) {
   const mh = { 'Cache-Control': 'no-store' };
@@ -446,16 +446,16 @@ async function bankReturn(req, res, url) {
 let MARKET = null;
 const market = () => MARKET || (MARKET = Market.create({ dataDir: CFG.dataDir, base: CFG.yahooBase, ttlHours: CFG.yahooTtl }));
 
-// avisos dos preços-alvo (precisam das cotações do Yahoo)
+// central de avisos (só os preços-alvo precisam das cotações do Yahoo)
 let ALERTS = null;
-const alerts = () => ALERTS || (ALERTS = Alerts.create({ readJson, writeJson, userDir, loadState, watch: b => market().watch(b), facts: (st, sym, it) => CFG.sec && CFG.yahoo ? sec().facts(st, sym, it, market().fx) : null }));
+const alerts = () => ALERTS || (ALERTS = Alerts.create({ readJson, writeJson, userDir, loadState, watch: b => market().watch(b), facts: (st, sym, it) => CFG.sec && CFG.yahoo ? sec().facts(st, sym, it, market().fx) : null,
+  prices: () => CFG.yahoo, banks: u => (CFG.banks ? banks().warnings(u) : []), envio: envio(), url: CFG.publicUrl }));
 async function handleAlerts(req, res, u, p, m) {
-  if (p === 'alerts' && m === 'GET') return send(res, 200, { enabled: CFG.yahoo, ...(await alerts().status(u)) });
-  if (!CFG.yahoo) throw httpErr(503, 'Os avisos precisam das cotações do Yahoo, que estão desligadas neste servidor (YAHOO=off)');
   const A = alerts();
-  if (p === 'alerts' && m === 'PUT') return send(res, 200, { enabled: true, ...(await A.setConfig(u, await readBody(req, 8192))) });
-  if (p === 'alerts/check' && m === 'POST') return send(res, 200, { enabled: true, ...(await A.check(u)) });
-  if (p === 'alerts/seen' && m === 'POST') return send(res, 200, { enabled: true, ...(await A.seen(u)) });
+  if (p === 'alerts' && m === 'GET') return send(res, 200, await A.status(u));
+  if (p === 'alerts' && m === 'PUT') return send(res, 200, await A.setConfig(u, await readBody(req, 8192)));
+  if (p === 'alerts/check' && m === 'POST') return send(res, 200, await A.check(u));
+  if (p === 'alerts/seen' && m === 'POST') return send(res, 200, await A.seen(u, await readBody(req, 1024)));
   if (p === 'alerts/test' && m === 'POST') return send(res, 200, await A.test(u, await readBody(req, 1024)));
   throw httpErr(404, 'Rota desconhecida');
 }
@@ -788,7 +788,7 @@ if (require.main === module) {
       if (!USERS.length) console.log('Ainda não há utilizadores: abre a página para criar a conta de administrador.');
     });
     if (CFG.banks) banks().start(() => USERS);
-    if (CFG.yahoo) alerts().start(() => USERS);
+    alerts().start(() => USERS);
     mensal().start(() => USERS);
     const stop = () => { srv.close(); writeJson(sessionsFile(), SESSIONS).finally(() => process.exit(0)); };
     process.on('SIGTERM', stop); process.on('SIGINT', stop);

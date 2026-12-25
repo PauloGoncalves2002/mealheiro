@@ -1,8 +1,9 @@
 // Orçamentos, partilhados pela página e pelo servidor MCP: quanto já se gastou de cada limite, onde vai o tempo e aonde se
 // chega a este ritmo.
-//   st.budgets = { warn, list: [{ id, p, c, s, v }] }
+//   st.budgets = { warn, list: [{ id, p, c, s, v, mute }] }
 //     warn = percentagem a partir da qual avisa
-//     p = 'm' (mensal) ou 'y' (anual); c = categoria ('' = todas as despesas); s = subcategoria ('' = a categoria toda); v = limite
+//     p = 'm' (mensal) ou 'y' (anual); c = categoria ('' = todas as despesas); s = subcategoria ('' = a categoria toda); v = limite;
+//     mute = não enviar avisos deste orçamento (server/alerts.js)
 (function (root) {
   const O = {}, DAY = 864e5, TRF = 'Transferências';
   const r2 = v => Math.round(v * 100) / 100, iso = (y, m, d) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
@@ -67,7 +68,7 @@
   // cria ou muda; não há dois para a mesma coisa no mesmo período. Devolve o orçamento, ou null se já existe outro
   O.set = function (st, x, id) {
     O.ensure(st); const o = O.find(st, x.p, x.c, x.s); if (o && o.id !== id) return null;
-    const n = { id: id || 'b_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), p: x.p, c: x.c || '', s: x.c ? x.s || '' : '', v: r2(x.v) }, L = st.budgets.list, i = L.findIndex(b => b.id === id);
+    const n = { id: id || 'b_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), p: x.p, c: x.c || '', s: x.c ? x.s || '' : '', v: r2(x.v), ...((x.mute ?? (st.budgets.list.find(b => b.id === id) || {}).mute) ? { mute: true } : {}) }, L = st.budgets.list, i = L.findIndex(b => b.id === id);
     if (i < 0) L.push(n); else L[i] = n; return n;
   };
   O.remove = function (st, id) { O.ensure(st); st.budgets.list = st.budgets.list.filter(b => b.id !== id); };

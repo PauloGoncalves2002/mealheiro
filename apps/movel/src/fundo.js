@@ -5,11 +5,13 @@ import * as TaskManager from 'expo-task-manager';
 
 import { gravarNota, guardarResumo, lerNota, lerPrefs, lerResumoGuardado, lerServidores } from './cofre';
 import { lerResumo } from './ligacao';
-import { escolherAvisos } from './avisos';
+import { escolherAvisos, GRUPOS } from './avisos';
 import { desenharTodos } from './widgets/desenhar';
 
 const TAREFA = 'mealheiro-resumo', FRESCO = 5 * 60e3;
 let aBuscar = null;
+
+export const criarCanais = () => Promise.all(Object.entries({ avisos: 'Avisos', ...GRUPOS }).map(([id, name]) => Notifications.setNotificationChannelAsync(id, { name, importance: Notifications.AndroidImportance.DEFAULT })));
 
 // quem precisar ao mesmo tempo partilha o mesmo pedido; com até 5 minutos serve o que está guardado
 export async function buscar({ forcar = false } = {}) {
@@ -24,7 +26,8 @@ export async function atualizar({ avisar = true } = {}) {
   const r = await buscar({ forcar: true }), prefs = await lerPrefs(); await desenharTodos(r, prefs);
   if (avisar && prefs.avisos && r.resumo && !r.erro) {
     const { mostrar, nota } = escolherAvisos(r.resumo, await lerNota('avisos', {}), r.servidor.id); await gravarNota('avisos', nota);
-    for (const a of mostrar) await Notifications.scheduleNotificationAsync({ identifier: a.id, content: { title: a.titulo, body: a.texto, data: { p: a.p } }, trigger: { channelId: 'avisos' } });
+    if (mostrar.length) await criarCanais();
+    for (const a of mostrar) await Notifications.scheduleNotificationAsync({ identifier: a.id, content: { title: a.titulo, body: a.texto, data: { p: a.p } }, trigger: { channelId: a.canal || 'avisos' } });
   }
   return r;
 }

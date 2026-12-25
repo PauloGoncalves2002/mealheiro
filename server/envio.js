@@ -1,6 +1,7 @@
 'use strict';
 // Envio de mensagens para fora da app: um canal, uma função que recebe a configuração do canal e a mensagem.
-//   mensagem: { title, body, html?, embeds? }. body é o texto simples e serve para todos; html só vai no email e embeds no Discord
+//   mensagem: { title, body, html?, embeds?, priority?, click?, open? }. body é o texto simples e serve para todos; html só vai no email
+//   e embeds no Discord. click é o endereço que o aviso abre (ntfy e Discord), open o texto dessa ligação e priority a do ntfy (1 a 5)
 //   configuração: ntfy { url, topic, token }, discord { url }, email { to }
 // O servidor de email é um só para toda a app (DATA_DIR/mail.json) e só o administrador o muda.
 // O SMTP está feito aqui porque o servidor não tem dependências externas.
@@ -72,12 +73,12 @@ function create({ readJson, writeJson, dataDir, fetchFn = fetch, tlsOpts, timeou
     let r; try { r = await fetchFn(url, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(10e3) }); }
     catch (e) { throw new SendError(e.name === 'TimeoutError' ? 'não respondeu a tempo' : 'não consegui ligar', 502); }
     if (r.body && r.body.cancel) r.body.cancel().catch(() => {});
-    if (!r.ok) throw new SendError('respondeu com o erro ' + r.status, 502);
+    if (!r.ok) throw Object.assign(new SendError('respondeu com o erro ' + r.status, 502), { code: r.status });
   }
   const file = () => path.join(dataDir, 'mail.json'), loadMail = async () => (await readJson(file(), null)) || null;
   const SEND = {
-    ntfy: (c, m) => post(c.url, { topic: c.topic, title: m.title, message: m.body }, c.token ? { authorization: 'Bearer ' + c.token } : {}),
-    discord: (c, m) => post(c.url, { content: m.embeds ? `**${m.title}**` : `**${m.title}**\n${m.body}`, ...(m.embeds ? { embeds: m.embeds } : {}), allowed_mentions: { parse: [] } }),
+    ntfy: (c, m) => post(c.url, { topic: c.topic, title: m.title, message: m.body, ...(m.priority ? { priority: m.priority } : {}), ...(m.click ? { click: m.click } : {}) }, c.token ? { authorization: 'Bearer ' + c.token } : {}),
+    discord: (c, m) => post(c.url, { content: m.embeds ? `**${m.title}**` : `**${m.title}**\n${m.body}${m.click ? `\n[${m.open || 'Abrir'}](<${m.click}>)` : ''}`, ...(m.embeds ? { embeds: m.embeds } : {}), allowed_mentions: { parse: [] } }),
     email: async (c, m) => {
       const s = await loadMail(); if (!s) throw new SendError('ainda não está configurado');
       if (!EMAIL_RE.test(c.to || '')) throw new SendError('não aceita este endereço');
