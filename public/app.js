@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-const P = window.Parsers, TG = window.Tags, SB = window.Subs, OR = window.Orc, GL = window.Goals, AB = window.Abates;
+const P = window.Parsers, TG = window.Tags, SB = window.Subs, OR = window.Orc, GL = window.Goals, AB = window.Abates, PV = window.Prev;
 const $ = (s, el=document) => el.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // valores na moeda base (EUR por omissão; muda em Património)
@@ -638,7 +638,7 @@ async function apiCall(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','irs','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs','invCash','ativos','notas','budgets','goals','ruleSug','abNo'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','irs','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs','invCash','ativos','notas','budgets','goals','ruleSug','abNo','prev'];
 async function initDb(){
   try{
     const st=await api('state');
@@ -1163,6 +1163,7 @@ function vResumo(D){
   { const n=newAlerts(); if(n.length) alerts.push([n.length===1?n[0].title+'. '+n[0].body:n.length+' avisos novos dos teus preços-alvo','Ver','goalerts']); }
   { const b=budWarn(D); if(b) alerts.push([b,'Ver','gobud']); }
   { const g=goalWarn(D); if(g) alerts.push([g,'Ver','gogoal']); }
+  { const p=prevWarn(D); if(p) alerts.push([p,'Ver','goprev']); }
   for(const l of bankWarn()) alerts.push([l.status==='expired'?`O acesso ao banco ${l.aspsp} expirou`:`O acesso ao banco ${l.aspsp} acaba ${l.daysLeft<=0?'hoje':l.daysLeft===1?'amanhã':'daqui a '+l.daysLeft+' dias'}`,l.status==='expired'?'Voltar a ligar':'Renovar','gobank']);
   for(const mo of Object.values(D.accs)){ if(mo.src!=='moey'||!mo.months.size) continue; const ms=[...mo.months].sort(), miss=monthsBetween(ms[0],ms.at(-1)).filter(m=>!mo.months.has(m)); if(miss.length) alerts.push(['Meses em falta em '+mo.name+': '+miss.map(mLabel).join(', '),'Importar','goimp2']); }
   const topE=catTotals(tx,'expense'), totE=sum(topE,x=>x[1].t), maxE=topE[0]?topE[0][1].t||1:1, restE=topE.slice(5), restV=sum(restE,x=>x[1].t);
@@ -1183,6 +1184,7 @@ function vResumo(D){
    ${kp('gastos','Despesas',eur(exp,0),`${eur(exp/months,0)}/mês`)}
    ${kp('','Taxa de poupança',inc>0?pct((inc-exp)/inc):'–',`${eur(inc-exp,0)} poupados`,cls(inc-exp))}
   </div>
+  ${prevCard(D)}
   <div class="card"><div class="ch"><h2>Fluxo ${GRANW[g]}</h2><div class="leg">${SER.filter(([k])=>S.ser[k]).map(([k,l,c])=>`<span><i style="background:${c}"></i>${l.replace(' no fim do período','')}</span>`).join('')}</div>${chartOpts(SG)}</div>
    ${flowChart(keys,M,SG)}</div>
   ${S.dr.from==='chart'||S.dr.from==='kpi'?drillPanel(D,tx):''}
@@ -1325,6 +1327,7 @@ const OPEN={
   calday:d=>openCalDay(d),
   rule:i=>openRule(+i),
   goal:id=>openGoal(derive(),id),
+  prev:k=>openPrev(k), prevfix:k=>openPrevFix(k),
   go:k=>go(k)};
 const openEl=el=>OPEN[el.dataset.o](el.dataset.oid);
 document.addEventListener('click',e=>{ const el=e.target.closest('[data-o]'); if(!el) return;
@@ -3420,6 +3423,72 @@ function openGoal(D,id){
   q('#gldel').addEventListener('click',async e=>{ const b=e.currentTarget; if(!b.dataset.sure){ b.dataset.sure='1'; b.textContent='Confirmar?'; return; } GL.remove(st,g.id); await end('Objetivo apagado'); });
 }
 function bindGoals(on){ on('.gogoal','click',()=>go('obj')); on('#glnew','click',()=>openGoal(derive())); }
+// ---------- Resumo › Previsão (contas em prev.js, as mesmas do servidor) ----------
+const prevAccs=D=>D.wallet.filter(w=>w.kind==='cash'&&!w.a.hidden&&(w.n||+w.a.open)).map(w=>({id:w.a.id,name:w.a.name,bal:w.val}));
+const prevOf=(D,n)=>PV.all(S.settings,prevAccs(D),D.bank,tagParts,today(),n);
+const pvName=e=>e.pay?'Ordenado':e.name||'Sem descrição';
+// aviso do Resumo: as contas que ficam curtas este mês ou nos próximos 14 dias
+function prevWarn(D){
+  const lim=[PV.endOf(today(),0),dstr(new Date(Date.now()+14*864e5))].sort()[1], L=prevOf(D,1).warn.filter(a=>a.short.d<=lim); if(!L.length) return null;
+  return L.length===1?cap1(prevMsg(L[0])):`${L.length} contas podem ficar curtas: ${L.map(a=>a.name).join(', ')}`;
+}
+const prevMsg=a=>a.short.already?(a.floor?`${a.name} já está abaixo dos ${eur(a.floor,0)} que escolheste.`:`${a.name} já está com saldo negativo.`):
+  (a.floor?`${a.name} deve descer abaixo dos ${eur(a.floor,0)} a ${dayMon(a.short.d)}.`:`${a.name} deve ficar sem dinheiro a ${dayMon(a.short.d)}.`)+' '+(a.short.at===a.short.d?`Faltam ${eur(a.short.need,0)} nesse dia.`:`Faltam ${eur(a.short.need,0)} até ${dayMon(a.short.at)}.`);
+// linha do saldo dia a dia: cheia até hoje, tracejada no que é previsto
+function prevChart(line,from,floor){
+  const W=680,H=210,L=54,B=24,T=10,ih=H-B-T, vals=line.map(p=>p.v).concat(floor||0), mx=Math.max(1,...vals), mn=Math.min(0,...vals), raw=(mx-mn)/4, p10=Math.pow(10,Math.floor(Math.log10(raw))), tk=[1,2,2.5,5,10].map(f=>f*p10).find(v=>v>=raw), lo=Math.floor(mn/tk)*tk, hi=Math.ceil(mx/tk)*tk;
+  const X=i=>L+(W-L-8)*i/Math.max(1,line.length-1), Y=v=>T+ih-ih*(v-lo)/(hi-lo), h=Math.max(0,line.findIndex(p=>p.d===from)), pts=(a,b)=>line.slice(a,b).map((p,i)=>X(a+i).toFixed(1)+','+Y(p.v).toFixed(1)).join(' '), w=(W-L-8)/Math.max(1,line.length-1), st=Math.ceil(line.length/8);
+  let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Saldo previsto dia a dia">`;
+  for(let v=lo;v<=hi+tk/2;v+=tk) s+=`<line class="gl" x1="${L}" x2="${W}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text x="${L-6}" y="${(Y(v)+3).toFixed(1)}" text-anchor="end">${numFmt(v,0)}</text>`;
+  if(lo<0||floor) s+=`<line x1="${L}" x2="${W}" y1="${Y(floor||0).toFixed(1)}" y2="${Y(floor||0).toFixed(1)}" stroke="var(--bad)" stroke-width="1.2"/>`;
+  s+=`<line x1="${X(h).toFixed(1)}" x2="${X(h).toFixed(1)}" y1="${T}" y2="${T+ih}" stroke="var(--t2)" stroke-width="1"/>`;
+  if(h) s+=`<polyline fill="none" stroke="var(--s1)" stroke-width="2.2" stroke-linejoin="round" points="${pts(0,h+1)}"/>`;
+  s+=`<polyline fill="none" stroke="var(--s1)" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="5 4" points="${pts(h,line.length)}"/><circle cx="${X(line.length-1).toFixed(1)}" cy="${Y(line.at(-1).v).toFixed(1)}" r="3.5" fill="var(--s1)"/>`;
+  line.forEach((p,i)=>{ if(i%st===0) s+=`<text x="${X(i).toFixed(1)}" y="${H-6}" text-anchor="${i?'middle':'start'}">${dayMon(p.d)}</text>`; s+=`<rect x="${(X(i)-w/2).toFixed(1)}" y="${T}" width="${w.toFixed(1)}" height="${ih}" fill="transparent" data-tip="${esc(dayMon(p.d)+'\n'+(i>h?'Previsto: ':'Saldo: ')+eur(p.v))}"/>`; });
+  return s+'</svg>';
+}
+const pvSrc=e=>e.type==='sub'?'subscrição':e.type==='mov'?'já registado':'todos os meses';
+// clicar abre os pagamentos em que a previsão se baseia
+const pvRow=(e,acc)=>`<div class="lr" ${e.type==='mov'?opn('mov',e.id):opn('prevfix',(S.prevN||0)+'|'+acc+'|'+e.id)}><span class="d" style="width:auto;min-width:58px">${dayMon(e.date)}</span><span class="t">${esc(pvName(e).slice(0,44))}<small>${esc((accById(acc)||{}).name||'')} · ${pvSrc(e)}${e.late?` · esperado a ${dayMon(e.was)}`:''}</small></span><b class="${e.amount>0?'pos':''}">${e.amount>0?'+':''}${eur(e.amount)}</b></div>`;
+function vPrev(D){
+  const n=S.prevN||0, R=prevOf(D,n); if(!R.accs.length) return pageHead('Previsão')+emptyBox('Ainda sem contas de dinheiro','A previsão usa as contas à ordem, as poupanças e a carteira. Importa um extrato para começar.','');
+  const end=dayMon(R.to), ev=R.accs.flatMap(a=>a.ev.map(e=>({e,a}))).sort((x,y)=>x.e.date.localeCompare(y.e.date)||y.e.amount-x.e.amount), skip=R.accs.flatMap(a=>[...new Map(a.skipped.map(e=>[e.id,{e,a}])).values()]), use=R.accs.filter(a=>a.use>=.5), old=R.accs.filter(a=>a.stale);
+  const kp=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${c||''}">${v}</div><div class="s">${s}</div></div>`;
+  return pageHead('Previsão',{sub:'Quanto deves ter em cada conta no fim do mês, com o que se repete e os teus gastos habituais. É uma estimativa: compras e transferências fora do habitual não entram.',act:seg('Até quando',[['0','Este mês'],['1','Próximo mês']],String(n),'pvn')})+
+  R.warn.map(a=>`<div class="warn alrt"><span>${ico('alert')}<span class="pvm">${esc(cap1(prevMsg(a)))}</span></span><button type="button" class="b pp" ${opn('prev',n+'|'+a.id,1)}>Ver ${ico('right')}</button></div>`).join('')+
+  `<div class="grid">${kp('Agora',eur(R.now,0),R.accs.length===1?'numa conta':`em ${R.accs.length} contas`)}${kp('Ainda deve entrar',eur(R.in,0),`até ${end}`)}${kp('Ainda deve sair',eur(R.use-R.out,0),R.use>=.5?`${eur(R.use,0)} são gastos habituais`:`até ${end}`)}${kp('No fim',eur(R.end,0),`a ${end}`,R.end<0?'neg':'')}</div>
+  <div class="card"><div class="ch"><h2>Saldo dia a dia</h2><div class="mut" style="font-size:12px">A tracejado, o que é previsto</div></div>${prevChart(R.line,R.today)}</div>
+  <div class="card"><h2>Por conta</h2>${R.accs.map(a=>`<div class="lr" ${opn('prev',n+'|'+a.id)}><span class="t">${accHtml(accById(a.id))}<small>${a.dead?`sem movimentos desde ${dayMon(a.lastD)}: importa um extrato para a prever`:a.stale?`conta com extratos até ${dayMon(a.known)}`:a.min&&a.min.v<Math.min(a.now,a.end)-.5?`<span class="${a.short&&!a.off?'neg':''}">o mais baixo: ${eur(a.min.v,0)} a ${dayMon(a.min.d)}</span>`:a.use>=.5?`gastos habituais: ${eur(a.rate,0)}/mês`:a.ev.length?'sem gastos habituais':'sem nada previsto'}</small></span><b class="pva"><span class="mut">${eur(a.now,0)} ${ico('right')}</span> <span class="${a.end<a.floor?'neg':''}">${eur(a.end,0)}</span></b></div>`).join('')}</div>
+  <div class="card"><h2>O que falta entrar e sair</h2>${ev.map(x=>pvRow(x.e,x.a.id)).join('')}${use.map(a=>`<div class="lr" ${opn('prev',n+'|'+a.id)}><span class="d" style="width:auto;min-width:58px">até ${end}</span><span class="t">Gastos habituais<small>${esc(a.name)} · ${eur(a.rate,0)} por mês, repartidos pelos dias que faltam</small></span><b>${eur(-a.use)}</b></div>`).join('')}${ev.length||use.length?'':'<div class="mut">Nada previsto até ao fim do mês.</div>'}
+  ${skip.length?`<details style="margin-top:12px"><summary class="mut">Não contam (${skip.length})</summary>${skip.map(x=>pvRow(x.e,x.a.id)).join('')}</details>`:''}</div>
+  <details class="card help"><summary>Como se calcula</summary><div class="mut">Parte do saldo de hoje de cada conta e junta três coisas:<br><b>O que se repete:</b> ${subsOn()?'as subscrições e ':''}tudo o que apareceu em pelo menos três meses seguidos, por volta do mesmo dia e com um valor parecido. No ordenado bastam dois.<br><b>Gastos habituais:</b> o resto das despesas de cada conta. Usa o mês do meio dos últimos seis, para uma compra grande não estragar a conta.<br><b>O que já escreveste:</b> movimentos à mão com data futura.<br>${old.length?`<b>Extratos por atualizar:</b> ${old.map(a=>esc(a.name)).join(', ')}. Aí a previsão começa no último movimento que a app conhece.<br>`:''}Os cartões de crédito e as contas de investimento ficam de fora. Conta o pagamento do cartão, quando se repete.</div></details>`;
+}
+function openPrev(k){
+  const [n,id]=[+k.slice(0,1),k.slice(2)], D=derive(), a=prevOf(D,n).accs.find(x=>x.id===id); if(!a) return; const st=S.settings;
+  const pb=openPanel(a.name,`<div class="mdet"><div class="mamt">${eur(a.end,0)}<small class="mut" style="font-size:14px;font-weight:400"> a ${dayMon(a.line.at(-1).d)}</small></div><div class="mdesc mut pvm">Agora: ${eur(a.now)}${a.min&&!a.dead?` · mais baixo: ${eur(a.min.v,0)} a ${dayMon(a.min.d)}`:''}</div>
+   ${a.short?`<div class="warn"><span class="pvm">${ico('alert')} ${esc(cap1(prevMsg(a)))}</span></div>`:''}${a.dead?`<div class="mut">O último movimento é de ${dayMon(a.lastD)}. Importa um extrato mais recente para prever esta conta.</div>`:prevChart(a.line,today(),a.floor)}
+   <label class="fl">Avisar quando descer abaixo de (${esc(BASE())})<input id="pvmin" inputmode="decimal" value="${a.floor?numFmt(a.floor,2):''}" placeholder="0,00"></label>
+   <label class="linv" style="margin:12px 0;display:flex"><input type="checkbox" id="pvon" ${a.off?'':'checked'}>Avisar quando esta conta ficar curta</label>
+   <div class="row"><button class="b pri" id="pvs">Guardar</button><button class="b" id="pva">Abrir a conta</button></div>
+   <h3 style="margin:20px 0 6px;font-size:14px">O que falta entrar e sair</h3>${a.ev.map(e=>pvRow(e,a.id)).join('')}${a.use>=.5?`<div class="lr"><span class="d" style="width:auto;min-width:58px">por dia</span><span class="t">Gastos habituais<small>${a.months===1?'com base no último mês completo':`com base nos últimos ${a.months} meses completos`}</small></span><b>${eur(-a.use)}</b></div>`:''}${a.ev.length||a.use>=.5?'':'<div class="mut">Nada previsto até ao fim do mês.</div>'}</div>`), q=s=>pb.querySelector(s);
+  const save=async()=>{ const s=q('#pvmin').value.trim(), v=s?fnum(s):0; if(v==null||v<0) return toast('Escreve um valor igual ou maior do que zero'); PV.setMin(st,id,v); PV.setOff(st,id,!q('#pvon').checked); closePanel(); await saveSettings(); render(); };
+  q('#pvs').addEventListener('click',save); q('#pvmin').addEventListener('keydown',e=>{ if(e.key==='Enter') save(); }); q('#pva').addEventListener('click',()=>go('inv','a:'+id));
+}
+function openPrevFix(k){
+  const n=+k.slice(0,1), rest=k.slice(2), i=rest.indexOf('|'), acc=rest.slice(0,i), id=rest.slice(i+1), D=derive(), a=prevOf(D,n).accs.find(x=>x.id===acc), e=a&&[...a.ev,...a.skipped].find(x=>x.id===id); if(!e) return;
+  const off=a.skipped.includes(e), by=new Map(D.bank.map(t=>[t.id,t])), P=e.ids.map(x=>by.get(x)).filter(Boolean).sort((x,y)=>y.date.localeCompare(x.date));
+  const pb=openPanel(pvName(e),`<div class="mdet"><div class="mamt">${e.amount>0?'+':''}${eur(e.amount)}</div><div class="mdesc mut">${off?'Não conta para a previsão':`Previsto para ${dayMon(e.date)}${e.late?`, porque ainda não apareceu a ${dayMon(e.was)}`:''}`} · ${esc(a.name)}</div>
+   <div class="row" style="margin-top:14px"><button class="b" id="pvk">${off?'Voltar a contar':'Não contar na previsão'}</button>${e.sub?'<button class="b" id="pvsub">Abrir a subscrição</button>':''}</div>
+   <h3 style="margin:20px 0 6px;font-size:14px">Pagamentos em que se baseia (${P.length})</h3>${P.slice(0,24).map(t=>movLr(t,fdate(t.date),40)).join('')}${P.length>24?`<div class="mut">e mais ${P.length-24}</div>`:''}</div>`);
+  pb.querySelector('#pvk').addEventListener('click',async()=>{ PV.setSkip(S.settings,id,!off); closePanel(); await saveSettings(); render(); });
+  if(e.sub) pb.querySelector('#pvsub').addEventListener('click',()=>openSub(D,e.sub));
+}
+function bindPrev(D,on){ on('.goprev','click',()=>go('prev')); on('.pvn','click',e=>{ S.prevN=+e.currentTarget.dataset.v; render(); }); }
+// cartão da Visão geral
+function prevCard(D){
+  const R=prevOf(D,0); if(!R.accs.some(a=>!a.dead&&(a.ev.length||a.use>=.5))) return '';
+  return `<div class="card pvc" ${opn('go','prev')}><span><b>No fim do mês deves ter ${eur(R.end,0)}</b><small class="mut">nas contas de dinheiro. Agora tens ${eur(R.now,0)}, devem entrar ${eur(R.in,0)} e sair ${eur(R.use-R.out,0)}.</small></span>${ico('right')}</div>`;
+}
 // ---------- editor de regras ----------
 const RK={expense:'Despesa',income:'Rendimento',transfer:'Transf. própria',pass:'Terceiros (neutro)',sign:'Auto (pelo sinal)'};
 function openRule(i,pos){ const r=i>=0?JSON.parse(JSON.stringify(S.settings.rules[i])):{name:'',on:true,match:'all',conds:[{f:'text',op:'contains',v:['']}],category:'',sub:'',kind:'expense'}; S.redit={i,pos:pos||'end',r}; renderRule(); }
@@ -3583,7 +3652,7 @@ IC.invs=IC.inv; IC.mais='<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12"
 // chaves internas: inv = Património, invs = Investimentos
 const NAV=[['resumo','Resumo'],['mov','Movimentos'],['inv','Património'],['invs','Investimentos'],['imp','Importar']];
 const NAV_IC={resumo:'resumo',mov:'mov',inv:'pat',invs:'invs',imp:'imp',def:'def'};
-const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rendimentos'],['orc','Orçamentos'],['obj','Objetivos'],['subs','Subscrições']],mov:[['lista','Todos'],['rever','Por rever'],['cat','Categorias'],['tags','Etiquetas'],['rules','Regras']],
+const SUBS={resumo:[['geral','Visão geral'],['gastos','Despesas'],['rend','Rendimentos'],['orc','Orçamentos'],['obj','Objetivos'],['prev','Previsão'],['subs','Subscrições']],mov:[['lista','Todos'],['rever','Por rever'],['cat','Categorias'],['tags','Etiquetas'],['rules','Regras']],
   imp:[['imp','Ficheiros'],['bank','Bancos'],['hist','Histórico'],['fmt','Formatos']],
   invs:[['geral','Resumo'],['perf','Desempenho'],['div','Dividendos'],['cal','Calendário'],['ops','Operações'],['ativos','Ativos'],['super','Super Gráfico'],['graf','Super Tabela'],['fire','Calculadora FIRE'],['irs','IRS']],
   def:null};
@@ -3617,7 +3686,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={invc:'investimentos',perf:'desempenho',div:'dividendos',cal:'calendario',ops:'operacoes',fire:'fire',irs:'irs',super:'super-grafico',graf:'graficos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',orc:'orcamentos',obj:'objetivos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',rules:'regras',rsug:'regras-sugeridas',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
+const SUBPATH={invc:'investimentos',perf:'desempenho',div:'dividendos',cal:'calendario',ops:'operacoes',fire:'fire',irs:'irs',super:'super-grafico',graf:'graficos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',orc:'orcamentos',prev:'previsao',obj:'objetivos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',rules:'regras',rsug:'regras-sugeridas',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
 const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
 const subsOf=tab=>tab==='inv'?null:SUBS[tab];
@@ -3651,7 +3720,7 @@ function fromHash(){
   return true;
 }
 function go(tab,sec){
-  if(tab==='rend'||tab==='gastos'||tab==='subs'||tab==='orc'||tab==='obj'){ sec=tab; tab='resumo'; }
+  if(tab==='rend'||tab==='gastos'||tab==='subs'||tab==='orc'||tab==='obj'||tab==='prev'){ sec=tab; tab='resumo'; }
   if(tab==='resumo'&&!sec) sec='geral';
   if(tab==='inv'&&sec&&sec.startsWith('a:')) [tab,sec]=accDest(sec.slice(2));
   if(S.tab!==tab) S.dr={m:null,cat:null,sub:null,kind:null,from:null};
@@ -3719,7 +3788,7 @@ function render(){
   const sub=(SUBS[S.tab]||subsOf(S.tab)||[]).find(([k])=>k===S.sec[S.tab]);
   document.title=[sub&&sub[0]!=='geral'&&S.tab!=='invs'?sub[1]:'',TITLE[S.tab],'Mealheiro'].filter(Boolean).join(' · ');
   const vr=$('#ver'); if(vr) vr.innerHTML=S.version?`<a href="${LINKS.changelog}" target="_blank" rel="noopener" title="Novidades desta versão${S.build?' (build '+esc(S.build)+')':''}">Mealheiro v${esc(S.version)}${S.build?' · '+esc(S.build):''}</a><span aria-hidden="true">·</span><a href="${REPO}" target="_blank" rel="noopener" title="Código no GitHub" aria-label="Código no GitHub"><svg viewBox="0 0 16 16" aria-hidden="true">${GH_ICON}</svg></a>`:'';
-  applyColors(); const RES={geral:vResumo,gastos:vGastos,rend:vRend,orc:vOrc,obj:vGoals,subs:vSubs};
+  applyColors(); const RES={geral:vResumo,gastos:vGastos,rend:vRend,orc:vOrc,obj:vGoals,prev:vPrev,subs:vSubs};
   const v={resumo:RES[S.sec.resumo]||vResumo,inv:vPat,invs:vInvs,mov:vMov,imp:vImp,def:vDef}[S.tab](D); $('#main').innerHTML=(S.tab==='def'?'':subnav(S.tab))+v; bind(D);
   { const t=$('#main .tabs .tab.on'), n=t&&t.parentNode; if(n&&n.scrollWidth>n.clientWidth) n.scrollLeft=t.offsetLeft-n.offsetLeft-(n.clientWidth-t.offsetWidth)/2; }   // no telemóvel, a aba aberta fica à vista
   if(S.scrollDr){ S.scrollDr=false; const el=$('#drill'); if(el){ const r=el.getBoundingClientRect(); if(r.top<0||r.top>innerHeight-120) el.scrollIntoView({block:'start'}); } }
@@ -3739,7 +3808,7 @@ function bind(D){
   on('.subsec','click',e=>go(e.currentTarget.dataset.t,e.currentTarget.dataset.s));
   const goKpi=e=>go(e.currentTarget.dataset.go);
   on('.kpi[data-go]','click',goKpi); on('.kpi[data-go]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goKpi(e); } });
-  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindSug(on); bindOrc(D,on); bindGoals(on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindResult(on); bindValor(on); bindGraf(D,on); bindFire(D,on); bindIrs(D,on); bindCal(on);
+  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindSug(on); bindOrc(D,on); bindGoals(on); bindPrev(D,on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindResult(on); bindValor(on); bindGraf(D,on); bindFire(D,on); bindIrs(D,on); bindCal(on);
   on('.kpi[data-gos]','click',e=>go('mov',e.currentTarget.dataset.gos)); on('.kpi[data-gos]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go('mov',e.currentTarget.dataset.gos); } });
   on('.gocontas','click',e=>{ e.preventDefault(); go('inv','geral'); });
   on('#accnew','click',()=>openAcc(null)); on('#accq','click',()=>refreshAccQuotes());

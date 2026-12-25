@@ -537,6 +537,9 @@ html[data-hide] .abl>:last-child{filter:blur(7px)}
 .orr.slow{--oc:var(--s2)}.orr.late{--oc:var(--bad)}.orr.gl.done,.orr.gl.closed{--oc:var(--good)}.gl .orn span{left:clamp(76px,var(--at),calc(100% - 76px))}
 .glacc{border:0;margin:12px 0 0;padding:0}.glacc legend{font-size:13px;color:var(--t2);padding:0;margin-bottom:4px}.glacc label{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px;cursor:pointer}
 .glacc label>span{flex:1;min-width:0;display:flex;align-items:center;gap:8px}.glacc b{font-family:var(--font-num);font-weight:500}html[data-hide] .glacc b,html[data-hide] #glu,html[data-hide] .gl .orn span{filter:blur(7px)}
+/* Resumo › Previsão */
+.pvc{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;font-size:14px}.pvc:hover{border-color:var(--t2)}.pvc small{display:block;font-size:13px;margin-top:2px}.pva .sv{width:12px;height:12px;vertical-align:-1px}.pva .mut{font-weight:400}
+html[data-hide] .pvc>span,html[data-hide] .pvm{filter:blur(7px)}
 /* Investimentos: secções da Carteira e a lista dos Ativos (no telemóvel ficam só as colunas principais) */
 .snav,.seg:has(.afilt){max-width:100%;overflow-x:auto;scrollbar-width:none}
 .snav::-webkit-scrollbar,.seg:has(.afilt)::-webkit-scrollbar{display:none}
