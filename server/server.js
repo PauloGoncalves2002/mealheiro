@@ -179,6 +179,7 @@ async function newDevice(u, b) {
   const token = DEV_PREFIX + crypto.randomBytes(32).toString('base64url'), text = (x, n) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, n);
   const d = { id: crypto.randomBytes(6).toString('hex'), name: text(b.name, 60) || 'Telemóvel', platform: text(b.platform, 20), hash: tokHash(token), createdAt: new Date().toISOString(), lastUsedAt: null };
   u.devices = [...(u.devices || []), d]; await saveUsers();
+  alerts().push(u, 'dispositivo', { ref: d.id, name: d.name }).catch(e => console.error('[avisos]', u.username, e.message));
   return { token, device: pubDevice(d), user: pubUser(u) };
 }
 function deviceOf(req) {
@@ -449,7 +450,7 @@ const market = () => MARKET || (MARKET = Market.create({ dataDir: CFG.dataDir, b
 // central de avisos (só os preços-alvo precisam das cotações do Yahoo)
 let ALERTS = null;
 const alerts = () => ALERTS || (ALERTS = Alerts.create({ readJson, writeJson, userDir, loadState, watch: b => market().watch(b), facts: (st, sym, it) => CFG.sec && CFG.yahoo ? sec().facts(st, sym, it, market().fx) : null,
-  prices: () => CFG.yahoo, banks: u => (CFG.banks ? banks().warnings(u) : []), envio: envio(), url: CFG.publicUrl }));
+  prices: () => CFG.yahoo, banks: u => (CFG.banks ? banks().warnings(u) : []), links: async u => (CFG.banks ? (await banks().status(u)).links || [] : []), calendar: u => (CFG.yahoo ? calendarOf(u) : null), envio: envio(), url: CFG.publicUrl }));
 async function handleAlerts(req, res, u, p, m) {
   const A = alerts();
   if (p === 'alerts' && m === 'GET') return send(res, 200, await A.status(u));
@@ -457,6 +458,7 @@ async function handleAlerts(req, res, u, p, m) {
   if (p === 'alerts/check' && m === 'POST') return send(res, 200, await A.check(u));
   if (p === 'alerts/seen' && m === 'POST') return send(res, 200, await A.seen(u, await readBody(req, 1024)));
   if (p === 'alerts/remind' && m === 'POST') return send(res, 200, await A.remind(u, await readBody(req, 1024)));
+  if (p === 'alerts/mute' && m === 'POST') return send(res, 200, await A.mute(u, await readBody(req, 1024)));
   if (p === 'alerts/test' && m === 'POST') return send(res, 200, await A.test(u, await readBody(req, 1024)));
   throw httpErr(404, 'Rota desconhecida');
 }
