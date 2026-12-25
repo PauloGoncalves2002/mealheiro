@@ -10,6 +10,14 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.60.0 — 2026-12-25
+
+- **Clicar abre.** Clicar num movimento abre-o em qualquer lista: Despesas, Rendimentos, Maiores despesas, Últimos movimentos, a página de uma conta,
+  os pagamentos de uma subscrição, os movimentos de um orçamento e os dividendos. Em Movimentos, a linha inteira abre, e não só o nome.
+- **Também abrem:** as categorias da Visão geral, os próximos pagamentos, os títulos da Carteira, das Operações e do IRS, os preços-alvo, os avisos, as regras,
+  as contas e as importações (com tudo o que veio em cada ficheiro). Nos Dividendos, um mês ou um ano mostra os seus pagamentos.
+- Em Movimentos › Categorias e › Etiquetas passa a dar para ver os movimentos de cada uma. Os campos e botões dentro das linhas continuam a fazer o mesmo.
+
 ## 0.59.0 — 2026-12-25
 
 - **Prioridade em cada parte de um movimento dividido.** Ao dividir um movimento por categorias, cada parte pode ter a sua Prioridade (ou outra etiqueta

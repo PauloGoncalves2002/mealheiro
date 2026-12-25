@@ -274,8 +274,8 @@
       if (accs && !accs.has(t.acc)) continue;
       const parts = t.parts && t.parts.length ? t.parts : [{ category: t.category, sub: t.sub, amount: t.amount }];
       const div = parts.filter(p => p.sub === 'Dividendos').reduce((s, p) => s + p.amount, 0);
-      if (div) L.push({ date: t.date, gross: div, tax: 0, name: t.product || t.desc || '', isin: t.isin || '', acc: t.acc });
-      else if (t.isin && t.amount && RE_TAX.test(t.desc || '')) L.push({ date: t.date, gross: 0, tax: t.amount, name: t.product || t.desc || '', isin: t.isin, acc: t.acc });
+      if (div) L.push({ id: t.id, date: t.date, gross: div, tax: 0, name: t.product || t.desc || '', isin: t.isin || '', acc: t.acc });
+      else if (t.isin && t.amount && RE_TAX.test(t.desc || '')) L.push({ id: t.id, date: t.date, gross: 0, tax: t.amount, name: t.product || t.desc || '', isin: t.isin, acc: t.acc });
     }
     L.sort((a, b) => b.date.localeCompare(a.date));
     const byYear = {}, byMonth = {}, byTitle = {};
