@@ -10,6 +10,16 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.61.0 — 2026-12-25
+
+- **Insiders.** Cada empresa cotada nos EUA tem uma aba nova, **Acionistas**, com as compras e vendas de ações por administradores, diretores e donos
+  de mais de 10%, no último ano: quanto compraram e venderam em bolsa, quanto venderam sem plano marcado com antecedência, um gráfico com cada transação e a
+  lista. Clicar numa transação mostra o preço, com quantas ações a pessoa ficou e a declaração na SEC. «Tudo» junta ações atribuídas, opções, impostos e ofertas.
+- A primeira leitura de uma empresa pode demorar cerca de um minuto, ou mais, e vai mostrando o que já leu. Depois fica guardada no servidor.
+- **Gráfico do preço:** indicador novo «Insiders» (em Empresa), que marca os dias com compras e vendas.
+- **MCP:** ferramenta nova `insiders_empresa`.
+- Correção: em inglês, a aba Avaliação de uma empresa não abria.
+
 ## 0.60.0 — 2026-12-25
 
 - **Clicar abre.** Clicar num movimento abre-o em qualquer lista: Despesas, Rendimentos, Maiores despesas, Últimos movimentos, a página de uma conta,
