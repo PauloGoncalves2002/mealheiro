@@ -20,6 +20,12 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 - As carteiras são uma fotografia do fim do trimestre, conhecida até 45 dias depois. Ficam guardadas no servidor.
 - **MCP:** ferramentas novas `carteira_investidor` e `investidores_empresa`.
 
+## 0.71.0 — 2026-12-25
+
+- **Avisos à medida:** escolhes o que vigiar (o saldo de uma conta, o património, os gastos do mês, um movimento com um texto ou uma conta parada) e a partir
+  de que valor. Ficam no topo de Definições › Avisos.
+- **Avisos no browser**, mesmo com a página fechada, em cada computador ou telemóvel onde os ligares em Canais. O texto vai cifrado. Precisa de HTTPS.
+
 ## 0.70.0 — 2026-12-25
 
 - **Mais tipos de aviso**, cada um com as suas opções em Definições › Avisos: conta que pode ficar curta, subscrição a cobrar ou que subiu de preço, objetivo
