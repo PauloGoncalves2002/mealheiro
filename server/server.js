@@ -17,6 +17,7 @@ const Envio = require('./envio.js');
 const Mensal = require('./mensal.js');
 const Sec = require('./sec.js');
 const Calls = require('./calls.js');
+const Fundos = require('../public/fundos.js');
 const Calendar = require('./calendar.js');
 const Docs = require('./docs.js');
 const Anexos = require('./anexos.js');
@@ -547,6 +548,8 @@ async function exportFiles(res, u, copy) {
 }
 let DOCS = null;
 const docs = () => DOCS || (DOCS = Docs.create({ dataDir: CFG.dataDir, version: VERSION }));
+// empresas que o utilizador tem ou segue, como a página as manda: SÍMBOLO ou SÍMBOLO:ISIN, separados por vírgulas
+const mineOf = s => { const o = { syms: [], cusips: {} }; for (const x of String(s).toUpperCase().split(',').slice(0, 400)) { const [y, isin] = x.split(':'), c = Fundos.cusip(isin); if (!/^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(y)) continue; o.syms.push(y); if (c) o.cusips[c] = y; } return o; };
 async function handleCompany(req, res, u, p, m, url) {
   if (!CFG.sec) throw httpErr(503, 'As contas das empresas estão desligadas neste servidor (SEC=off)');
   if (p === 'company/contact' && m === 'PUT') { if (!u.admin) throw httpErr(403, 'Só um administrador define o contacto'); return send(res, 200, await sec().setContact((await readBody(req, 1024)).contact)); }
@@ -557,11 +560,18 @@ async function handleCompany(req, res, u, p, m, url) {
     res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': 'application/pdf', 'Content-Length': b.length, 'Cache-Control': 'private, max-age=31536000, immutable' }); return res.end(b); }
   if (p.startsWith('company/file/') && m === 'GET') return sendFiling(res, p.slice(13).split('/'));
   const G = k => url.searchParams.get(k) || '';
-  if (!['company', 'company/results', 'company/documents', 'company/transcript', 'company/segments', 'company/insiders'].includes(p) || m !== 'GET') throw httpErr(404, 'Rota desconhecida');
+  if (!['company', 'company/results', 'company/documents', 'company/transcript', 'company/segments', 'company/insiders', 'company/investors', 'company/holders', 'funds', 'funds/one', 'funds/search'].includes(p) || m !== 'GET') throw httpErr(404, 'Rota desconhecida');
   try {
     if (p === 'company/results') { const R = await sec().results(G('symbol')); return send(res, 200, { ...R, saved: await calls().saved(u.id, R.ticker), key: !!(await avKeyOf(u)) }); }
     if (p === 'company/segments') return send(res, 200, await sec().segments(G('symbol')));
     if (p === 'company/insiders') return send(res, 200, await sec().insiders(G('symbol')));
+    if (p === 'company/investors') { const st = (await readJson(path.join(userDir(u.id), 'settings.json'), {})) || {}, R = await sec().investors(G('symbol'), Fundos.followed(st).map(x => x.cik), G('isin')); return send(res, 200, { ...R, top: await calls().holders(u.id, '', R.ticker, false), key: !!(await avKeyOf(u)) }); }
+    if (p === 'company/holders') return send(res, 200, await calls().holders(u.id, await avKeyOf(u), G('symbol'), true));
+    if (p === 'funds/search') return send(res, 200, await sec().searchFunds(G('q')));
+    if (p === 'funds' || p === 'funds/one') {
+      const st = (await readJson(path.join(userDir(u.id), 'settings.json'), {})) || {}, mine = mineOf(G('mine')); if (p === 'funds/one') return send(res, 200, await sec().portfolio(G('cik'), mine));
+      const L = await sec().portfolios(Fundos.followed(st).map(x => x.cik), mine); return send(res, 200, { left: L.filter(x => x.busy).length, funds: L.map(({ v, ...x }) => (v ? { cik: v.cik, name: v.name, by: v.by, period: v.period, filed: v.filed, total: v.total, top: Fundos.top(v.rows), common: new Set(v.rows.filter(r => r.mine && r.q > 0).map(r => r.mine)).size } : x)) });
+    }
     if (p === 'company/documents') return send(res, 200, { docs: await sec().documents(G('symbol'), G('acc')) });
     if (p === 'company/transcript') return send(res, 200, await calls().transcript(u.id, await avKeyOf(u), G('symbol'), G('quarter')));
     return send(res, 200, await sec().company(G('symbol')));
@@ -682,7 +692,7 @@ async function handleApi(req, res, url) {
   mm = p.match(/^anexos(?:\/([a-f0-9]{32}))?$/);
   if (mm) return handleAnexos(req, res, u, mm[1], m, url);
   if (p === 'calendar' && m === 'GET') return send(res, 200, await calendarOf(u));
-  if (p === 'company' || p.startsWith('company/')) return handleCompany(req, res, u, p, m, url);
+  if (p === 'company' || p === 'funds' || p.startsWith('company/') || p.startsWith('funds/')) return handleCompany(req, res, u, p, m, url);
   if (p === 'alerts' || p.startsWith('alerts/')) return handleAlerts(req, res, u, p, m);
   if (p === 'mail' || p.startsWith('mail/')) return handleMail(req, res, u, p, m);
   if (p === 'report' || p.startsWith('report/')) return handleReport(req, res, u, p, m, url);

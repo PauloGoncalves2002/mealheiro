@@ -19,13 +19,14 @@ const Invest = require('../public/invest.js');
 const Cal = require('../public/calendario.js');
 const Fund = require('../public/fund.js');
 const Insiders = require('../public/insiders.js');
+const Fundos = require('../public/fundos.js');
 const Fire = require('../public/fire.js');
 const Irs = require('../public/irs.js');
 const Widget = require('./widget.js');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MANUAL_BATCH = 'b_manual';
-const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'irs', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs', 'invCash', 'ativos', 'notas', 'budgets', 'goals', 'ruleSug', 'abNo', 'prev'];
+const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'irs', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs', 'invCash', 'ativos', 'notas', 'budgets', 'goals', 'ruleSug', 'abNo', 'prev', 'fundos'];
 
 class ToolError extends Error {}
 const fail = (msg) => { throw new ToolError(msg); };
@@ -141,6 +142,12 @@ const TOOLS = [
   { name: 'insiders_empresa', ro: true, title: 'Ver as transações de insiders de uma empresa',
     description: 'Compras e vendas de ações por administradores, diretores e donos de mais de 10% de uma empresa cotada nos EUA, do último ano (declarações Form 4 entregues à SEC): totais comprados e vendidos em bolsa, vendas sem plano marcado com antecedência (10b5-1) e a lista, da mais recente para a mais antiga, com o cargo, o preço médio e a parte do que a pessoa tinha. Empresas europeias não costumam ter. Na primeira vez que se lê uma empresa pode demorar e vir incompleto: vê «por_ler» e chama outra vez.',
     inputSchema: S.obj({ simbolo: S.str('Símbolo nos EUA (ex.: AAPL, GOOG).'), meses: S.num('Quantos meses para trás, de 1 a 12 (por omissão 12).'), tudo: S.bool('Incluir também ações atribuídas, opções, impostos e ofertas, que não são decisões de mercado (por omissão não).'), limite: S.num('Máximo de transações na lista (por omissão 50, no máximo 300).') }, ['simbolo']) },
+  { name: 'carteira_investidor', ro: true, title: 'Ver a carteira de um grande investidor',
+    description: 'Carteira de ações dos EUA que um grande investidor (Berkshire Hathaway, Pershing Square, um fundo…) entregou à SEC no último trimestre (13F): valor, peso e o que comprou, reforçou, reduziu e vendeu face ao trimestre anterior. É uma fotografia do fim do trimestre, com até 45 dias de atraso, e não traz ações cotadas só fora dos EUA, dinheiro nem apostas na descida. Sem investidor, lista os que o utilizador segue. Se o nome der vários resultados, devolve-os para escolheres o CIK.',
+    inputSchema: S.obj({ investidor: S.str('Nome ou CIK (número na SEC). Vazio = lista dos seguidos e sugestões.'), mudancas: S.bool('Só as posições que mudaram no trimestre (por omissão não).'), limite: S.int('Máximo de posições (por omissão 40, máximo 300).') }) },
+  { name: 'investidores_empresa', ro: true, title: 'Ver os grandes investidores de uma empresa',
+    description: 'Grandes investidores de uma empresa cotada nos EUA: os que o utilizador segue e a têm (ou venderam no último trimestre), quem declarou ter mais de 5% (13D: pode querer influenciar a gestão; 13G: investimento passivo) e, se já estiver guardada na app, a lista de quem tem mais ações.',
+    inputSchema: S.obj({ simbolo: S.str('Símbolo nos EUA (ex.: AAPL, GOOG).') }, ['simbolo']) },
   { name: 'juntar_pdf_resultados', title: 'Juntar um PDF oficial aos resultados de uma empresa',
     description: 'Guarda no servidor um PDF oficial de um trimestre (transcrição da conferência, slides, carta aos acionistas ou comunicado), que passa a abrir na aba Resultados da empresa. Procura primeiro a ligação direta para o PDF no site de investidores da própria empresa e confirma que é do trimestre certo; não uses cópias de sites de terceiros. Com remover, tira da lista o documento com esse id (os ids vêm em resultados_empresa).',
     inputSchema: S.obj({ simbolo: S.str('Símbolo nos EUA (ex.: META).'), trimestre: S.str('Ano fiscal e trimestre, ex.: "2026Q3".'), tipo: { type: 'string', enum: ['transcricao', 'slides', 'carta', 'comunicado', 'outro'] }, endereco: S.str('Ligação https direta para o PDF.'), remover: S.str('Id do documento a tirar.') }, ['simbolo']) },
@@ -555,6 +562,28 @@ function create(ctx) {
     return { empresa: R.name, simbolo: R.ticker, desde: from, moeda: 'USD', compras_em_bolsa: tot(T.buy), vendas_em_bolsa: tot(T.sell), vendas_sem_plano: tot(T.free), por_ler: R.left, total_na_lista: L.length,
       transacoes: L.slice(0, n).map(t => ({ data: t.date, entregue: t.filed, quem: t.who, cargo: Insiders.ROLES[t.role] || t.role, tipo: Insiders.KINDS[t.k], sentido: t.up ? 'recebeu' : 'entregou', ...(Insiders.market(t) ? { planeada: t.plan } : {}), acoes: r0(t.q), preco_medio: t.p == null ? null : Math.round(t.p * 100) / 100, valor: r0(Insiders.value(t)), acoes_com_que_ficou: r0(t.after), ...(Insiders.market(t) ? { parte_do_que_tinha_pct: Insiders.share(t) == null ? null : Math.round(Insiders.share(t) * 1e3) / 10 } : {}), declaracao: Insiders.link(R.cik, t) })),
       notas: [R.left ? `Faltam ler ${R.left} declarações: os totais estão incompletos.` : '', R.bad ? `${R.bad} declarações não se conseguiram ler.` : '', R.stale ? 'A SEC não respondeu: são as últimas declarações guardadas.' : '', !R.read && !R.left ? 'Sem declarações no último ano.' : ''].filter(Boolean).join(' ') };
+  };
+  // o que aconteceu a uma posição no trimestre
+  const MOVE = { new: 'posição nova', up: 'reforçou', down: 'reduziu', same: 'igual', out: 'vendeu tudo' }, OPT = { C: 'opções de compra', P: 'opções de venda', D: 'dívida' };
+  const needSec = e => { if (!e.status) throw e; fail(e.need ? 'Falta o contacto que a SEC pede: o administrador escreve-o na app, em Investimentos › Ativos › (uma empresa) › Acionistas' : e.message); };
+  const pos13f = r => ({ empresa: Fundos.title(r.n), simbolo: r.sym || null, ...(r.o ? { tipo: OPT[r.o] } : {}), acoes: Math.round(r.q), valor: Math.round(r.v), peso_pct: r.w == null ? null : Math.round(r.w * 1e4) / 100, no_trimestre: r.m ? MOVE[r.m] : null, ...(r.d != null && r.m !== 'out' && r.m !== 'same' ? { mudanca_pct: Math.round(r.d * 1e3) / 10 } : {}) });
+  H.carteira_investidor = async (u, a) => {
+    const C = ctx.sec && ctx.sec(); if (!C) fail('As contas das empresas estão desligadas neste servidor (SEC=off)');
+    const own = Fundos.followed((await load(u)).st), q = String(a.investidor || '').trim(); if (!q) return { seguidos: own, sugestoes: Fundos.KNOWN.filter(k => !own.some(x => x.cik === k[0])).map(k => ({ cik: k[0], name: k[1], quem: k[2] })) };
+    let R; try {
+      let cik = /^\d{1,10}$/.test(q) ? +q : 0; if (!cik) { const o = own.filter(x => Fundos.match(q, x.name)), L = o.length === 1 ? o : (await C.searchFunds(q)).list; if (!L.length) fail('Não encontrei nenhum investidor com esse nome na SEC'); if (L.length > 1) return { escolhe_um: L.map(x => ({ cik: x.cik, nome: x.name, ...(x.by ? { quem: x.by } : {}) })) }; cik = L[0].cik; }
+      R = await C.portfolio(cik);
+    } catch (e) { if (e instanceof ToolError) throw e; needSec(e); }
+    const L = a.mudancas ? R.rows.filter(r => r.m && r.m !== 'same') : R.rows.filter(r => r.q > 0), n = Math.max(1, Math.min(300, Math.round(+a.limite) || 40));
+    return { investidor: R.name, cik: R.cik, carteira_a: R.period, entregue: R.filed, comparada_com: R.prev, moeda: 'USD', valor_declarado: Math.round(R.total), posicoes: R.rows.filter(r => r.q > 0).length, nas_5_maiores_pct: Math.round(Fundos.top(R.rows) * 1e3) / 10, total_na_lista: L.length, lista: L.slice(0, n).map(pos13f), documento: Fundos.link(R.cik, R.acc), notas: [R.stale ? 'A SEC não respondeu: é a última carteira guardada.' : '', R.prev ? '' : 'Sem a carteira do trimestre anterior, não se sabe o que mudou.'].filter(Boolean).join(' ') };
+  };
+  H.investidores_empresa = async (u, a) => {
+    const C = ctx.sec && ctx.sec(); if (!C) fail('As contas das empresas estão desligadas neste servidor (SEC=off)');
+    let R; try { R = await C.investors(a.simbolo, Fundos.followed((await load(u)).st).map(x => x.cik), '', 40e3); } catch (e) { needSec(e); }
+    const T = await ctx.calls().holders(u.id, '', R.ticker, false), pc = v => (v == null ? null : Math.round(v * 1e3) / 10);
+    return { simbolo: R.ticker, investidores_seguidos: R.funds.filter(f => f.rows && f.rows.length).map(f => ({ investidor: f.name, cik: f.cik, carteira_a: f.period, posicoes: f.rows.map(pos13f) })), mais_de_5_pct: (R.five.list || []).map(x => ({ quem: x.who, percentagem: x.pct, antes: x.was, tipo: x.kind === 'D' ? '13D: pode querer influenciar a gestão' : '13G: investimento passivo', declarado: x.date, documento: Fundos.link(R.cik, x.acc, x.doc) })),
+      quem_tem_mais_acoes: T ? { trimestre: T.list.period, instituicoes: T.list.n, entraram: T.list.mix.new, reforcaram: T.list.mix.up, iguais: T.list.mix.same, reduziram: T.list.mix.down, sairam: T.list.mix.out, maiores: T.list.top.map(x => ({ quem: x.name, acoes: x.q, da_empresa_pct: pc(x.pct), no_trimestre: MOVE[x.m] || null })) } : null,
+      notas: [R.left ? 'Ainda faltam ler alguns documentos: volta a pedir daqui a pouco.' : '', R.five.err || '', ...R.funds.filter(f => f.err).map(f => `${f.cik}: ${f.err}`), T ? '' : 'A lista de quem tem mais ações pede-se na app, na aba Acionistas da empresa (gasta 1 pedido da Alpha Vantage).'].filter(Boolean).join(' ') };
   };
   const PDF_KIND = { call: 'transcricao', slides: 'slides', letter: 'carta', release: 'comunicado', other: 'outro' };
   H.juntar_pdf_resultados = async (u, a) => {
