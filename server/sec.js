@@ -6,8 +6,9 @@ const path = require('node:path');
 const fsp = require('node:fs/promises');
 const Fund = require('../public/fund.js');
 const Seg = require('./segmentos.js');
+const Ins = require('../public/insiders.js');
 
-const V = 5, DV = 1, SV = 2, MAX_FILE = 40e6, DAY = 864e5, TICKER_RE = /^[A-Z0-9][A-Z0-9.-]{0,9}$/;
+const V = 5, DV = 1, SV = 2, IV = 1, MAX_FILE = 40e6, DAY = 864e5, TICKER_RE = /^[A-Z0-9][A-Z0-9.-]{0,9}$/;
 const FILE_RE = /^\w[\w.-]*\.(html?|txt|pdf|jpe?g|png|gif)$/i;
 class SecError extends Error { constructor(msg, status = 502, extra) { super(msg); this.status = status; Object.assign(this, extra); } }
 
@@ -91,6 +92,32 @@ function create({ readJson, writeJson, dataDir, version = '', contact = '', base
       } catch (e) { if (have) return { ...Seg.merge(c.list.map(x => x.d)), n: c.list.length, ticker: s, stale: true }; throw e; }
     });
   }
+  // transações de insiders do último ano. Cada declaração é um pedido e nunca muda: fica guardada. Uma empresa pode ter perto de
+  // 200 por ano, por isso leem-se em segundo plano, uma a uma, para os outros pedidos passarem no meio; a resposta espera até
+  // `wait` ms e diz quantas faltam (left), e quem pediu volta a perguntar
+  const jobs = new Map();   // cik → { p, left, err }
+  async function insiders(ticker, wait = 4000) {
+    const { s, cik } = await find(ticker), f = path.join(dir, cik + '-insiders.json'), today = () => new Date(now()).toISOString().slice(0, 10);
+    const read = async () => { const c = await readJson(f, null); return c && c.v === IV ? c : null; };
+    let c = await read(), stale = false;
+    if (!jobs.has(cik) && (!c || now() - c.at > 36e5 || c.miss)) {
+      const job = { left: null, err: null }; jobs.set(cik, job);
+      job.p = (async () => {
+        const j = await get(`${data}/submissions/CIK${String(cik).padStart(10, '0')}.json`), L = Ins.filings(j, Ins.from(today())), old = new Map(((c && c.list) || []).map(x => [x.acc, x])), list = L.map(x => old.get(x.acc)).filter(Boolean), todo = L.filter(x => !old.has(x.acc)); job.left = todo.length;
+        // o que já se leu grava-se de vez em quando, para não se perder se o servidor parar
+        const save = miss => writeJson(f, c = { v: IV, at: now(), name: (j && j.name) || '', miss, list });
+        try {
+          for (const [i, x] of todo.entries()) {
+            let xml = ''; try { xml = await get(`${www}/Archives/edgar/data/${cik}/${x.acc.replace(/-/g, '')}/${x.doc.split('/').at(-1)}`, 'text'); } catch (e) { if (e.status !== 404) throw e; }
+            const tx = Ins.parse(xml, cik); list.push({ ...x, tx: tx || [], ...(tx ? {} : { bad: true }) }); job.left--; if (i % 20 === 19) await save(job.left);
+          }
+        } finally { if (list.length || !todo.length) await save(job.left); }
+      })().catch(e => { job.err = e; }).finally(() => jobs.delete(cik));
+    }
+    const job = jobs.get(cik); if (job) { let t; await Promise.race([job.p, new Promise(r => { t = setTimeout(r, wait); })]); clearTimeout(t); c = (await read()) || c; if (job.err) { if (!c) throw job.err; stale = true; } }
+    const live = jobs.get(cik), list = (c && c.list) || [];
+    return { ticker: s, cik, name: (c && c.name) || '', at: c ? c.at : null, tx: Ins.merge(list, Ins.from(today())), read: list.length, bad: list.filter(x => x.bad).length, left: live ? live.left ?? 1 : (c && c.miss) || 0, busy: !!live, ...(stale ? { stale: true, err: job.err instanceof SecError ? job.err.message : 'Não consegui ler as declarações' } : {}) };
+  }
   const documents = async (ticker, acc) => (await filing(ticker, acc)).docs;
   // um ficheiro dessa entrega (o anexo ou uma imagem dele). Guarda-se da primeira vez que se abre e deixa de precisar da SEC
   async function file(ticker, acc, name) {
@@ -101,6 +128,6 @@ function create({ readJson, writeJson, dataDir, version = '', contact = '', base
       await fsp.mkdir(path.dirname(f), { recursive: true }); await fsp.writeFile(tmp, b); await fsp.rename(tmp, f); return b;
     });
   }
-  return { company, results, documents, file, segments, facts, setContact, getContact };
+  return { company, results, documents, file, segments, insiders, facts, setContact, getContact };
 }
 module.exports = { create, SecError };

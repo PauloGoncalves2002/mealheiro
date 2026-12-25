@@ -10,10 +10,12 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 - **Rendimentos e Despesas:** cada um na sua página, com o detalhe por categoria e subcategoria, as maiores despesas e o rendimento de cada mês.
 - **Gráficos em anel:** despesas, rendimentos, património, carteira, subscrições e segmentos das empresas, com as mesmas cores na lista ao lado.
 - **Movimentos:** pesquisa, filtros (com várias contas, categorias ou meses ao mesmo tempo), edição em massa, divisão de um movimento por várias categorias (uma parte em «Transferências › De terceiros» fica fora das despesas), **abater** um reembolso de terceiros a uma despesa (a despesa fica dividida e o reembolso passa a fluxo de terceiros) e exportação para CSV ou Excel (só o que está filtrado).
-- **Regras automáticas:** cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data, dia do mês) e aplica-se quando todas ou qualquer uma se cumprem. As regras correm ao importar. Quando mudas uma, a app mostra os movimentos antigos que mudavam e pergunta se os queres atualizar.
+- **Regras automáticas:** cada regra tem uma ou mais condições (descrição, contraparte, conta, valor, sentido, data, dia do mês) e aplica-se quando todas ou qualquer uma se cumprem. As regras correm ao importar. Quando mudas uma, a app mostra os movimentos antigos que mudavam e pergunta se os queres atualizar. Quando mudas a categoria de um movimento à mão, propõe uma regra para os parecidos.
 - **Etiquetas:** outra maneira de ver os movimentos, além da categoria: Prioridade (Essencial, Útil, Extra), Subscrição e as que criares. Põem-se à mão, por regras ou pela subcategoria, e as despesas podem ver-se por etiqueta. Num movimento dividido, cada parte pode ter a sua Prioridade.
 - **Subscrições** (desligadas de origem, em Definições › Subscrições): junta os pagamentos mensais e anuais numa página, com o custo por mês, o total gasto em cada uma, o próximo pagamento e as subidas de preço, e sugere os que se repetem.
 - **Orçamentos:** um limite por mês ou por ano para uma categoria, uma subcategoria ou todas as despesas, com uma barra que enche, um traço no dia de hoje e avisos quando chegas a 80% ou quando, a este ritmo, vais passar o limite.
+- **Objetivos de poupança:** um valor e uma data, com uma barra que enche a partir do saldo de contas ou do que registas à mão, um traço em quanto devias ter hoje e quando lá chegas a este ritmo.
+- **Previsão do saldo:** quanto deves ter em cada conta no fim deste mês e do próximo, com as subscrições, o ordenado, o que se repete e os gastos habituais, e um aviso quando uma conta pode ficar curta.
 - **Relatório mensal:** o servidor envia-te por email ou Discord, no dia que escolheres, o resumo do mês que acabou: rendimento, despesas e poupança, categorias, maiores despesas, orçamentos e a evolução do património. Vês como fica e ligas em Definições › Relatório mensal. Para o email, o administrador configura antes o servidor SMTP em Definições › Servidor de email.
 - **Categorias configuráveis:** as categorias e as regras de partida são genéricas. Podes mudá-las, apagá-las, repor as predefinidas e exportá-las ou importá-las em JSON.
 - **Importação de qualquer banco:** há formatos incluídos e podes criar o teu para qualquer CSV ou Excel, com pré-visualização.
@@ -21,7 +23,7 @@ Finanças pessoais **self-hosted**. Junta os extratos de vários bancos e corret
 - **Assistentes de IA (MCP):** liga o Claude (ou outro assistente) ao Mealheiro e pergunta, classifica, cria regras, organiza categorias ou importa extratos por conversa.
 - **Contas e património:** cada conta tem um tipo: **Dinheiro** (saldo dos movimentos), **Investimento** (títulos, cripto e metais pelas operações de compra e venda × cotação, mais o dinheiro parado; um saldo negativo é margem e conta nas dívidas), **Bem** (casa, carro… pelo valor que registas em datas) ou **Dívida**: o cartão de crédito vive dos movimentos do extrato e os empréstimos (habitação, pessoal, automóvel) do capital em dívida que registas, e podem ficar ligados a um bem para veres quanto é teu. Cada conta tem o ícone e a cor que escolheres, e há várias moedas, com o euro como base por omissão. O Resumo mostra o património líquido e há um gráfico da sua evolução por liquidez, investimentos, bens e dívidas. Os marcos do património (5 mil, 10 mil, 25 mil…) mostram em que dia chegaste a cada um.
 - **Património:** a visão geral (património líquido, evolução, investimentos e bens) e uma sub-aba por conta de investimento e por bem, com as posições, os valores registados e a evolução do valor. Na conta da DEGIRO: posições, custo médio, mais-valias realizadas (FIFO) e comissões. As cotações das posições da DEGIRO vêm sozinhas do Yahoo Finance (sem chave): o símbolo é encontrado pelo ISIN e podes corrigi-lo. Com o histórico diário de preços, o gráfico mostra o lucro **realizado**, o **não realizado** e o total dia a dia. Para outros ativos há cotações opcionais via Alpha Vantage.
-- **Investimentos:** três abas. Em **Carteira** vês o valor, a divisão por ativo, tipo, moeda e conta, o desempenho, os dividendos e as operações. Em **Ativos** estão numa só lista o que tens, o que segues (ações, ETF, índices, cripto) e o que já vendeste, com preço, variações, preços-alvo de compra e de venda (fixos ou a crescer por ano) e gráfico, pelo Yahoo Finance. A lista pinta de verde o que está em zona de compra e de vermelho o que está em zona de venda, e escolhes as colunas (mais de 250, com modelos prontos e os teus). O servidor pode avisar quando um preço entra ou sai de um alvo (na página, na app de telemóvel, no ntfy ou no Discord), em Definições › Avisos. A aba **Contas** de cada empresa mostra receitas, lucros, caixa, dívida, margens e múltiplos, com as contas entregues à SEC (empresas cotadas nos EUA). A aba **Resultados** junta, por trimestre, os documentos e slides entregues à SEC e a transcrição da conferência (Alpha Vantage, com a tua chave grátis), e guarda os PDF oficiais que lhe juntares. Em **Ferramentas** estão o **Super Gráfico** (o gráfico de preço com a lista dos teus ativos ao lado), a calculadora FIRE e a **Super Tabela**, que compara mais de 200 dados (resultados, caixa, balanço, rácios e múltiplos) de várias empresas num gráfico à tua medida, com fórmulas tuas, modelos, conversão de moeda e saída em PNG e CSV. O gráfico de preço de cada ativo tem velas de um minuto a um mês, com pré-abertura e pós-fecho, volume, resultados, dividendos, P/E, indicadores técnicos, comparação com outros ativos e índices, fórmulas tuas, desenhos, medição rápida com Shift + clique, indicadores que mudas de faixa, camadas editáveis e modelos, e mostra as tuas compras, vendas, preços médios e preços-alvo. Nas empresas com contas nos EUA há também uma avaliação: valor intrínseco em três cenários, DCF com os teus pressupostos, DCF inverso (o crescimento que o preço já pressupõe) e múltiplos habituais. Serve para definir preços-alvo.
+- **Investimentos:** três abas. Em **Carteira** vês o valor, a divisão por ativo, tipo, moeda e conta, o desempenho, os dividendos, as operações e um calendário com os próximos dividendos e datas de resultados. Em **Ativos** estão numa só lista o que tens, o que segues (ações, ETF, índices, cripto) e o que já vendeste, com preço, variações, preços-alvo de compra e de venda (fixos ou a crescer por ano) e gráfico, pelo Yahoo Finance. A lista pinta de verde o que está em zona de compra e de vermelho o que está em zona de venda, e escolhes as colunas (mais de 250, com modelos prontos e os teus). O servidor pode avisar quando um preço entra ou sai de um alvo (na página, na app de telemóvel, no ntfy ou no Discord), em Definições › Avisos. A aba **Contas** de cada empresa mostra receitas, lucros, caixa, dívida, margens e múltiplos, com as contas entregues à SEC (empresas cotadas nos EUA). A aba **Resultados** junta, por trimestre, os documentos e slides entregues à SEC e a transcrição da conferência (Alpha Vantage, com a tua chave grátis), e guarda os PDF oficiais que lhe juntares. A aba **Acionistas** mostra as compras e vendas de ações por quem dirige a empresa (insiders), declaradas à SEC, com as vendas já planeadas à parte. Em **Ferramentas** estão o **Super Gráfico** (o gráfico de preço com a lista dos teus ativos ao lado), a calculadora FIRE e a **Super Tabela**, que compara mais de 200 dados (resultados, caixa, balanço, rácios e múltiplos) de várias empresas num gráfico à tua medida, com fórmulas tuas, modelos, conversão de moeda e saída em PNG e CSV. O gráfico de preço de cada ativo tem velas de um minuto a um mês, com pré-abertura e pós-fecho, volume, resultados, dividendos, P/E, indicadores técnicos, comparação com outros ativos e índices, fórmulas tuas, desenhos, medição rápida com Shift + clique, indicadores que mudas de faixa, camadas editáveis e modelos, e mostra as tuas compras, vendas, preços médios e preços-alvo. Nas empresas com contas nos EUA há também uma avaliação: valor intrínseco em três cenários, DCF com os teus pressupostos, DCF inverso (o crescimento que o preço já pressupõe) e múltiplos habituais. Serve para definir preços-alvo.
 - **Vários utilizadores:** cada um com os seus dados. O primeiro é o administrador.
 - **Notas e anexos:** em cada movimento podes escrever uma nota e juntar recibos, faturas ou fotos, que se abrem na própria app.
 - **Cópias de segurança:** descarrega e restaura tudo num ficheiro JSON, com os anexos se quiseres.
@@ -130,7 +132,7 @@ O botão no cabeçalho muda entre **claro**, **automático** (segue o sistema) e
 | `DATA_DIR` | `/data` no contentor | Pasta dos dados |
 | `PUID`, `PGID` | `1000` | Utilizador e grupo com que o servidor corre no contentor. Ao arrancar, a pasta de dados passa a ser deles (no Unraid: `99` e `100`). |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | vazias | Criam a conta de administrador no primeiro arranque. Se ficarem vazias, crias a conta na página. |
-| `ALPHA_VANTAGE_KEY` | vazia | Chave para cotações de outros ativos (cripto, metais, câmbios) e para as transcrições de resultados, usada quando o utilizador não tem a sua |
+| `ALPHA_VANTAGE_KEY` | vazia | Chave para cotações de outros ativos (cripto, metais, câmbios), para as transcrições de resultados e para o calendário de dividendos e resultados, usada quando o utilizador não tem a sua |
 | `YAHOO` | ligado | `off` desliga as cotações do Yahoo Finance (as posições da DEGIRO ficam com os preços escritos à mão) |
 | `YAHOO_TTL_HOURS` | `6` | De quantas em quantas horas o servidor volta a perguntar ao Yahoo. O histórico fica em cache em `DATA_DIR/cache/yahoo`, partilhado por todos os utilizadores (são só cotações públicas) |
 | `MCP` | ligado | `off` desliga o servidor MCP em `/mcp` (assistentes de IA) |
@@ -176,7 +178,7 @@ DATA_DIR=./data npm start
 ```
 
 - `server/server.js`: servidor HTTP sem dependências (login, sessões, API, ficheiros).
-- `server/banks.js`: ligação direta aos bancos (Enable Banking: JWT, autorização, sincronização diária). `server/mcp.js`: servidor MCP (ferramentas para assistentes de IA); `server/rules.js`: regras e classificação do lado do servidor (cópia da lógica de `public/app.js`). `public/tags.js`: etiquetas, o mesmo ficheiro na página e no servidor, tal como `public/orc.js` (orçamentos) e `public/subs.js` (subscrições) e `public/notas.js` (notas e anexos). `server/anexos.js`: os ficheiros anexados.
+- `server/banks.js`: ligação direta aos bancos (Enable Banking: JWT, autorização, sincronização diária). `server/mcp.js`: servidor MCP (ferramentas para assistentes de IA); `server/rules.js`: regras e classificação do lado do servidor (cópia da lógica de `public/app.js`). `public/tags.js`: etiquetas, o mesmo ficheiro na página e no servidor, tal como `public/orc.js` (orçamentos), `public/objetivos.js` (objetivos de poupança), `public/prev.js` (previsão do saldo), `public/subs.js` (subscrições), `public/sugerir.js` (regras sugeridas) e `public/notas.js` (notas e anexos). `server/anexos.js`: os ficheiros anexados.
 - `public/parsers.js`: leitores dos extratos, também usados pelos testes em Node.
 - `public/app.js`: a interface.
 - `server/widget.js`: resumo para os widgets da app de telemóvel. `apps/movel`: a app para Android (Expo).
@@ -217,16 +219,16 @@ Ideias para próximas versões, sem ordem fixa.
 
 ### Categorização
 
-- [ ] Sugerir regras automáticas ao categorizar algo à mão
+- [x] Sugerir regras automáticas ao categorizar algo à mão
 - [x] Sistema de etiquetas (prioridade, subscrição e livres), à mão, por regras e por subcategoria
 
 ### Orçamento e análise
 
 - [x] Orçamentos por categoria com alertas (ex.: 80%)
 - [x] Deteção de subscrições e aviso de subidas de preço
-- [ ] Previsão do saldo no fim do mês
+- [x] Previsão do saldo no fim do mês
 - [ ] Património líquido ao longo do tempo
-- [ ] Objetivos de poupança com progresso
+- [x] Objetivos de poupança com progresso
 - [ ] Gráfico melhor e mais editável
 - [x] Relatório mensal por email ou Discord
 - [x] IRS: mais-valias, dividendos e despesas dedutíveis (Investimentos › Ferramentas)
@@ -240,7 +242,7 @@ Ideias para próximas versões, sem ordem fixa.
 - [x] Várias moedas e dívidas no património
 - [x] Contas por tipo (dinheiro, investimento, bem, dívida), cartão de crédito e empréstimo ligado a um bem
 - [ ] Plano de amortização dos empréstimos e prestação dividida em capital, juros e seguros
-- [ ] Calendário de dividendos e rendimento passivo
+- [x] Calendário de dividendos e resultados (Investimentos › Carteira)
 
 ### Ecossistema de apps
 

@@ -12,16 +12,20 @@ const R = require('./rules.js');
 const Tags = require('../public/tags.js');
 const Subs = require('../public/subs.js');
 const Orc = require('../public/orc.js');
+const Goals = require('../public/objetivos.js');
+const Prev = require('../public/prev.js');
 const Notas = require('../public/notas.js');
 const Invest = require('../public/invest.js');
+const Cal = require('../public/calendario.js');
 const Fund = require('../public/fund.js');
+const Insiders = require('../public/insiders.js');
 const Fire = require('../public/fire.js');
 const Irs = require('../public/irs.js');
 const Widget = require('./widget.js');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MANUAL_BATCH = 'b_manual';
-const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'irs', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs', 'invCash', 'ativos', 'notas', 'budgets'];
+const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'irs', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs', 'invCash', 'ativos', 'notas', 'budgets', 'goals', 'ruleSug', 'abNo', 'prev'];
 
 class ToolError extends Error {}
 const fail = (msg) => { throw new ToolError(msg); };
@@ -93,6 +97,12 @@ const TOOLS = [
   { name: 'orcamentos', ro: true, title: 'Orçamentos',
     description: 'Orçamentos mensais e anuais (limite de gastos por categoria, subcategoria ou para todas as despesas): gasto, limite, percentagem, parte do tempo já passada, quanto falta e total previsto no fim do período a este ritmo. ' +
       'estado: ok, a_este_ritmo_passa, perto_do_limite ou acima_do_limite. ha_periodos vê os meses e anos passados, com os limites de agora.', inputSchema: S.obj({ ha_periodos: { type: 'integer', minimum: 0, description: '0 = mês e ano atuais (por omissão), 1 = os anteriores, etc.' } }) },
+  { name: 'objetivos', ro: true, title: 'Objetivos de poupança',
+    description: 'Objetivos de poupança (juntar um valor até uma data): quanto já está junto, quanto falta, quanto devia estar hoje, quanto poupar por mês e quando lá chega a este ritmo. ' +
+      'O progresso vem do saldo de contas ou dos valores registados à mão. estado: ok, atrasado, data_passou, atingido ou concluido.', inputSchema: S.obj({}) },
+  { name: 'previsao_saldo', ro: true, title: 'Previsão do saldo',
+    description: 'Saldo previsto de cada conta de dinheiro no fim deste mês ou do próximo: saldo de agora, o que ainda deve entrar e sair (subscrições, ordenado e o que se repete todos os meses, movimentos já registados com data futura) e os gastos habituais. ' +
+      '«fica_curta» diz quando a conta desce abaixo de zero, ou do mínimo que o utilizador escolheu, e quanto falta. É uma estimativa: transferências e compras fora do habitual não entram. Cartões de crédito e contas de investimento ficam de fora.', inputSchema: S.obj({ proximo_mes: S.bool('Prever até ao fim do próximo mês (por omissão, até ao fim deste).') }) },
   { name: 'relatorio_mensal', ro: true, title: 'Relatório mensal',
     description: 'O relatório de um mês já acabado, igual ao que a app envia por email ou Discord: rendimento, despesas e poupança (com o mês anterior e a média dos até 6 meses antes), despesas por categoria, maiores despesas, orçamentos e património no fim do mês, com a variação e os últimos 12 meses. Só lê: não envia nada.', inputSchema: S.obj({ mes: S.str('Mês, AAAA-MM. Por omissão, o último mês completo.') }) },
   { name: 'listar_regras', ro: true, title: 'Listar regras automáticas',
@@ -122,6 +132,9 @@ const TOOLS = [
   { name: 'resultados_empresa', ro: true, title: 'Ver os resultados e a transcrição de um trimestre',
     description: 'Documentos que uma empresa cotada nos EUA entregou à SEC quando apresentou resultados (comunicado, carta aos acionistas, slides, quando os entrega) e a transcrição da conferência com analistas. Sem trimestre, lista os trimestres disponíveis. A transcrição vem da Alpha Vantage com a chave do utilizador (25 pedidos por dia no plano grátis); as já lidas ficam guardadas e não gastam pedidos.',
     inputSchema: S.obj({ simbolo: S.str('Símbolo nos EUA (ex.: AAPL, GOOG).'), trimestre: S.str('Ano fiscal e trimestre, ex.: "2026Q3". Vazio = lista dos trimestres.'), transcricao: S.bool('Incluir o texto da conferência, que é longo (por omissão não).') }, ['simbolo']) },
+  { name: 'insiders_empresa', ro: true, title: 'Ver as transações de insiders de uma empresa',
+    description: 'Compras e vendas de ações por administradores, diretores e donos de mais de 10% de uma empresa cotada nos EUA, do último ano (declarações Form 4 entregues à SEC): totais comprados e vendidos em bolsa, vendas sem plano marcado com antecedência (10b5-1) e a lista, da mais recente para a mais antiga, com o cargo, o preço médio e a parte do que a pessoa tinha. Empresas europeias não costumam ter. Na primeira vez que se lê uma empresa pode demorar e vir incompleto: vê «por_ler» e chama outra vez.',
+    inputSchema: S.obj({ simbolo: S.str('Símbolo nos EUA (ex.: AAPL, GOOG).'), meses: S.num('Quantos meses para trás, de 1 a 12 (por omissão 12).'), tudo: S.bool('Incluir também ações atribuídas, opções, impostos e ofertas, que não são decisões de mercado (por omissão não).'), limite: S.num('Máximo de transações na lista (por omissão 50, no máximo 300).') }, ['simbolo']) },
   { name: 'juntar_pdf_resultados', title: 'Juntar um PDF oficial aos resultados de uma empresa',
     description: 'Guarda no servidor um PDF oficial de um trimestre (transcrição da conferência, slides, carta aos acionistas ou comunicado), que passa a abrir na aba Resultados da empresa. Procura primeiro a ligação direta para o PDF no site de investidores da própria empresa e confirma que é do trimestre certo; não uses cópias de sites de terceiros. Com remover, tira da lista o documento com esse id (os ids vêm em resultados_empresa).',
     inputSchema: S.obj({ simbolo: S.str('Símbolo nos EUA (ex.: META).'), trimestre: S.str('Ano fiscal e trimestre, ex.: "2026Q3".'), tipo: { type: 'string', enum: ['transcricao', 'slides', 'carta', 'comunicado', 'outro'] }, endereco: S.str('Ligação https direta para o PDF.'), remover: S.str('Id do documento a tirar.') }, ['simbolo']) },
@@ -147,6 +160,9 @@ const TOOLS = [
   { name: 'dividendos', ro: true, title: 'Dividendos recebidos',
     description: 'Dividendos (Investimentos › Dividendos) e impostos retidos (linhas da corretora com ISIN): totais, por ano, por título e os pagamentos, do mais recente para o mais antigo.',
     inputSchema: S.obj({ conta: S.str('Só esta conta (nome ou id).'), ano: S.str('Só este ano (AAAA).'), limite: S.num('Máximo de pagamentos (omissão 100).') }) },
+  { name: 'calendario_investimentos', ro: true, title: 'Calendário de dividendos e resultados',
+    description: 'Próximos dividendos (dia sem direito e dia do pagamento) e próximas apresentações de resultados das posições abertas e dos ativos da watchlist, até daqui a um ano, com o total de dividendos por mês na moeda base (antes de impostos, com as unidades de hoje). As linhas com prevista=true são estimativas a partir do último ano; as outras foram anunciadas ou vêm da Alpha Vantage, que ainda as pode mudar.',
+    inputSchema: S.obj({ tipo: S.str('dividendos ou resultados (por omissão, os dois).'), so_carteira: S.bool('Só o que está na carteira, sem a watchlist.'), ate: S.str('Até esta data (AAAA-MM-DD; por omissão, daqui a 3 meses).') }) },
   { name: 'calculadora_fire', ro: true, title: 'Calculadora FIRE (independência financeira)',
     description: 'Quanto é preciso ter investido para viver dos investimentos e quando se lá chega, com as mesmas contas que Investimentos › Ferramentas › Calculadora FIRE. Sem argumentos usa o que o utilizador guardou na app e, no resto, os dados da conta (valor investido, médias mensais de poupança e despesas). Os argumentos servem para simular e não ficam guardados. Valores na moeda base, em dinheiro de hoje; percentagens em pontos (7 = 7%).',
     inputSchema: S.obj({ avancada: S.bool('Versão avançada: impostos, pensão, custos e probabilidade (por omissão, a que está escolhida na app; true se deres algum argumento só dela).'), ano_nascimento: S.int('Ano de nascimento.'), investido: S.num('Capital já investido.'), investe_por_mes: S.num('Quanto investe por mês.'), gasta_por_mes: S.num('Quanto vai gastar por mês depois de parar.'),
@@ -193,6 +209,11 @@ const TOOLS = [
   { name: 'gerir_orcamentos', title: 'Gerir orçamentos',
     description: 'Ações: definir (periodo, limite e, se não for para todas as despesas, categoria e subcategoria; se já existir um igual, muda o limite), apagar (id, de orcamentos), aviso (percentagem a partir da qual a app avisa).',
     inputSchema: S.obj({ acao: S.str('definir, apagar ou aviso'), periodo: S.str('mensal ou anual'), categoria: S.str('Vazia = todas as despesas.'), subcategoria: S.str('Vazia = a categoria toda.'), limite: { type: 'number', description: 'Na moeda base.' }, id: S.str('Id do orçamento (em apagar).'), percentagem: { type: 'number', description: 'De 1 a 100 (em aviso).' } }, ['acao']) },
+  { name: 'gerir_objetivos', title: 'Gerir objetivos de poupança',
+    description: 'Ações: criar (nome, valor, ate; com contas para o progresso vir do saldo delas, sem contas para o registar à mão; começa hoje), mudar (id e nome, valor, ate, contas ou nao_contar), ' +
+      'registar (id e valor posto de parte, negativo se saiu; data opcional; só nos objetivos sem contas), concluir (id), reabrir (id), apagar (id). Os ids vêm de objetivos.',
+    inputSchema: S.obj({ acao: S.str('criar, mudar, registar, concluir, reabrir ou apagar'), id: S.str('Id do objetivo.'), nome: S.str(''), valor: { type: 'number', description: 'Na moeda base.' }, ate: S.str('Data de fim, AAAA-MM-DD.'),
+      contas: S.arr(S.str(''), 'Contas (nome ou id) cujo saldo conta. Vazia = registo à mão.'), nao_contar: { type: 'number', description: 'Parte do saldo das contas que não conta.' }, data: S.str('Dia do registo, AAAA-MM-DD (hoje por omissão).') }, ['acao']) },
   { name: 'dividir_movimento', title: 'Dividir um movimento por categorias',
     description: 'Divide uma despesa ou rendimento por várias categorias (ex.: compra no supermercado com comida e casa). Os valores das partes são positivos e somam o valor do movimento. Lista vazia desfaz a divisão. ' +
       'Cada parte pode ter as suas etiquetas (ex.: a Prioridade), que ganham às do movimento; sem elas, uma parte que já existia mantém as que tinha.',
@@ -520,6 +541,15 @@ function create(ctx) {
       return o;
     } catch (e) { if (!e.status) throw e; fail(e.need ? 'Falta o contacto que a SEC pede: o administrador escreve-o na app, em Investimentos › Ativos › (uma empresa) › Resultados' : e.message); }
   };
+  H.insiders_empresa = async (u, a) => {
+    const C = ctx.sec && ctx.sec(); if (!C) fail('As contas das empresas estão desligadas neste servidor (SEC=off)');
+    let R; try { R = await C.insiders(a.simbolo, 40e3); } catch (e) { if (!e.status) throw e; fail(e.need ? 'Falta o contacto que a SEC pede: o administrador escreve-o na app, em Investimentos › Ativos › (uma empresa) › Acionistas' : e.message); }
+    const M = ctx.market && ctx.market(); let it = {}; if (M) { try { it = (await M.watch({ items: [{ symbol: R.ticker }] })).items[R.ticker] || {}; } catch (_) { /* sem desdobramentos nem preço */ } }
+    const m = Math.max(1, Math.min(12, Math.round(+a.meses) || 12)), from = Insiders.since(new Date().toISOString().slice(0, 10), m), all = Insiders.adjust(R.tx, it.splits).filter(t => t.date >= from), L = a.tudo ? all : all.filter(Insiders.market), T = Insiders.totals(all), n = Math.max(1, Math.min(300, Math.round(+a.limite) || 50)), r0 = v => v == null ? null : Math.round(v), tot = x => ({ transacoes: x.n, pessoas: x.who, valor: r0(x.v) });
+    return { empresa: R.name, simbolo: R.ticker, desde: from, moeda: 'USD', compras_em_bolsa: tot(T.buy), vendas_em_bolsa: tot(T.sell), vendas_sem_plano: tot(T.free), por_ler: R.left, total_na_lista: L.length,
+      transacoes: L.slice(0, n).map(t => ({ data: t.date, entregue: t.filed, quem: t.who, cargo: Insiders.ROLES[t.role] || t.role, tipo: Insiders.KINDS[t.k], sentido: t.up ? 'recebeu' : 'entregou', ...(Insiders.market(t) ? { planeada: t.plan } : {}), acoes: r0(t.q), preco_medio: t.p == null ? null : Math.round(t.p * 100) / 100, valor: r0(Insiders.value(t)), acoes_com_que_ficou: r0(t.after), ...(Insiders.market(t) ? { parte_do_que_tinha_pct: Insiders.share(t) == null ? null : Math.round(Insiders.share(t) * 1e3) / 10 } : {}), declaracao: Insiders.link(R.cik, t) })),
+      notas: [R.left ? `Faltam ler ${R.left} declarações: os totais estão incompletos.` : '', R.bad ? `${R.bad} declarações não se conseguiram ler.` : '', R.stale ? 'A SEC não respondeu: são as últimas declarações guardadas.' : '', !R.read && !R.left ? 'Sem declarações no último ano.' : ''].filter(Boolean).join(' ') };
+  };
   const PDF_KIND = { call: 'transcricao', slides: 'slides', letter: 'carta', release: 'comunicado', other: 'outro' };
   H.juntar_pdf_resultados = async (u, a) => {
     const s0 = String(a.simbolo || '').trim().toUpperCase(), q = String(a.trimestre || '').trim().toUpperCase().replace('T', 'Q'); if (!/^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(s0)) fail('Símbolo inválido');
@@ -702,6 +732,15 @@ function create(ctx) {
       por_titulo: V.byTitle.map(t => ({ titulo: t.name, isin: t.isin || null, pagamentos: t.n, ultimo: t.last, ...o(t) })),
       pagamentos: L.slice(0, n).map(x => ({ data: x.date, titulo: x.name, isin: x.isin || null, tipo: x.gross ? 'dividendo' : 'imposto retido', valor: r2(x.gross + x.tax) })), total_pagamentos: L.length };
   };
+  H.calendario_investimentos = async (u, a) => {
+    if (a.ate && !isDate(a.ate)) fail('Data inválida (AAAA-MM-DD)'); if (a.tipo && !['dividendos', 'resultados'].includes(a.tipo)) fail('Tipo: dividendos ou resultados');
+    const { st, P } = await pf(u), T = Cal.titles(st, P.positions).filter(t => t.held || !a.so_carteira); if (!T.length) return { eventos: [], nota: 'Não há posições abertas com símbolo do Yahoo nem ativos na watchlist.' };
+    const X = await ctx.calendar(u), hoje = new Date().toISOString().slice(0, 10), B = Cal.build(st, T, X.items, { today: hoje, eurusd: P.eurusd }), ate = a.ate || Cal.plus(hoje, 92), KIND = { ex: 'dia sem direito ao dividendo', pay: 'pagamento de dividendo', res: 'resultados' };
+    return { eventos: B.ev.filter(e => e.date >= hoje && e.date <= ate && (!a.tipo || (a.tipo === 'resultados') === (e.type === 'res'))).map(e => ({ data: e.date, tipo: KIND[e.type], simbolo: e.sym, nome: e.name, na_carteira: e.held, prevista: e.est,
+      ...(e.type === 'res' ? { trimestre_ate: e.end || null, lucro_por_acao_esperado: e.eps == null ? null : e.eps } : { por_acao: e.amt, moeda: e.ccy, total: r2(e.total) }) })),
+      dividendos_por_mes: B.months.map(m => ({ mes: m.m, anunciado: r2(m.sure), previsto: r2(m.est) })), dividendos_12_meses: r2(B.total), moeda_base: P.base,
+      notas: [X.busy ? 'A app ainda está a pedir datas: volta a perguntar daqui a um minuto.' : '', X.key ? '' : 'Sem chave da Alpha Vantage (Definições › Cotações): só há previsões.', X.warn, B.noFx.length ? 'Sem câmbio para ' + B.noFx.join(', ') + '.' : ''].filter(Boolean) };
+  };
   H.exportar_dados = async (u) => { const st = await ctx.loadState(u); if (st.settings) delete st.settings.avKey; return { app: 'mealheiro', version: 1, exportedAt: new Date().toISOString(), ...st }; };
 
   H.classificar_movimentos = async (u, a) => {
@@ -797,6 +836,15 @@ function create(ctx) {
     const per = p => { const sp = Orc.span(p, hoje, n); return { de: sp.from, ate: sp.to, tempo_passado_pct: pc1(sp.at), orcamentos: Orc.all(st, p, movs, allParts, hoje, n).map(outBud) }; };
     return { moeda: R.baseCcy(st), aviso_pct: st.budgets.warn, mensais: per('m'), anuais: per('y') };
   };
+  const TIPO_PREV = { sub: 'subscricao', fix: 'repete_se', mov: 'ja_registado' };
+  H.previsao_saldo = async (u, a) => {
+    const d = await load(u), st = Subs.ensure(Tags.ensure(d.st)), movs = R.movements(st, d.batches), cash = Widget.accountCash(st, movs), has = new Set(movs.map(t => t.acc));
+    const accs = (st.accounts || []).filter(x => (x.kind || 'cash') === 'cash' && !x.hidden && (has.has(x.id) || +x.open)).map(x => ({ id: x.id, name: x.name, bal: cash[x.id] }));
+    const P = Prev.all(st, accs, movs, ownParts, isoToday(), a.proximo_mes ? 1 : 0), ev = e => ({ data: e.date, descricao: e.pay ? 'Ordenado' : e.name, valor: e.amount, origem: TIPO_PREV[e.type], ...(e.late ? { atrasado_desde: e.was } : {}) });
+    return { moeda: R.baseCcy(st), ate: P.to, saldo_agora: P.now, deve_entrar: P.in, deve_sair: P.out, gastos_habituais: -P.use, saldo_previsto: P.end,
+      contas: P.accs.map(x => ({ id: x.id, nome: x.name, saldo_agora: x.now, saldo_previsto: x.end, ...(x.dead ? { nota: `sem movimentos desde ${x.lastD}: não dá para prever` } : { mais_baixo: { data: x.min.d, saldo: x.min.v }, gastos_habituais_por_mes: x.rate, gastos_habituais_ate_la: -x.use }), ...(x.stale ? { extrato_ate: x.known } : {}),
+        ...(x.floor ? { minimo_escolhido: x.floor } : {}), fica_curta: x.short ? { data: x.short.d, falta: x.short.need } : null, ...(x.off ? { avisos_desligados: true } : {}), previstos: x.ev.map(ev), ...(x.skipped.length ? { nao_contam: x.skipped.map(ev) } : {}) })) };
+  };
   H.relatorio_mensal = (u, a) => ctx.report(u, a.mes ? String(a.mes) : '');
   H.gerir_orcamentos = async (u, a) => {
     const d = await load(u); need(d); const st = Orc.ensure(ensureObjs(d.st)), ac = a.acao; let extra = {};
@@ -808,6 +856,27 @@ function create(ctx) {
     else if (ac === 'aviso') { if (!(a.percentagem >= 1 && a.percentagem <= 100)) fail('Indica a percentagem, de 1 a 100'); st.budgets.warn = Math.round(a.percentagem); }
     else fail('Ação desconhecida: ' + ac);
     await saveSettings(u, st); return { ok: true, ...extra };
+  };
+  const GST = { ok: 'ok', slow: 'atrasado', late: 'data_passou', done: 'atingido', closed: 'concluido' };
+  const goalBal = d => { const m = new Map(Widget.accountValues(d.st, R.movements(d.st, d.batches), Invest.portfolio(d.st, dgRows(d.batches))).map(x => [x.id, x.valor || 0])); return id => (m.has(id) ? m.get(id) : null); };
+  const outGoal = (st, x) => ({ id: x.g.id, nome: x.g.n, valor: x.target, junto: x.saved, percentagem: pc1(x.pct), falta: x.left, desde: x.g.from, ate: x.g.to, estado: GST[x.state],
+    ...(x.g.done ? { concluido_em: x.g.done.d } : { devia_ter_hoje: x.line, poupar_por_mes: x.perMonth, ...(x.when ? { chega_a_este_ritmo: x.when } : {}) }),
+    ...(x.byAcc ? { contas: x.g.acc.map(id => ((st.accounts || []).find(a => a.id === id) || { name: '(conta apagada)' }).name), ...(x.g.keep ? { nao_contar: x.g.keep } : {}) } : { registos: x.g.add.map(a => ({ data: a.d, valor: a.v })) }) });
+  H.objetivos = async (u) => { const d = await load(u), st = Goals.ensure(d.st); return { moeda: R.baseCcy(st), objetivos: Goals.all(st, goalBal(d), isoToday()).map(x => outGoal(st, x)) }; };
+  H.gerir_objetivos = async (u, a) => {
+    const d = await load(u); need(d); const st = Goals.ensure(ensureObjs(d.st)), ac = a.acao, hoje = isoToday(), bal = goalBal(d);
+    if (!['criar', 'mudar', 'registar', 'concluir', 'reabrir', 'apagar'].includes(ac)) fail('Ação desconhecida: ' + ac);
+    let g = ac === 'criar' ? null : Goals.find(st, a.id); if (ac !== 'criar' && !g) fail(`Não encontrei o objetivo «${a.id}»`);
+    if (ac === 'criar' || ac === 'mudar') {
+      const acc = a.contas ? a.contas.map(q => { const c = accRequired(st, q); if (!['cash', 'invest'].includes(c.kind || 'cash')) fail(`«${c.name}» não é uma conta de dinheiro nem de investimento`); return c.id; }) : g ? g.acc : [], keep = a.nao_contar ?? (g && g.keep) ?? 0; if (!(keep >= 0)) fail('nao_contar: um número positivo');
+      // o saldo do início guarda-se ao criar; se as contas mudarem, as novas contam desde hoje
+      const same = g && [...g.acc].sort().join() === [...acc].sort().join(), x = { n: a.nome ?? (g && g.n), v: a.valor ?? (g && g.v), from: same || (g && !acc.length) ? g.from : hoje, to: a.ate ?? (g && g.to), acc, keep, s0: same ? g.s0 : acc.reduce((s, id) => s + (bal(id) || 0), 0) }, bad = Goals.check(x); if (bad) fail(bad);
+      g = Goals.set(st, x, g && g.id);
+    } else if (ac === 'registar') {
+      if (g.acc.length) fail('O progresso deste objetivo vem do saldo das contas: não se regista à mão'); if (!Number.isFinite(a.valor) || !a.valor) fail('Indica o valor'); const dia = a.data || hoje; if (!Goals.isDate(dia) || dia > hoje) fail('data: AAAA-MM-DD, até hoje'); Goals.addTo(g, dia, a.valor);
+    } else if (ac === 'concluir') { if (!g.done) g.done = { d: hoje, v: Goals.info(g, bal, hoje).saved }; } else if (ac === 'reabrir') delete g.done;
+    else { Goals.remove(st, g.id); g = null; }
+    await saveSettings(u, st); return { ok: true, ...(g ? { objetivo: outGoal(st, Goals.info(g, bal, hoje)) } : {}) };
   };
   H.dividir_movimento = async (u, a) => {
     const d = await load(u); need(d); const st = ensureObjs(d.st);
