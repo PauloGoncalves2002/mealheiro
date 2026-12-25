@@ -31,7 +31,7 @@
   // ---------- colunas ----------
   // [id, grupo, título da coluna, nome comprido, formato, valor(linha), extras]
   // Formatos: e dinheiro na moeda base; c preço na moeda do ativo; s variação com sinal e cor; p percentagem; x vezes; n número;
-  // d data; t texto; os outros têm desenho próprio. Extras: need 'h' (5 anos de preços) ou 'c' (contas da empresa); sum: soma-se nos
+  // d data; t texto; os outros têm desenho próprio. Extras: need 'h' (5 anos de preços), 'c' (contas da empresa) ou 'n' (insiders e investidores); sum: soma-se nos
   // totais; inv: abaixo de zero é que é bom; col: cor pelo sinal; tip: explicação.
   const X = r => r.x || {}, open = r => !!(r.x && r.x.open), st = r => r.st || {}, tg = (r, k) => (r.tg && r.tg[k]) || {}, co = (r, f) => (r.co ? f(r.co) : null), D = (r, k) => (r.x && r.div ? r.div[k] : null);
   const usual = (id, h, k, name) => [id, 'Avaliação', h, `${name} face ao habitual da empresa`, 's', r => co(r, c => { const u = c.usual(k), v = c.get(name, r.defs); return u > 0 && v > 0 ? v / u - 1 : null; }), { need: 'c', inv: true, tip: 'Comparado com a mediana dos últimos anos. Abaixo de zero está mais barata do que é costume.' }];
@@ -50,6 +50,7 @@
     ['iv', 'Avaliação', 'Valor intrínseco', 'Valor intrínseco por ação, cenário base', 'c', r => co(r, c => c.iv()), { need: 'c' }], ['ivd', 'Avaliação', 'Face ao valor', 'Preço face ao valor intrínseco', 's', r => co(r, c => div(r.st && r.st.last, c.iv())) == null ? null : r.st.last / r.co.iv() - 1, { need: 'c', inv: true, tip: 'Abaixo de zero, o preço está abaixo do valor intrínseco.' }], ['ivp', 'Avaliação', 'Valor pessimista', 'Valor intrínseco, cenário pessimista', 'c', r => co(r, c => c.iv('pes')), { need: 'c' }], ['ivo', 'Avaliação', 'Valor otimista', 'Valor intrínseco, cenário otimista', 'c', r => co(r, c => c.iv('oti')), { need: 'c' }], ['dcf', 'Avaliação', 'DCF', 'Valor pelo DCF', 'c', r => co(r, c => c.dcf()), { need: 'c' }], ['rel', 'Avaliação', 'Pelos múltiplos', 'Valor pelos múltiplos habituais', 'c', r => co(r, c => c.rel()), { need: 'c' }],
     ['ig', 'Avaliação', 'Cresc. implícito', 'Crescimento por ano que o preço já pressupõe', 'p', r => co(r, c => c.implied('g')), { need: 'c', tip: 'DCF inverso: quanto as receitas têm de crescer por ano, nos primeiros 5 anos, para o preço de hoje ser justo.' }], ['ir', 'Avaliação', 'Retorno esperado', 'Retorno por ano se comprares hoje', 'p', r => co(r, c => c.implied('r')), { need: 'c', tip: 'Se os teus pressupostos do DCF se confirmarem.' }], usual('peu', 'P/E vs habitual', 'pe', 'P/E'), usual('pfu', 'P/FCF vs habitual', 'pfcf', 'Preço / fluxo livre'), usual('evu', 'EV/EBITDA vs habitual', 'eve', 'Valor da empresa / EBITDA'),
     ['rsi', 'Técnica', 'RSI', 'RSI de 14 dias', 'rsi', r => r.tech.rsi, { need: 'h', tip: 'Acima de 70 subiu muito depressa, abaixo de 30 desceu muito depressa.' }], ['s50', 'Técnica', 'Média 50 d', 'Preço face à média de 50 dias', 's', r => r.tech.s50, { need: 'h' }], ['s200', 'Técnica', 'Média 200 d', 'Preço face à média de 200 dias', 's', r => r.tech.s200, { need: 'h' }], ['cross', 'Técnica', '50 d vs 200 d', 'Média de 50 dias face à de 200', 's', r => r.tech.cross, { need: 'h' }], ['vol', 'Técnica', 'Volatilidade', 'Volatilidade do último ano', 'p', r => r.tech.vol, { need: 'h' }], ['dd', 'Técnica', 'Maior queda', 'Maior queda do último ano', 's', r => r.tech.dd, { need: 'h' }], ['top', 'Técnica', 'Do máx. 5 A', 'Distância ao máximo de 5 anos', 's', r => r.tech.top, { need: 'h' }],
+    ['ibuy', 'Acionistas', 'Compras insiders', 'Compras de insiders em 12 meses, em US$', 'big', r => (r.nov ? r.nov.buy : null), { need: 'n', tip: 'O que quem dirige a empresa comprou em bolsa, com dinheiro próprio. Só empresas cotadas nos EUA.' }], ['isell', 'Acionistas', 'Vendas insiders', 'Vendas de insiders sem plano em 12 meses, em US$', 'big', r => (r.nov ? r.nov.sell : null), { need: 'n', tip: 'Não conta as vendas marcadas com antecedência.' }], ['nfund', 'Acionistas', 'Investidores', 'Quantos dos investidores que segues têm a empresa', 'n', r => (r.nov ? r.nov.funds : null), { need: 'n' }],
     ['cend', 'Contas', 'Contas até', 'Fim do período das últimas contas', 'd', r => co(r, c => c.end), { need: 'c' }],
   ].map(([id, g, h, l, f, v, o]) => ({ id, g, h, l, f, v, ...o }));
   const BY = Object.create(null); for (const c of COLS) BY[c.id] = c;
@@ -121,7 +122,7 @@
   // ---------- a página ----------
   // recebe da app o que precisa (estado, formatos, pedidos ao servidor) e devolve { zonePill, table, bind }
   root.AtivosUI = function (d) {
-    const { S, $, esc, ico, api, toast, modal, closeModal, seg, rid, render, saveSettings, download, csvCell, eur, pct, money, chg, bigN, numFmt, fdate, today, cls, sgn, spark, facts, secSym, chartTrades, toBase, invOps, invMovs, wShown } = d;
+    const { S, $, esc, ico, api, toast, modal, closeModal, seg, rid, render, saveSettings, download, csvCell, eur, pct, money, chg, bigN, numFmt, fdate, today, cls, sgn, spark, facts, secSym, chartTrades, toBase, invOps, invMovs, wShown, loadNov } = d;
     const cfg = () => A.clean(S.settings.ativos), defs = () => Graf.defs(Graf.clean(S.settings.grafs).own), mobile = () => innerWidth <= 720, on1 = () => S.tab === 'invs' && S.sec.invs === 'ativos';
     // a escolha do modelo e a ordem são deste aparelho; os modelos vão com as definições
     let L0 = {}; try { L0 = JSON.parse(localStorage.getItem('mealheiro_ativos') || '{}') || {}; } catch (_) { /* sem armazenamento */ }
@@ -160,7 +161,7 @@
       lazy(C, 'div', () => { const M = new Map(), V = Invest.dividends(invMovs(D), { accs: ws.map(w => w.a.id) }); for (const x of V.list) { if (!x.isin) continue; const k = x.acc + '|' + x.isin; if (!M.has(k)) M.set(k, { net: 0, y1: 0, last: null, list: [] }); const e = M.get(k), n = x.gross + x.tax; e.net += n; if (x.date > y1) e.y1 += n; if (x.gross && (!e.last || x.date > e.last)) e.last = x.date; e.list.push([x.date, n]); } return M; });
       for (const r of L) {
         const id = r.x && r.x.acc.id + '|' + r.x.key; Object.assign(r, { today: td, defs: DF, totV, nice: A.niceName(r.name), base: toBase, px: r.x && r.x.open && r.x.price != null ? r.x.price : r.st ? r.st.last : null }); if (r.x && r.x.open && r.x.price != null) r.pc = r.x.ccy;
-        lazy(r, 'tech', () => A.tech(r.it && r.it.prices, td)); lazy(r, 'co', () => company(r, td)); lazy(r, 'ops', () => (id && C.ops.get(id)) || []); lazy(r, 'div', () => (id && C.div.get(id)) || null);
+        lazy(r, 'tech', () => A.tech(r.it && r.it.prices, td)); lazy(r, 'co', () => company(r, td)); lazy(r, 'nov', () => ((S.nov && S.nov.stats) || {})[r.sym] || null); lazy(r, 'ops', () => (id && C.ops.get(id)) || []); lazy(r, 'div', () => (id && C.div.get(id)) || null);
         lazy(r, 'trades', () => (r.x && r.it && r.it.currency ? chartTrades(r.ops, r.it) : null));
         lazy(r, 'xirr', () => { const F = r.ops.map(o => [o.date, toBase(o.total, o.tccy)]); if (!F.length || F.some(f => f[1] == null) || (r.x.open && r.x.val == null)) return null; const a = F.reduce((d, f) => (f[0] < d ? f[0] : d), F[0][0]), z = r.x.open ? td : F.reduce((d, f) => (f[0] > d ? f[0] : d), F[0][0]); if ((Date.parse(z) - Date.parse(a)) / DAY < 182) return null; if (r.x.open) F.push([td, r.x.val]); return Invest.xirr([...F, ...(r.div ? r.div.list : [])]); });
       }
@@ -181,7 +182,7 @@
         case 'p': return ['', pct(v)];
         case 'x': return ['', numFmt(v, 1) + '×'];
         case 'm': return ['', `${bigN(v)}${small(esc(ccy))}`];
-        case 'big': return ['', bigN(v)];
+        case 'big': return ['', Math.abs(v) >= 1e4 && Math.abs(v) < 1e6 ? Math.round(v).toLocaleString('pt-PT') : bigN(v)];
         case 'n': return ['', numFmt(v, 6)];
         case 'y': return ['', v < 1 ? `${Math.max(0, Math.round(v * 12))} m` : `${numFmt(v, 1)} a`];
         case 'd': return ['', fdate(v)];
@@ -205,7 +206,8 @@
       const so = pref.s[f], sc = so && (so.id === 'name' ? 'name' : C.find(c => c.id === so.id)); if (sc) R = A.sort(R, sc, so.dir);
       const needC = C.some(c => c.need === 'c'), needH = needC || C.some(c => c.need === 'h'), us = needC ? R.filter(r => r.it && Fund.hasAccounts(r.sym)).map(r => secSym(r.sym)).filter(Boolean) : [];
       setTimeout(() => needHistory(needH ? R : R.filter(r => !r.it)), 0); if (needC) setTimeout(() => needCompanies(us), 0); else Q.co = [];
-      const left = new Set(us.filter(k => !(S.co || {})[k] || S.co[k].busy)).size, needMail = needC && us.some(k => ((S.co || {})[k] || {}).need), fail = needC ? us.filter(k => ((S.co || {})[k] || {}).err) : [];
+      const needN = C.some(c => c.need === 'n'), nv = S.nov || {}; if (needN) setTimeout(loadNov, 0);
+      const left = new Set(us.filter(k => !(S.co || {})[k] || S.co[k].busy)).size, needMail = (needC && us.some(k => ((S.co || {})[k] || {}).need)) || (needN && nv.need), fail = needC ? us.filter(k => ((S.co || {})[k] || {}).err) : [];
       const arrow = id => (so && so.id === id ? ico(so.dir < 0 ? 'down' : 'up') : ''), th = (id, l, tip, n) => `<th scope="col" class="${n ? 'n' : 'at0'}" ${so && so.id === id ? `aria-sort="${so.dir < 0 ? 'descending' : 'ascending'}"` : ''}><button type="button" class="ath" data-c="${esc(id)}" ${tip ? `data-tip="${esc(tip)}"` : ''}>${esc(l)}${arrow(id)}</button></th>`;
       const row = r => { const { x, w } = r, z = zs(r), op = x && x.open, state = op ? '' : x ? 'vendido' + (w ? ', a seguir' : '') : 'a seguir', info = [r.sym && esc(r.sym), x && o.ws.length > 1 && !o.one ? esc(x.acc.name) : '', !K.flat && f === 'all' && !(x && w) ? '' : state, w && w.note && !view.cols.includes('note') ? esc(w.note) : ''].filter(Boolean).join(' · ');
         return `<tr class="arowx${z && !z.near && !K.plain ? ' z' + z.side : ''}" data-go="${esc(x ? 't:' + x.key : 's:' + w.sym)}" data-q="${esc([r.name, r.nice, r.sym, x && x.dg ? x.dg.isin : '', (w && w.note) || ''].join(' ').toLowerCase())}"><th scope="row"><div class="atn"><button type="button" class="mopen ago" title="${esc(r.name)}">${esc(r.nice)}</button>${view.cols.includes('zone') ? '' : pillOf(z)}</div><small>${info}</small></th>${C.map(c => { const [k, h] = cell(c, r); return `<td class="n ${k}">${h}</td>`; }).join('')}</tr>`; };
@@ -216,7 +218,7 @@
       const c0 = r => { const q = (S.aQ || '').trim().toLowerCase(); return !q || [r.name, r.nice, r.sym, r.x && r.x.dg ? r.x.dg.isin : '', (r.w && r.w.note) || ''].join(' ').toLowerCase().includes(q); };
       const zb = (k, l, tip) => (N[k] ? `<button type="button" class="atz z${k}" data-v="${k}" aria-pressed="${S.aZ === k}" ${tip ? `data-tip="${tip}"` : ''}><b>${N[k]}</b> ${l}</button>` : '');
       const chips = N.buy + N.sell + N.near ? `<div class="atzs" role="group" aria-label="Mostrar só">${zb('buy', 'em zona de compra')}${zb('sell', 'em zona de venda')}${zb('near', 'perto de um alvo', 'A menos de 5% de um alvo')}${S.aZ ? '<button type="button" class="lk" id="atzx">Mostrar todos</button>' : ''}</div>` : '';
-      const note = [left && !needMail ? `A pedir as contas à SEC: faltam ${left} ${left === 1 ? 'empresa' : 'empresas'}…` : '', Q.hist ? 'A pedir os preços dos últimos 5 anos…' : '', needMail ? 'Para veres as contas falta o contacto que a SEC pede: abre a aba «Contas» de uma empresa e escreve-o.' : '', fail.length ? `Não consegui obter as contas de ${esc(fail.slice(0, 6).join(', '))}${fail.length > 6 ? ' e mais ' + (fail.length - 6) : ''}. <button type="button" class="lk" id="atagain">Tentar outra vez</button>` : '', needC && !left && !needMail && !S.wBusy && !S.mktBusy ? 'ETF, cripto e empresas sem contas na SEC ficam com «–». Os valores das contas são dos últimos 12 meses, na moeda da cotação.' : ''].filter(Boolean);
+      const note = [left && !needMail ? `A pedir as contas à SEC: faltam ${left} ${left === 1 ? 'empresa' : 'empresas'}…` : '', needN && nv.left ? 'A ler as declarações de insiders e investidores. A primeira vez pode demorar vários minutos…' : '', needN && nv.err ? `${esc(nv.err)}.` : '', Q.hist ? 'A pedir os preços dos últimos 5 anos…' : '', needMail ? 'Para veres as contas falta o contacto que a SEC pede: abre a aba «Contas» de uma empresa e escreve-o.' : '', fail.length ? `Não consegui obter as contas de ${esc(fail.slice(0, 6).join(', '))}${fail.length > 6 ? ' e mais ' + (fail.length - 6) : ''}. <button type="button" class="lk" id="atagain">Tentar outra vez</button>` : '', needC && !left && !needMail && !S.wBusy && !S.mktBusy ? 'ETF, cripto e empresas sem contas na SEC ficam com «–». Os valores das contas são dos últimos 12 meses, na moeda da cotação.' : ''].filter(Boolean);
       return `${chips}<div class="card atc"><div class="atbar"><div class="atpls">${seg('Modelo de colunas', V.map(v => [v.id, esc(v.name)]), view.id, 'atpl')}</div><span class="ata"><button type="button" class="b" id="atcols">Colunas</button><button type="button" class="b" id="atcsv" title="Guardar esta tabela em CSV, para o Excel">${ico('dl')} CSV</button></span></div>
        <div class="tw atw" tabindex="0" role="region" aria-label="Lista de ativos"><table class="at${K.dense ? ' dense' : ''}"><thead><tr>${th('name', 'Ativo', 'Ordenar pelo nome')}${C.map(c => th(c.id, c.h, c.l + (c.tip ? '\n' + c.tip.replace(/(.{1,60})(\s|$)/g, '$1\n').trim() : ''), true)).join('')}</tr></thead>${body}</table></div>
        <div class="mut atno" id="anone" hidden>Nenhum ativo com esse texto. Para o seguir, usa «Seguir outro».</div>${note.length ? `<div class="mut atno">${note.join(' ')}</div>` : ''}</div>`;
@@ -262,6 +264,6 @@
       on('#atcols', 'click', () => editor(f)); on('#atcsv', 'click', () => download('ativos-' + today() + '.csv', S.atCsv(), 'text/csv;charset=utf-8'));
       on('#atagain', 'click', () => { for (const k in S.co) if (S.co[k].err) delete S.co[k]; render(); });
     }
-    return { zonePill, table, bind, reset };
+    return { zonePill, table, bind, reset, soon };
   };
 })(typeof window !== 'undefined' ? window : globalThis);

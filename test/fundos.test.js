@@ -53,8 +53,9 @@ test('quem tem mais ações: só o trimestre mais recente', () => {
 
 test('rotas e MCP: lê cada entrega uma vez, junta símbolos e respeita os limites', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mealheiro-fnd-')), got = []; let av = 0, avBody = CROWD;
+  const ago = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
   const ACC = n => `0000000077-26-${String(n).padStart(6, '0')}`, subs = (name, L) => JSON.stringify({ name, filings: { recent: { form: L.map(x => x[0]), filingDate: L.map(x => x[1]), reportDate: L.map(x => x[2]), primaryDocument: L.map(x => x[3]), accessionNumber: L.map(x => x[4]) } } });
-  const S = { 77: subs('FAROL CAPITAL LLC', [['13F-HR', '2026-11-13', '2026-09-30', 'p.xml', ACC(3)], ['13F-HR', '2026-08-14', '2026-06-30', 'p.xml', ACC(2)], ['13F-HR', '2026-05-14', '2026-03-31', 'p.xml', ACC(1)]]), 78: subs('Só Avisos', [['13F-NT', '2026-11-13', '2026-09-30', 'p.xml', ACC(9)]]), 42: subs('Alfa Corp', [['SCHEDULE 13D', '2026-11-04', '', 'xslX/primary_doc.xml', ACC(5)]]) };
+  const S = { 77: subs('FAROL CAPITAL LLC', [['13F-HR', ago(20), '2026-09-30', 'p.xml', ACC(3)], ['13F-HR', '2026-08-14', '2026-06-30', 'p.xml', ACC(2)], ['13F-HR', '2026-05-14', '2026-03-31', 'p.xml', ACC(1)]]), 78: subs('Só Avisos', [['13F-NT', '2026-11-13', '2026-09-30', 'p.xml', ACC(9)]]), 42: subs('Alfa Corp', [['SCHEDULE 13D', ago(30), '', 'xslX/primary_doc.xml', ACC(5)]]) };
   const T = { [ACC(3)]: carteira([['ALFA CORP', '111111111', 6000, 60], ['GAMA PLC', 'G33333333', 4000, 40]]), [ACC(2)]: carteira([['ALFA CORP', '111111111', 4000, 40], ['BETA INC', '222222222', 1000, 10]]) };
   const fake = http.createServer((q, s) => { const p = q.url;
     if (p.startsWith('/query')) { av++; return s.end(JSON.stringify(avBody)); } if (p.endsWith('company_tickers.json')) return s.end(JSON.stringify({ 0: { cik_str: 42, ticker: 'ALFA', title: 'Alfa Corp' }, 1: { cik_str: 43, ticker: 'GAMA', title: 'Gama plc' }, 2: { cik_str: 44, ticker: 'BE-B', title: 'Outra' } }));
@@ -82,6 +83,8 @@ test('rotas e MCP: lê cada entrega uma vez, junta símbolos e respeita os limit
     const tok = (await a('POST', 'mcp/tokens', { name: 't' })).body.token, mcp = async (name, args) => JSON.parse((await (await fetch(base + 'mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tok }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result.content[0].text);
     let m = await mcp('carteira_investidor', { investidor: '77', mudancas: true }); assert.deepStrictEqual(m.lista.map(x => [x.simbolo, x.no_trimestre, x.mudanca_pct]), [['ALFA', 'reforçou', 50], ['GAMA', 'posição nova', undefined], ['BE-B', 'vendeu tudo', undefined]]);
     assert.strictEqual((await mcp('carteira_investidor', { investidor: 'farol' })).escolhe_um.length, 2); assert.ok((await mcp('carteira_investidor', {})).sugestoes.length > 5);
+    put({ fundos: [{ cik: 77 }], watchlist: [{ sym: 'ALFA', name: 'ALFA CORP' }] }); do { r = (await a('GET', 'funds/news')).body; } while (r.left); assert.deepStrictEqual(r.items.map(x => [x.t, x.name]), [['fund', 'Alfa Corp'], ['five', 'Alfa Corp']]); assert.deepStrictEqual(r.stats.ALFA, { buy: 0, sell: 0, funds: 1 });
+    m = await mcp('novidades_investidores', { simbolo: 'alfa' }); assert.deepStrictEqual(m.lista.map(x => x.tipo), ['investidor seguido', 'passou os 5%']); assert.strictEqual(m.lista[0].mudanca_pct, 50);
     m = await mcp('investidores_empresa', { simbolo: 'ALFA' }); assert.strictEqual(m.investidores_seguidos[0].posicoes[0].peso_pct, 60); assert.match(m.mais_de_5_pct[0].tipo, /^13D/); assert.strictEqual(m.quem_tem_mais_acoes.instituicoes, 4);
   } finally { s.close(); fake.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });

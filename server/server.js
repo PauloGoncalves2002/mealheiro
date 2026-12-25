@@ -16,6 +16,7 @@ const Alerts = require('./alerts.js');
 const Envio = require('./envio.js');
 const Mensal = require('./mensal.js');
 const Sec = require('./sec.js');
+const Nov = require('./novidades.js');
 const Calls = require('./calls.js');
 const Fundos = require('../public/fundos.js');
 const Calendar = require('./calendar.js');
@@ -340,7 +341,7 @@ function mcpUser(tok) {
 }
 let MCPS = null;
 const loadXlsx = () => { try { return require('xlsx'); } catch (_) { try { return require(path.join(CFG.vendorDirs.xlsx, 'xlsx.full.min.js')); } catch (__) { return null; } } };
-const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx, market: () => (CFG.yahoo ? market() : null), sec: () => (CFG.sec ? sec() : null), calls, avKeyOf, calendar: calendarOf, docs, anexos, report: (u, month) => mensal().data(u, month), alerts }));
+const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx, market: () => (CFG.yahoo ? market() : null), sec: () => (CFG.sec ? sec() : null), calls, avKeyOf, calendar: calendarOf, docs, anexos, news: u => (CFG.sec ? newsOf(u, 30e3) : null), report: (u, month) => mensal().data(u, month), alerts }));
 // POST /mcp (chave em «Authorization: Bearer …») ou POST /mcp/<chave> (para clientes que só aceitam um URL)
 async function handleMcp(req, res, pth) {
   const mh = { 'Cache-Control': 'no-store' };
@@ -451,7 +452,7 @@ const market = () => MARKET || (MARKET = Market.create({ dataDir: CFG.dataDir, b
 // central de avisos (só os preços-alvo precisam das cotações do Yahoo)
 let ALERTS = null;
 const alerts = () => ALERTS || (ALERTS = Alerts.create({ readJson, writeJson, userDir, loadState, watch: b => market().watch(b), facts: (st, sym, it) => CFG.sec && CFG.yahoo ? sec().facts(st, sym, it, market().fx) : null,
-  prices: () => CFG.yahoo, banks: u => (CFG.banks ? banks().warnings(u) : []), links: async u => (CFG.banks ? (await banks().status(u)).links || [] : []), calendar: u => (CFG.yahoo ? calendarOf(u) : null), envio: envio(), url: CFG.publicUrl }));
+  prices: () => CFG.yahoo, banks: u => (CFG.banks ? banks().warnings(u) : []), links: async u => (CFG.banks ? (await banks().status(u)).links || [] : []), calendar: u => (CFG.yahoo ? calendarOf(u) : null), news: u => (CFG.sec ? newsOf(u) : null), sec: async () => CFG.sec && !!(await sec().getContact()), envio: envio(), url: CFG.publicUrl }));
 async function handleAlerts(req, res, u, p, m) {
   const A = alerts();
   if (p === 'alerts' && m === 'GET') return send(res, 200, await A.status(u));
@@ -502,6 +503,11 @@ const calendar = () => CALENDAR || (CALENDAR = Calendar.create({ readJson, write
 async function calendarOf(u) {
   const { settings, batches } = await loadState(u), st = settings || {}, P = Invest.portfolio(st, R.mergedRows(batches).filter(x => x.src === 'degiro'));
   return calendar().get(u, st, await avKeyOf(u), Cal.titles(st, P.positions));
+}
+// insiders e grandes investidores nas empresas que o utilizador tem e segue
+async function newsOf(u, wait) {
+  const { settings, batches } = await loadState(u), st = settings || {}, P = Invest.portfolio(st, R.mergedRows(batches).filter(x => x.src === 'degiro')), isin = new Map(P.positions.filter(x => x.dg && x.symbol).map(x => [x.symbol, x.dg.isin]));
+  return sec().news(Cal.titles(st, P.positions).filter(t => t.us).map(({ sym, us, name, held }) => ({ sym, us, name, held, isin: isin.get(sym) || '' })), Fundos.followed(st).map(x => x.cik), wait);
 }
 const avKeyOf = async u => (((await readJson(path.join(userDir(u.id), 'settings.json'), {})) || {}).avKey || '').trim() || CFG.avKey;
 // Documento entregue à SEC, dentro da app. É HTML de fora: vai sem scripts, sem formulários e só com imagens deste servidor.
@@ -560,13 +566,14 @@ async function handleCompany(req, res, u, p, m, url) {
     res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': 'application/pdf', 'Content-Length': b.length, 'Cache-Control': 'private, max-age=31536000, immutable' }); return res.end(b); }
   if (p.startsWith('company/file/') && m === 'GET') return sendFiling(res, p.slice(13).split('/'));
   const G = k => url.searchParams.get(k) || '';
-  if (!['company', 'company/results', 'company/documents', 'company/transcript', 'company/segments', 'company/insiders', 'company/investors', 'company/holders', 'funds', 'funds/one', 'funds/search'].includes(p) || m !== 'GET') throw httpErr(404, 'Rota desconhecida');
+  if (!['company', 'company/results', 'company/documents', 'company/transcript', 'company/segments', 'company/insiders', 'company/investors', 'company/holders', 'funds', 'funds/one', 'funds/search', 'funds/news'].includes(p) || m !== 'GET') throw httpErr(404, 'Rota desconhecida');
   try {
     if (p === 'company/results') { const R = await sec().results(G('symbol')); return send(res, 200, { ...R, saved: await calls().saved(u.id, R.ticker), key: !!(await avKeyOf(u)) }); }
     if (p === 'company/segments') return send(res, 200, await sec().segments(G('symbol')));
     if (p === 'company/insiders') return send(res, 200, await sec().insiders(G('symbol')));
     if (p === 'company/investors') { const st = (await readJson(path.join(userDir(u.id), 'settings.json'), {})) || {}, R = await sec().investors(G('symbol'), Fundos.followed(st).map(x => x.cik), G('isin')); return send(res, 200, { ...R, top: await calls().holders(u.id, '', R.ticker, false), key: !!(await avKeyOf(u)) }); }
     if (p === 'company/holders') return send(res, 200, await calls().holders(u.id, await avKeyOf(u), G('symbol'), true));
+    if (p === 'funds/news') { const N = await newsOf(u), day = new Date().toISOString().slice(0, 10), seen = N.companies.filter(c => c.tx).length; return send(res, 200, { left: N.left, err: N.err, total: N.companies.length, seen, items: Nov.feed(N, day), stats: Nov.stats(N, day) }); }
     if (p === 'funds/search') return send(res, 200, await sec().searchFunds(G('q')));
     if (p === 'funds' || p === 'funds/one') {
       const st = (await readJson(path.join(userDir(u.id), 'settings.json'), {})) || {}, mine = mineOf(G('mine')); if (p === 'funds/one') return send(res, 200, await sec().portfolio(G('cik'), mine));

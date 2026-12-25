@@ -19,6 +19,7 @@ const Invest = require('../public/invest.js');
 const Cal = require('../public/calendario.js');
 const Fund = require('../public/fund.js');
 const Insiders = require('../public/insiders.js');
+const Nov = require('./novidades.js');
 const Fundos = require('../public/fundos.js');
 const Fire = require('../public/fire.js');
 const Irs = require('../public/irs.js');
@@ -148,6 +149,9 @@ const TOOLS = [
   { name: 'investidores_empresa', ro: true, title: 'Ver os grandes investidores de uma empresa',
     description: 'Grandes investidores de uma empresa cotada nos EUA: os que o utilizador segue e a têm (ou venderam no último trimestre), quem declarou ter mais de 5% (13D: pode querer influenciar a gestão; 13G: investimento passivo) e, se já estiver guardada na app, a lista de quem tem mais ações.',
     inputSchema: S.obj({ simbolo: S.str('Símbolo nos EUA (ex.: AAPL, GOOG).') }, ['simbolo']) },
+  { name: 'novidades_investidores', ro: true, title: 'Ver as novidades de insiders e grandes investidores',
+    description: 'O que aconteceu nos últimos 6 meses nas empresas cotadas nos EUA que o utilizador tem ou segue: compras de insiders em bolsa, vendas sem plano a partir de 1 M US$, quem passou os 5% e o que mudaram os investidores que ele segue. Da mais recente para a mais antiga, pela data de entrega à SEC. São factos, não recomendações.',
+    inputSchema: S.obj({ simbolo: S.str('Só esta empresa.'), limite: S.int('Máximo de novidades (por omissão 40, máximo 300).') }) },
   { name: 'juntar_pdf_resultados', title: 'Juntar um PDF oficial aos resultados de uma empresa',
     description: 'Guarda no servidor um PDF oficial de um trimestre (transcrição da conferência, slides, carta aos acionistas ou comunicado), que passa a abrir na aba Resultados da empresa. Procura primeiro a ligação direta para o PDF no site de investidores da própria empresa e confirma que é do trimestre certo; não uses cópias de sites de terceiros. Com remover, tira da lista o documento com esse id (os ids vêm em resultados_empresa).',
     inputSchema: S.obj({ simbolo: S.str('Símbolo nos EUA (ex.: META).'), trimestre: S.str('Ano fiscal e trimestre, ex.: "2026Q3".'), tipo: { type: 'string', enum: ['transcricao', 'slides', 'carta', 'comunicado', 'outro'] }, endereco: S.str('Ligação https direta para o PDF.'), remover: S.str('Id do documento a tirar.') }, ['simbolo']) },
@@ -584,6 +588,13 @@ function create(ctx) {
     return { simbolo: R.ticker, investidores_seguidos: R.funds.filter(f => f.rows && f.rows.length).map(f => ({ investidor: f.name, cik: f.cik, carteira_a: f.period, posicoes: f.rows.map(pos13f) })), mais_de_5_pct: (R.five.list || []).map(x => ({ quem: x.who, percentagem: x.pct, antes: x.was, tipo: x.kind === 'D' ? '13D: pode querer influenciar a gestão' : '13G: investimento passivo', declarado: x.date, documento: Fundos.link(R.cik, x.acc, x.doc) })),
       quem_tem_mais_acoes: T ? { trimestre: T.list.period, instituicoes: T.list.n, entraram: T.list.mix.new, reforcaram: T.list.mix.up, iguais: T.list.mix.same, reduziram: T.list.mix.down, sairam: T.list.mix.out, maiores: T.list.top.map(x => ({ quem: x.name, acoes: x.q, da_empresa_pct: pc(x.pct), no_trimestre: MOVE[x.m] || null })) } : null,
       notas: [R.left ? 'Ainda faltam ler alguns documentos: volta a pedir daqui a pouco.' : '', R.five.err || '', ...R.funds.filter(f => f.err).map(f => `${f.cik}: ${f.err}`), T ? '' : 'A lista de quem tem mais ações pede-se na app, na aba Acionistas da empresa (gasta 1 pedido da Alpha Vantage).'].filter(Boolean).join(' ') };
+  };
+  H.novidades_investidores = async (u, a) => {
+    if (!ctx.sec || !ctx.sec()) fail('As contas das empresas estão desligadas neste servidor (SEC=off)');
+    let N; try { N = await ctx.news(u); } catch (e) { needSec(e); }
+    const q = String(a.simbolo || '').trim().toUpperCase(), n = Math.max(1, Math.min(300, Math.round(+a.limite) || 40)), pc = v => (v == null ? null : Math.round(v * 1e3) / 10), usd = v => (v == null ? null : Math.round(v)), L = Nov.feed(N, new Date().toISOString().slice(0, 10)).filter(e => !q || e.sym.toUpperCase() === q || e.us === q), seen = N.companies.filter(c => c.tx).length;
+    return { total: L.length, lista: L.slice(0, n).map(e => ({ data: e.d, simbolo: e.sym, empresa: e.name, ...(e.t === 'buy' || e.t === 'sell' ? { tipo: e.t === 'buy' ? 'compra de insider' : 'venda de insider sem plano', quem: e.who, cargo: Insiders.ROLES[e.role] || e.role, valor_usd: usd(e.v), ...(e.t === 'buy' ? { pessoas_a_comprar_em_30_dias: e.n } : { do_que_tinha_pct: pc(e.share) }) } : e.t === 'five' ? { tipo: 'passou os 5%', quem: e.who, percentagem: e.pct, declaracao: '13' + e.kind } : { tipo: 'investidor seguido', quem: e.fund, trimestre: e.period, mudanca: MOVE[e.m], mudanca_pct: pc(e.chg) }) })),
+      notas: [seen < N.companies.length ? `Só li ${seen} de ${N.companies.length} empresas: a primeira leitura demora vários minutos e continua em segundo plano.` : '', N.err || ''].filter(Boolean).join(' ') };
   };
   const PDF_KIND = { call: 'transcricao', slides: 'slides', letter: 'carta', release: 'comunicado', other: 'outro' };
   H.juntar_pdf_resultados = async (u, a) => {
