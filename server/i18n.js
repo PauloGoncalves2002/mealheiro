@@ -123,7 +123,7 @@ const MOLDS = {};
 const molds = lang => MOLDS[lang] || (MOLDS[lang] = Object.entries(DICTS[lang].server || {}).filter(([k]) => /\{\d+\}/.test(k)).sort((a, b) => b[0].replace(/\{\d+\}/g, '').length - a[0].replace(/\{\d+\}/g, '').length)
   .map(([k, v]) => [new RegExp('^' + k.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{\d+\}/g, '([^]*?)') + '$'), v]));
 function msg(lang, s, deep = 0) {
-  if (lang === 'pt' || typeof s !== 'string' || !DICTS[lang]) return s; const D = DICTS[lang].server || {}; if (Object.hasOwn(D, s)) return D[s]; if (deep > 3) return s;
+  if (lang === 'pt' || typeof s !== 'string' || !DICTS[lang]) return s; const D = DICTS[lang].server || {}; if (Object.hasOwn(D, s)) return D[s]; if (deep > 5) return s;
   for (const [re, v] of molds(lang)) { const m = re.exec(s); if (m) return v.replace(/\{(\d+)\}/g, (_, n) => msg(lang, m[+n + 1], deep + 1)); }
   return s;
 }

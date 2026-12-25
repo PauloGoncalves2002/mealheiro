@@ -67,7 +67,7 @@
     for (const f of (list || []).slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.acc < b.acc ? -1 : 1))) for (const [n, t] of (f.tx || []).entries()) {
       const same = (o, x) => o.date === x.date && o.k === x.k && o.up === x.up, twin = out.findIndex(o => o.acc !== f.acc && same(o, t) && (f.amend ? o.ids.some(i => t.ids.includes(i)) && (near(o.q, t.q) || near(o.p, t.p)) : t.p > 0 && near(o.q, t.q) && near(o.p, t.p) && near(o.after, t.after) && !o.ids.some(i => t.ids.includes(i))));
       if (twin >= 0) { if (!f.amend) continue; out.splice(twin, 1); }
-      if (t.date >= from) out.push({ ...t, id: f.acc + '-' + n, acc: f.acc, filed: f.date, doc: f.doc });
+      if (t.date >= from) out.push({ ...t, id: f.acc + '-' + n, acc: f.acc, filed: f.date, doc: f.doc, ...(f.amend ? { amend: true } : {}) });
     }
     return out.sort((a, b) => (a.date > b.date ? -1 : a.date < b.date ? 1 : a.filed > b.filed ? -1 : a.filed < b.filed ? 1 : 0));
   };

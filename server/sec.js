@@ -35,6 +35,9 @@ function create({ readJson, writeJson, dataDir, version = '', contact = '', base
     };
     const p = chain.then(run, run); chain = p.catch(() => {}).then(() => new Promise(r => setTimeout(r, base ? 0 : 150))); return p;
   }
+  // a lista de entregas de uma empresa tem vários MB: os insiders e os mais de 5% leem-se a seguir um ao outro e aproveitam a mesma
+  let lastSub = null;
+  const submissions = async cik => { if (lastSub && lastSub.cik === cik && now() - lastSub.at < 60e3) return lastSub.j; const at = now(), j = await get(`${data}/submissions/CIK${String(cik).padStart(10, '0')}.json`); lastSub = { cik, at, j }; return j; };
   const flying = new Map(), once = (k, fn) => { if (flying.has(k)) return flying.get(k); const p = fn().finally(() => flying.delete(k)); flying.set(k, p); return p; };
   // lista de símbolos → número da empresa (CIK), renovada uma vez por semana
   const tickers = () => once('tickers', async () => {
@@ -105,7 +108,7 @@ function create({ readJson, writeJson, dataDir, version = '', contact = '', base
     if (!jobs.has(cik) && (!c || now() - c.at > 36e5 || c.miss)) {
       const job = { left: null, err: null }; jobs.set(cik, job);
       job.p = (async () => {
-        const j = await get(`${data}/submissions/CIK${String(cik).padStart(10, '0')}.json`), L = Ins.filings(j, Ins.from(today())), old = new Map(((c && c.list) || []).map(x => [x.acc, x])), list = L.map(x => old.get(x.acc)).filter(Boolean), todo = L.filter(x => !old.has(x.acc)); job.left = todo.length;
+        const j = await submissions(cik), L = Ins.filings(j, Ins.from(today())), old = new Map(((c && c.list) || []).map(x => [x.acc, x])), list = L.map(x => old.get(x.acc)).filter(Boolean), todo = L.filter(x => !old.has(x.acc)); job.left = todo.length;
         // o que já se leu grava-se de vez em quando, para não se perder se o servidor parar
         const save = miss => writeJson(f, c = { v: IV, at: now(), name: (j && j.name) || '', miss, list });
         try {
@@ -180,14 +183,44 @@ function create({ readJson, writeJson, dataDir, version = '', contact = '', base
       const f = path.join(dir, cik + '-5pct.json'), c = await readJson(f, null), have = c && c.v === FV; if (have && now() - c.at < 6 * 36e5) return { ticker: s, cik, list: Fnd.holders(c.list) };
       try {
         const old = new Map((have ? c.list : []).map(x => [x.acc, x])), list = []; let bad = 0;
-        for (const x of Fnd.stakes(await get(`${data}/submissions/CIK${String(cik).padStart(10, '0')}.json`)).slice(0, 60)) {
-          if (old.has(x.acc)) { list.push(old.get(x.acc)); continue; }
+        for (const x of Fnd.stakes(await submissions(cik)).slice(0, 60)) {
+          if (old.has(x.acc)) { list.push({ ...old.get(x.acc), ...x }); continue; }
           let xml = ''; try { xml = await get(`${www}/Archives/edgar/data/${cik}/${x.acc.replace(/-/g, '')}/${x.doc.split('/').at(-1)}`, 'text'); } catch (e) { if (e.status !== 404) throw e; }
           const d = Fnd.stake(xml, cik); if (d === null) bad++; list.push({ ...x, s: d || null });
         }
         await writeJson(f, { v: FV, at: now(), list }); return { ticker: s, cik, list: Fnd.holders(list), ...(bad ? { bad } : {}) };
       } catch (e) { if (have) return { ticker: s, cik, list: Fnd.holders(c.list), stale: true }; throw e; }
     });
+  }
+  // ---------- novidades das empresas do utilizador ----------
+  // Lê os insiders e os mais de 5% de muitas empresas, uma de cada vez e em segundo plano: a primeira leitura são centenas de pedidos
+  // por empresa. Cada uma volta a ver-se de hora a hora; se falhar, daqui a um quarto de hora. Se a SEC recusar, pára-se logo
+  const line = new Set(), tried = new Map(); let working = false;   // tried: símbolo → { at, err }
+  function warm(syms) {
+    for (const s of syms) { const t = tried.get(s); if (!line.has(s) && !(t && now() - t.at < (t.err ? 15 * 60e3 : 36e5))) line.add(s); }
+    if (working || !line.size) return; working = true;
+    (async () => {
+      while (line.size) {
+        const [s] = line; let err = null; const bad = m => { err = new SecError(m || 'A SEC não respondeu'); };
+        try { const a = await insiders(s, 36e5), b = await stakes(s); if (a.stale) bad(a.err); else if (b.stale) bad(); } catch (e) { err = e; }
+        for (const k of err && err.status !== 404 ? [...line] : [s]) { tried.set(k, { at: now(), err: err && err.status !== 404 ? err.message : '' }); line.delete(k); }
+      }
+    })().catch(e => console.error('[sec]', e.message)).finally(() => { working = false; });
+  }
+  // T: [{ sym, us, isin, name, held }] → { left, err, companies, funds } para server/novidades.js. Responde já com o que está guardado;
+  // left diz quantas leituras ainda correm, e quem pediu volta a perguntar
+  async function news(T, ciks, wait = 1500) {
+    if (!(await getContact())) throw new SecError('Falta o contacto que a SEC pede', 409, { need: 'contact' });
+    const map = await tickers(), C = new Map(), from = Ins.from(new Date(now()).toISOString().slice(0, 10)), mine = { syms: [], cusips: {} };
+    for (const t of T) { const cik = map[t.us] || map[t.us.replace(/\./g, '-')]; if (cik && !C.has(cik)) C.set(cik, { ...t, name: Fnd.title(t.name || t.us), cik }); }
+    const L = [...C.values()].slice(0, 100); for (const t of L) { mine.syms.push(t.us); const c = Fnd.cusip(t.isin); if (c) mine.cusips[c] = t.us; }
+    warm(L.map(t => t.us)); const R = await settle(ciks.map(c => portfolio(c, mine)), wait), companies = [];
+    for (const { isin, ...t } of L) {
+      const a = await readJson(path.join(dir, t.cik + '-insiders.json'), null), b = await readJson(path.join(dir, t.cik + '-5pct.json'), null);
+      companies.push({ ...t, tx: a && a.v === IV && !a.miss ? Ins.merge(a.list, from) : null, five: b && b.v === FV ? Fnd.crossings(b.list) : null });
+    }
+    const err = L.map(t => tried.get(t.us)).find(t => t && t.err);
+    return { left: L.filter(t => line.has(t.us)).length + R.filter(x => x.busy).length, err: err ? err.err : (R.find(x => x.err) || {}).err || '', companies, funds: R.filter(x => x.v).map(x => x.v) };
   }
   // investidores que seguem uma empresa: { funds: [{ cik, name, by, period, filed, rows } | { cik, err }], left, five }
   async function investors(ticker, ciks, isin = '', wait = 4000) {
@@ -219,6 +252,6 @@ function create({ readJson, writeJson, dataDir, version = '', contact = '', base
       await fsp.mkdir(path.dirname(f), { recursive: true }); await fsp.writeFile(tmp, b); await fsp.rename(tmp, f); return b;
     });
   }
-  return { company, results, documents, file, segments, insiders, portfolio, portfolios, stakes, investors, searchFunds, facts, setContact, getContact };
+  return { company, results, documents, file, segments, insiders, portfolio, portfolios, stakes, investors, news, searchFunds, facts, setContact, getContact };
 }
 module.exports = { create, SecError };

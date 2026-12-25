@@ -7,18 +7,21 @@
 //   title, text   nome e explicação, em Definições › Avisos
 //   def      { on, level, … } de origem, com os valores das opções. Os canais vêm todos ligados
 //   opts     opções: [{ k, type: 'num' | 'flag' | 'sel' | 'cat' | 'rules', text, suf, min, max, vals }]. suf: 'ccy' põe a moeda base
-//   needs    o que pede à rede: 'quotes' (de hora a hora), 'cal' (uma vez por dia) ou 'links' (ligações aos bancos)
+//   needs    o que pede à rede: 'quotes' (de hora a hora), 'cal' (uma vez por dia), 'links' (ligações aos bancos) ou 'news' (insiders e
+//            grandes investidores, de três em três horas)
 //   run(c, state, k)   devolve { state, events }. state é null à primeira vez, que só serve de ponto de partida e não avisa; k são as
 //            opções. Cada evento leva só dados: { ref, name, … }. ref diz a que é que pertence, para se poder calar só isso
 //   say(e, hide, m)    { title, body } em português. hide: sem os valores das contas; m(v, casas) escreve dinheiro
 //   sample   um evento inventado, para «Experimentar»
-// c: { st, movs, P (carteira), parts(t), today, now, base, values() (contas), quotes, cal, links }
+// c: { st, movs, P (carteira), parts(t), today, now, base, values() (contas), quotes, cal, links, news }
 const Subs = require('../public/subs.js');
 const Goals = require('../public/objetivos.js');
 const Prev = require('../public/prev.js');
 const Marcos = require('../public/marcos.js');
 const Invest = require('../public/invest.js');
 const Widget = require('./widget.js');
+const Nov = require('./novidades.js');
+const Ins = require('../public/insiders.js');
 const crypto = require('node:crypto');
 
 const DAY = 864e5, r2 = v => Math.round(v * 100) / 100, days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY), plus = (d, n) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
@@ -49,6 +52,19 @@ function phased(state, L, month) {
   return { state: next, events };
 }
 const subsOf = c => (Subs.status(c.st).ok ? Subs.list(c.st, c.movs, c.parts, c.today) : []);
+
+// Declarações à SEC. Cada empresa tem o seu ponto de partida, a primeira vez que se lê até ao fim; o que ainda não se leu fica como estava.
+// list(empresa): [{ id, d (dia da entrega), … }] ou null; ok: se interessa. O estado guarda também as que não interessam
+const firms = (c, k) => c.news.companies.filter(x => x.held || k.watch), usd = v => (v >= 1e6 ? (v / 1e6).toLocaleString('pt-PT', { maximumFractionDigits: 1 }) + ' M US$' : Math.round(v).toLocaleString('pt-PT') + ' US$');
+function filed(c, state, k, list, ok) {
+  const next = {}, events = [], from = plus(c.today, -RECENT);
+  for (const x of firms(c, k)) {
+    const was = state && state[x.sym], L = list(x); if (!L) { if (was) next[x.sym] = was; continue; }
+    const now = L.filter(f => f.d >= from); next[x.sym] = now.map(f => f.id); if (was) for (const f of now) if (!was.includes(f.id) && !f.amend && ok(f)) events.push({ ...f, id: undefined, ref: x.sym, sym: x.sym, name: x.name });
+  }
+  return { state: next, events };
+}
+const job = r => (Ins.ROLES[r] ? Ins.ROLES[r].toLowerCase() : r), DID = [['new', 'Entrou em'], ['up', 'Reforçou'], ['down', 'Reduziu'], ['out', 'Vendeu tudo de']], WATCHED = { k: 'watch', type: 'flag', text: 'Também a watchlist' };
 
 // ---------- avisos à medida ----------
 // o que uma regra pode vigiar: ref é a conta, a categoria ou o texto, ops os sentidos possíveis e int se o valor é em dias
@@ -186,6 +202,48 @@ module.exports = {
     run: (c, s, k) => dated(c, s, c.cal.filter(e => e.type === 'res' && (e.held || k.watch)).map(e => ({ id: e.sym, date: e.date, ev: { ref: e.sym, sym: e.sym, name: e.name, est: e.est } })), k.days),
     say: e => ({ title: `Resultados de ${e.name}: ${when(e.n)}`, body: e.est ? `A ${dm(e.date)}. A data é uma estimativa.` : `A ${dm(e.date)}.` }),
     sample: { name: 'Empresa Exemplo', date: '2026-01-29', n: 1 },
+  },
+  ins_compra: {
+    sec: 'inv', group: 'investimentos', p: '/investimentos/insiders-e-fundos', title: 'Compra de um insider', text: 'Quem dirige uma empresa que tens comprou ações dela em bolsa, com dinheiro próprio. Só empresas cotadas nos EUA.', needs: 'news',
+    def: { on: true, level: 'normal', min: 10000, watch: true }, opts: [{ k: 'min', type: 'num', text: 'A partir de', suf: 'US$', min: 0, max: 1e9 }, WATCHED],
+    run: (c, s, k) => filed(c, s, k, x => x.tx && Nov.filings(x.tx, 'P'), f => (f.v || 0) >= k.min),
+    say: e => ({ title: `Um insider comprou ${e.name}`, body: `${e.who} (${job(e.role)}) comprou ${e.v == null ? 'ações' : usd(e.v)} a ${dm(e.at)}.` }),
+    sample: { name: 'Empresa Exemplo', who: 'Ana Exemplo', role: 'CEO', v: 250000, at: '2026-01-12' },
+  },
+  ins_varios: {
+    sec: 'inv', group: 'investimentos', p: '/investimentos/insiders-e-fundos', title: 'Vários insiders a comprar', text: 'Pessoas diferentes que dirigem a mesma empresa compraram ações dela em poucos dias.', needs: 'news',
+    def: { on: true, level: 'normal', n: 2, days: 30, watch: true }, opts: [{ k: 'n', type: 'num', text: 'Quantas pessoas', int: true, min: 2, max: 10 }, { k: 'days', type: 'num', text: 'Em quantos dias', int: true, min: 7, max: 180 }, WATCHED],
+    run(c, state, k) {
+      const L = firms(c, k), keep = {}, sig = k.n + '|' + k.days, old = state && state.sig === sig ? state.by : null; for (const x of L) if (!x.tx && old && old[x.sym]) keep[x.sym] = old[x.sym];
+      const r = phased(old, L.filter(x => x.tx).map(x => { const n = Nov.buyers(x.tx, c.today, k.days); return { id: x.sym, s: n >= k.n ? 'on' : '', ev: { ref: x.sym, sym: x.sym, name: x.name, n, days: k.days } }; })); return { state: { sig, by: { ...keep, ...r.state } }, events: r.events };
+    },
+    say: e => ({ title: `Vários insiders estão a comprar ${e.name}`, body: `${e.n} pessoas compraram nos últimos ${e.days} dias.` }),
+    sample: { name: 'Empresa Exemplo', n: 3, days: 30 },
+  },
+  ins_venda: {
+    sec: 'inv', group: 'investimentos', p: '/investimentos/insiders-e-fundos', title: 'Venda grande de um insider', text: 'Quem dirige uma empresa que tens vendeu ações dela sem um plano marcado com antecedência.', needs: 'news',
+    def: { on: false, level: 'normal', min: Nov.SELL_MIN, watch: false }, opts: [{ k: 'min', type: 'num', text: 'A partir de', suf: 'US$', min: 0, max: 1e10 }, WATCHED],
+    run: (c, s, k) => filed(c, s, k, x => x.tx && Nov.filings(x.tx, 'S'), f => (f.v || 0) >= k.min),
+    say: e => ({ title: `Um insider vendeu ${e.name}`, body: `${e.who} (${job(e.role)}) vendeu ${usd(e.v || 0)} a ${dm(e.at)}${e.share == null ? '' : `, ${pct(e.share)}% do que tinha`}.` }),
+    sample: { name: 'Empresa Exemplo', who: 'Ana Exemplo', role: 'CFO', v: 2400000, share: 0.18, at: '2026-01-12' },
+  },
+  cinco: {
+    sec: 'inv', group: 'investimentos', p: '/investimentos/insiders-e-fundos', title: 'Alguém passou os 5% de uma empresa', text: 'Uma pessoa ou um fundo declarou ter mais de 5% de uma empresa que tens.', needs: 'news',
+    def: { on: true, level: 'normal', watch: true }, opts: [WATCHED],
+    run: (c, s, k) => filed(c, s, k, x => x.five && x.five.map(f => ({ id: f.acc, d: f.date, who: f.who, pct: f.pct, kind: f.kind })), () => true),
+    say: e => ({ title: `${e.name}: ${e.who} passou os 5%`, body: `Tem ${pct(e.pct / 100)}% da empresa.${e.kind === 'D' ? ' Pode querer influenciar a gestão.' : ' Diz que é só um investimento.'}` }),
+    sample: { name: 'Empresa Exemplo', who: 'Fundo Exemplo', pct: 5.3, kind: 'D' },
+  },
+  fundo: {
+    sec: 'inv', group: 'investimentos', p: '/investimentos/insiders-e-fundos', title: 'Carteira nova de um investidor que segues', text: 'Quatro vezes por ano, com o que mudou nas empresas que tens ou segues.', needs: 'news',
+    def: { on: true, level: 'normal' },
+    run(c, state) {
+      const next = { ...state }, events = [];
+      for (const f of c.news.funds) { const was = state && state[f.cik]; next[f.cik] = f.period; if (was && f.period > was) { const L = Nov.moves(f, c.news.companies); events.push({ ref: String(f.cik), name: f.name, n: L.length, list: L.slice(0, 4).map(x => ({ m: x.m, name: x.name })) }); } }
+      return { state: next, events };
+    },
+    say: e => ({ title: `${e.name}: carteira nova`, body: !e.n ? 'Não mudou nada nas tuas empresas.' : DID.map(([m, l]) => [l, e.list.filter(x => x.m === m)]).filter(x => x[1].length).map(([l, L]) => `${l} ${L.map(x => x.name).join(', ')}.`).join(' ') + (e.n > e.list.length ? ` E mais ${e.n - e.list.length} nas tuas empresas.` : '') }),
+    sample: { name: 'Fundo Exemplo', n: 2, list: [{ m: 'up', name: 'Empresa Exemplo' }, { m: 'out', name: 'Outra Empresa' }] },
   },
   margem: {
     sec: 'inv', group: 'investimentos', p: '/investimentos/carteira', title: 'Margem acima de um valor', text: 'Deves a uma corretora mais do que o valor que escolheres.',

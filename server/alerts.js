@@ -204,7 +204,7 @@ for (const [k, t] of Object.entries(TIPOS)) SAMPLES[k] = t.sample;
 SAMPLES.resumo = { per: 'day', n: 2, items: [{ kind: 'orc_near', ...SAMPLES.orc_near }, { kind: 'rever', ...SAMPLES.rever }] };
 
 // banks(u): ligações aos bancos [{ aspsp, daysLeft, status }]; prices(): há cotações?; url: endereço da app, para o aviso abrir a página certa
-function create({ readJson, writeJson, userDir, loadState, watch, facts = async () => null, banks = async () => [], links = async () => [], calendar = async () => null, prices = () => true, url = '', envio, fetchFn = fetch, now = Date.now }) {
+function create({ readJson, writeJson, userDir, loadState, watch, facts = async () => null, banks = async () => [], links = async () => [], calendar = async () => null, news = async () => null, sec = async () => true, prices = () => true, url = '', envio, fetchFn = fetch, now = Date.now }) {
   const file = uid => path.join(userDir(uid), 'alerts.json');
   const load = async uid => { const x = await readJson(file(uid), null) || {}; return { cfg: fill(x.cfg || {}), state: x.state || null, seenState: x.seenState || {}, log: x.log || [], last: x.last || null, local: x.local || 0, digest: x.digest || 0, asked: x.asked || {}, error: x.error || '', sendError: x.sendError || '' }; };
   // uma alteração de cada vez por utilizador (a página e a verificação automática gravam o mesmo ficheiro)
@@ -212,12 +212,12 @@ function create({ readJson, writeJson, userDir, loadState, watch, facts = async 
   const lock = (uid, fn) => { const p = (busy.get(uid) || Promise.resolve()).then(fn, fn), t = p.catch(() => {}); busy.set(uid, t); t.then(() => { if (busy.get(uid) === t) busy.delete(uid); }); return p; };
   const pubCfg = c => ({ ...c, ntfy: { on: c.ntfy.on, url: c.ntfy.url, topic: c.ntfy.topic, hasToken: !!c.ntfy.token }, discord: { on: c.discord.on, hasUrl: !!c.discord.url }, extra: c.extra.map(({ token, url, endpoint, p256dh, auth, ...x }) => ({ ...x, ...(x.type === 'ntfy' ? { url, hasToken: !!token } : x.type === 'discord' ? { hasUrl: !!url } : x.type === 'web' ? { fp: Push.finger(endpoint) } : {}) })), pause: { ...c.pause, until: paused(c, now()) ? c.pause.until : null } });
   // a descrição dos tipos, para a página os desenhar
-  const catalog = Object.entries(TIPOS).map(([k, t]) => ({ k, sec: t.sec, p: t.p, title: t.title, text: t.text, off: t.needs === 'quotes' ? 'prices' : '', opts: (t.opts || []).map(({ clean: _, ...o }) => ({ ...o, ...(o.vals ? { vals: o.vals.map(([v, text]) => ({ v, text })) } : {}) })) }));
+  const catalog = Object.entries(TIPOS).map(([k, t]) => ({ k, sec: t.sec, p: t.p, title: t.title, text: t.text, off: { quotes: 'prices', news: 'sec' }[t.needs] || '', opts: (t.opts || []).map(({ clean: _, ...o }) => ({ ...o, ...(o.vals ? { vals: o.vals.map(([v, text]) => ({ v, text })) } : {}) })) }));
   const pub = x => ({ prices: prices(), tipos: catalog, cfg: pubCfg(x.cfg), last: x.last, error: x.error || x.sendError, log: x.log.map(e => ({ id: e.id, at: e.at, kind: kindOf(e), sym: e.sym, ref: e.ref, p: KINDS[kindOf(e)].p, can: !!refOf(e), seen: !!e.seen, wait: (e.pending || []).length > 0 && held(x.cfg, e, now()), sent: e.sent || [], failed: e.failed || [], remind: e.remind || null, ...(e.items ? { items: e.items.map(i => ({ title: texts(i).title })) } : {}), ...texts(e) })) });
 
   const out = envio || Envio.create({ fetchFn });
   // mail: o administrador já configurou o servidor de email?
-  const show = async x => ({ ...pub(x), mail: !!(envio && await envio.mail()), pushKey: envio && envio.pushKey ? await envio.pushKey() : '' });
+  const show = async x => ({ ...pub(x), mail: !!(envio && await envio.mail()), sec: await sec(), pushKey: envio && envio.pushKey ? await envio.pushKey() : '' });
   const langOf = settings => I18n.pick(((settings || {}).ui || {}).lang);
   // nomes de categorias por omissão também mudam com a língua da conta
   const said = (e, l, hide) => { const D = (I18n.DICTS[l] || {}).names || {}; if (e.items) return { title: I18n.msg(l, texts(e).title), body: e.items.map(i => { const t = said(i, l, hide); return `• ${t.title}. ${t.body}`; }).join('\n') + (e.n > e.items.length ? '\n…' : '') };
@@ -293,6 +293,7 @@ function create({ readJson, writeJson, userDir, loadState, watch, facts = async 
   }
   const HOUR = 3600e3, uses = (c, need) => Object.keys(TIPOS).filter(k => TIPOS[k].needs === need && c.kinds[k].on);
   const quotesDue = x => prices() && uses(x.cfg, 'quotes').length > 0 && now() - (x.asked.quotes || 0) >= HOUR - 5 * 60e3;
+  const newsDue = x => uses(x.cfg, 'news').length > 0 && now() - (x.asked.news || 0) >= 3 * HOUR - 5 * 60e3;
   // os tipos de server/avisos-tipos.js. Um que falhe não estraga os outros; desligado esquece o estado, para ao ligar partir do que há
   async function checkTypes(u, x, s, st, movs) {
     const S = x.seenState, c = x.cfg.kinds, today = localDay(now()), ev = []; let vals = null;
@@ -300,6 +301,8 @@ function create({ readJson, writeJson, userDir, loadState, watch, facts = async 
     const got = {
       quotes: async () => { if (!quotesDue(x)) return false; x.asked.quotes = now(); C.quotes = {}; const L = [...new Set(uses(x.cfg, 'quotes').flatMap(k => TIPOS[k].symbols(C, c[k])))]; for (let i = 0; i < L.length; i += 80) Object.assign(C.quotes, (await watch({ items: L.slice(i, i + 80).map(symbol => ({ symbol })), refresh: true })).items); return true; },
       cal: async () => { if (x.asked.cal === today) return false; const d = await calendar(u); if (!d) return false; if (!d.busy) x.asked.cal = today; C.cal = Cal.build(st, Cal.titles(st, P.positions), d.items, { today, eurusd: st.eurusd }).ev; return true; },
+      // enquanto faltar ler alguma coisa volta-se cá na passagem seguinte, sem esperar pelas três horas
+      news: async () => { if (!newsDue(x)) return false; const d = await news(u).catch(e => { if (e.need) return null; throw e; }); if (!d) { x.asked.news = now(); return false; } if (!d.left) x.asked.news = now(); C.news = d; return true; },
       links: async () => { C.links = await links(u); return true; },
     }, have = {};
     for (const [k, t] of Object.entries(TIPOS)) {
@@ -364,7 +367,7 @@ function create({ readJson, writeJson, userDir, loadState, watch, facts = async 
     if (running) return; running = true;
     try {
       for (const u of users()) try {
-        const x = await load(u.id), t = now(), what = { prices: x.cfg.on && prices() && (!x.last || t - Date.parse(x.last) >= x.cfg.every * 3600e3 - 5 * 60e3), local: quotesDue(x) || t - x.local >= LOCAL_MS || localDay(t) !== localDay(x.local) };
+        const x = await load(u.id), t = now(), what = { prices: x.cfg.on && prices() && (!x.last || t - Date.parse(x.last) >= x.cfg.every * 3600e3 - 5 * 60e3), local: quotesDue(x) || newsDue(x) || t - x.local >= LOCAL_MS || localDay(t) !== localDay(x.local) };
         if (what.prices || what.local || waiting(x) || remindDue(x) || digestDue(x)) await run(u, what);
       } catch (e) { console.error('[avisos]', u.username, e.message); }
     } finally { running = false; }

@@ -1316,7 +1316,9 @@ const OPEN={
   acc:id=>go('inv','a:'+id),
   tit:k=>go('invs','t:'+k),
   sym:s=>{ const r=superRows(derive()).L.find(r=>r.sym.toUpperCase()===s.toUpperCase()); go('invs',r&&r.x?'t:'+r.x.key:'s:'+s); },
-  fundo:id=>{ S.fMode=''; S.fN=0; go('invs','g:'+id); }, go2fund:s=>go('invs',s),
+  fundo:id=>{ S.fMode=''; S.fN=0; go('invs','g:'+id); }, go2fund:s=>{ S.fTab='inv'; go('invs',s); },
+  // a aba Acionistas de uma empresa, na parte dos insiders (ins) ou dos grandes investidores (big)
+  acion:k=>{ const [p,...s]=k.split('|'); S.acSec=p; OPEN.sym(s.join('|')); S.aTab='acion'; history.replaceState(null,'',hashOf()); render(); },
   alvo:s=>openWatch(s),
   ops:k=>openAsset(...k.split('|')),
   sub:id=>openSub(derive(),id),
@@ -1521,7 +1523,7 @@ function invOps(D,ws,key){ const out=[];
 function opsTable(L,self){ const act=o=>!self?opn('tit',o.key,1):o.asset?opn('ops',o.acc.id+'|'+o.asset,1):'', nm=o=>esc(o.name.slice(0,40)); return L.length?`<div class="tw"><table><thead><tr><th>Data</th><th>Título</th><th>Conta</th><th>Operação</th><th class="n">Quantidade</th><th class="n">Preço</th><th class="n">Total</th></tr></thead><tbody>
   ${L.map(o=>`<tr ${act(o)}><td>${fdate(o.date)}</td><td>${act(o)?`<button type="button" class="mopen">${nm(o)}</button>`:nm(o)}</td><td>${esc(o.acc.name)}</td><td><span class="pill">${o.qty>0?'Compra':'Venda'}</span>${o.note?` <span class="mut">${esc(o.note)}</span>`:''}</td><td class="n">${numFmt(Math.abs(o.qty),6)}</td><td class="n">${o.price!=null?money(o.price,o.ccy):'–'}</td><td class="n ${o.total!=null?cls(o.total):''}">${o.total!=null?money(o.total,o.tccy):'–'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="mut">Sem operações.</div>'; }
 function vInvs(D){
-  const sec=S.sec.invs||'geral'; if(sec==='fire') return ferrNav('fire')+vFire(D); if(sec==='irs') return ferrNav('irs')+vIrs(D); if(sec==='super') return ferrNav('super')+vSuper(D); if(sec==='graf') return ferrNav('graf')+vGraf(D); if(sec==='fund') return ferrNav('fund')+vFundos(D); if(sec.startsWith('g:')) return vFundo(D,+sec.slice(2)); if(sec.startsWith('s:')) return vSeguido(sec.slice(2));
+  const sec=S.sec.invs||'geral'; if(sec==='fire') return ferrNav('fire')+vFire(D); if(sec==='irs') return ferrNav('irs')+vIrs(D); if(sec==='super') return ferrNav('super')+vSuper(D); if(sec==='graf') return ferrNav('graf')+vGraf(D); if(sec==='fund') return ferrNav('fund')+vFund(D); if(sec.startsWith('g:')) return vFundo(D,+sec.slice(2)); if(sec.startsWith('s:')) return vSeguido(sec.slice(2));
   const accs=invAccs(), ws=accs.map(a=>D.wallet.find(w=>w.a.id===a.id)).filter(Boolean);
   if(sec==='ativos') return vAtivos(D,ws);
   if(!ws.length) return emptyBox('Ainda sem contas de investimento','Importa as transações da DEGIRO ou cria uma conta de investimento no Património para registares operações à mão.','#goimp Importar');
@@ -2269,7 +2271,32 @@ function vBig(sym,isin){
   <div class="card"><h2>Quem tem mais ações</h2>${top}${ask}</div>
   <p class="mut" style="font-size:12px">${last?`Carteiras a ${fdate(last)}. As próximas saem até ${fdate(Fundos.deadline(Fundos.nextQuarter(last)))}. `:''}Só mostram ações cotadas nos EUA e podem já ter mudado. Quem tem mais de 5% e pode querer influenciar a gestão entrega um 13D; quem só investe entrega um 13G. São factos, não uma recomendação.</p>`;
 }
-// Ferramentas › Insiders e fundos: os que sigo, sugestões e procura
+// novidades nas empresas que tenho e sigo. A primeira leitura demora (o servidor lê centenas de declarações por empresa): enquanto a
+// página estiver à vista, volta-se a perguntar de poucos em poucos segundos
+async function loadNov(more){
+  const P=S.nov; if(P&&!more&&(P.wait||P.left||Date.now()-P.at<18e5)) return; const me=S.nov=P&&more?P:{wait:true}, old=JSON.stringify([me.items,me.seen,me.left,me.err]);
+  let R; try{ R={...await api('funds/news'),at:Date.now()}; }catch(e){ R={...me,left:0,wait:false,at:Date.now(),err:e.message}; } if(S.nov!==me) return; S.nov=R;
+  const on=S.tab==='invs'&&(S.sec.invs==='fund'||S.sec.invs==='ativos'); if(!on){ if(R.left) S.nov=null; return; }
+  if(R.left) setTimeout(()=>{ if(S.nov===R) loadNov(true); },4000);
+  if(old!==JSON.stringify([R.items,R.seen,R.left,R.err])||R.need){ if(S.sec.invs==='ativos') AT.soon(); else if(S.fTab!=='inv'){ const y=scrollY; render(); scrollTo(0,y); } }
+}
+const NOVK={new:['entrou em','Posição nova'],up:['reforçou',''],down:['reduziu',''],out:['saiu de','Vendeu tudo']};
+function novRow(e){
+  const nm=`<b>${esc(e.name)}</b>`, day=fdate(e.d), go1=k=>opn('acion',k+'|'+e.sym), row=(w,sub,n,c,act)=>`<div class="itr nvr" ${act}><span class="w"><span>${w}</span><small>${[day,...sub].filter(Boolean).join(' · ')}</small></span><span class="n"><b class="${c}">${n}</b></span></div>`;
+  if(e.t==='buy') return row(`${esc(e.who)} comprou ${nm}`,[esc(insRole(e)),e.n>1?`${e.n} pessoas compraram em 30 dias`:''],e.v==null?insQ(e.q)+' ações':usd(e.v),'pos',go1('ins'));
+  if(e.t==='sell') return row(`${esc(e.who)} vendeu ${nm}`,[esc(insRole(e)),'sem plano',e.share==null?'':`${pct(e.share)} do que tinha`],usd(e.v),'neg',go1('ins'));
+  if(e.t==='five') return row(`${esc(Fundos.title(e.who))} passou os 5% de ${nm}`,[e.kind==='D'?'Pode querer influenciar':'Investimento passivo'],numFmt(e.pct,1)+'%','pos',go1('big'));
+  const [did,all]=NOVK[e.m]; return row(`${esc(e.fund)} ${did} ${nm}`,[`Carteira do ${quarterOf(e.period)}`],all||chg(e.chg),e.m==='new'||e.m==='up'?'pos':'neg',opn('fundo',e.cik));
+}
+function vNov(){
+  const R=S.nov; setTimeout(()=>loadNov(),0); if(!R||R.wait) return '<div class="card">A ver as novidades…</div>'; if(R.need) return secNeed(R);
+  const F=S.nvF||'all', A=R.items||[], L=A.filter(e=>F==='all'||(F==='ins')===(e.t==='buy'||e.t==='sell')), n=S.nvN||40;
+  const note=R.left?`<div class="warn">${R.seen<R.total?`Primeira leitura: já li ${R.seen} de ${R.total} empresas. Pode demorar vários minutos. Continua no servidor, mesmo que feches a página.`:'A ver se há declarações novas…'}</div>`:'';
+  return note+`${R.err?`<div class="warn">${esc(R.err)}. <button type="button" class="lk" id="fagain">Tentar outra vez</button></div>`:''}<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Novidades nas tuas empresas</h2>${seg('O que mostrar',[['all','Tudo'],['ins','Insiders'],['big','Investidores']],F,'nvf')}</div>${L.slice(0,n).map(novRow).join('')||`<div class="mut">${!R.total&&!R.err?'Não tens nem segues empresas cotadas nos EUA. Só essas têm estas declarações.':R.left?'Ainda não há nada para mostrar.':'Sem novidades nos últimos 6 meses.'}</div>`}${L.length>n?`<button type="button" class="b" id="nvmore" style="margin-top:10px">Mostrar mais (${L.length-n})</button>`:''}</div>
+  <p class="mut" style="font-size:12px">Dos últimos 6 meses, para as empresas cotadas nos EUA que tens ou segues: compras de insiders em bolsa, vendas sem plano a partir de 1 M US$, quem passou os 5% e o que mudaram os investidores que segues. A data é a da entrega à SEC. São factos, não uma recomendação. Podes receber avisos disto em <button type="button" class="lk" ${opn('go','def/avisos')}>Definições › Avisos</button>.</p>`;
+}
+// Ferramentas › Insiders e fundos: as novidades, os investidores que sigo, sugestões e procura
+const vFund=D=>`<div class="fbar">${seg('Insiders e fundos',[['nov','Nas tuas empresas'],['inv','Investidores']],S.fTab==='inv'?'inv':'nov','fsub')}</div>`+(S.fTab==='inv'?vFundos(D):vNov());
 function vFundos(D){
   const own=seguidos(), key=mineKey(D), F=S.fnds&&S.fnds.key===key?S.fnds.R:null; if(own.length&&!F) setTimeout(()=>loadFnds(key),0);
   if(F&&F.need) return secNeed(F); const by=new Map(((F&&F.funds)||[]).map(f=>[f.cik,f])), Q=S.fRes, has=c=>own.some(x=>x.cik===c), sug=Fundos.KNOWN.filter(k=>!has(k[0]));
@@ -2299,10 +2326,11 @@ function vFundo(D,cik){
 function bindFundos(on){
   const keep=()=>{ const y=scrollY; render(); scrollTo(0,y); };
   on('.acs','click',e=>{ S.acSec=e.currentTarget.dataset.v; keep(); });
-  on('.fseg','click',async e=>{ const c=+e.currentTarget.dataset.c, L=seguidos(); S.settings.fundos=L.some(x=>x.cik===c)?L.filter(x=>x.cik!==c):[...L,{cik:c,name:e.currentTarget.dataset.n}]; if(S.settings.fundos.length>40){ S.settings.fundos=L; return toast('Podes seguir até 40 investidores'); } S.fnds=null; S.big={}; await saveSettings(); keep(); });
+  on('.fseg','click',async e=>{ const c=+e.currentTarget.dataset.c, L=seguidos(); S.settings.fundos=L.some(x=>x.cik===c)?L.filter(x=>x.cik!==c):[...L,{cik:c,name:e.currentTarget.dataset.n}]; if(S.settings.fundos.length>40){ S.settings.fundos=L; return toast('Podes seguir até 40 investidores'); } S.fnds=S.nov=null; S.big={}; await saveSettings(); keep(); });
   on('#invq','input',e=>{ S.fQ=e.target.value; });
   on('#invform','submit',async e=>{ e.preventDefault(); const q=S.fQ=$('#invq').value.trim(); if(q.length<2) return toast('Escreve pelo menos duas letras'); const X=S.fRes={busy:true}; keep(); let r; try{ r=await api('funds/search?q='+encodeURIComponent(q)); }catch(x){ r={err:x.message}; } if(S.fRes!==X) return; S.fRes=r; if(S.tab==='invs'&&S.sec.invs==='fund') keep(); });
-  on('#fagain','click',()=>{ S.fnds=null; S.fnd={}; render(); });
+  on('#fagain','click',()=>{ S.fnds=S.nov=null; S.fnd={}; render(); });
+  on('.fsub','click',e=>{ S.fTab=e.currentTarget.dataset.v; keep(); }); on('.nvf','click',e=>{ S.nvF=e.currentTarget.dataset.v; S.nvN=0; keep(); }); on('#nvmore','click',()=>{ S.nvN=(S.nvN||40)+60; keep(); });
   on('.invmode','click',e=>{ S.fMode=e.currentTarget.dataset.v; S.fN=0; keep(); }); on('#fmore','click',()=>{ S.fN=(S.fN||30)+60; keep(); });
   on('#topgo','click',async e=>{ const k=e.currentTarget.dataset.k; S.topBusy=k; keep(); let r; try{ r=await api('company/holders?symbol='+encodeURIComponent(k)); }catch(x){ r={err:x.message}; } S.topBusy=''; const R=(S.big||{})[k]; if(R){ R.topErr=r.err||r.none||''; if(r.need) R.key=false; else if(r.list) R.top=r; } if(wShown()) keep(); });
   on('#topkey','submit',async e=>{ e.preventDefault(); S.settings.avKey=$('#topk').value.trim(); await saveSettings(); S.big={}; render(); });
@@ -2340,7 +2368,7 @@ function bindContas(on){
   on('.atab','click',e=>{ S.aTab=ATAB_PATH[e.currentTarget.dataset.v]?e.currentTarget.dataset.v:''; history.pushState(null,'',hashOf()); render(); });
   on('.finp','click',e=>{ S.finP=e.currentTarget.dataset.v; render(); }); on('.fing','click',e=>{ S.finG=e.currentTarget.dataset.v; const y=scrollY; render(); scrollTo(0,y); }); on('.finn','click',e=>{ S.finN=+e.currentTarget.dataset.v; render(); });
   on('#secagain','click',e=>{ const k=e.currentTarget.dataset.k; if(S.co) delete S.co[k]; if(S.res) delete S.res[k]; if(S.ins) delete S.ins[k]; if(S.big) delete S.big[k]; render(); });
-  on('#secform','submit',async e=>{ e.preventDefault(); const sym=e.currentTarget.dataset.sym, v=$('#secsym').value.trim().toUpperCase(); if(!/^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(v)) return toast('Escreve o símbolo que a empresa tem nos EUA'); const M={...(S.settings.secMap||{})}; if(v===sym.toUpperCase()) delete M[sym]; else M[sym]=v; S.settings.secMap=M; if(S.co) delete S.co[v]; if(S.res) delete S.res[v]; if(S.ins) delete S.ins[v]; await saveSettings(); render(); });
+  on('#secform','submit',async e=>{ e.preventDefault(); const sym=e.currentTarget.dataset.sym, v=$('#secsym').value.trim().toUpperCase(); if(!/^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(v)) return toast('Escreve o símbolo que a empresa tem nos EUA'); const M={...(S.settings.secMap||{})}; if(v===sym.toUpperCase()) delete M[sym]; else M[sym]=v; S.settings.secMap=M; if(S.co) delete S.co[v]; if(S.res) delete S.res[v]; if(S.ins) delete S.ins[v]; S.nov=null; await saveSettings(); render(); });
   on('#secclear','click',async e=>{ const M={...(S.settings.secMap||{})}; delete M[e.currentTarget.dataset.sym]; S.settings.secMap=M; await saveSettings(); render(); });
   on('#secmail','submit',async e=>{ e.preventDefault(); try{ await api('company/contact',{method:'PUT',body:{contact:$('#secct').value}}); S.co={}; S.res={}; S.ins={}; S.big={}; S.fnd={}; S.fnds=null; S.fRes=null; }catch(x){ toast(x.message); } render(); });
   document.querySelectorAll('.fint').forEach(el=>{ el.scrollLeft=el.scrollWidth; });   // os anos mais recentes à vista
@@ -3784,7 +3812,7 @@ function go(tab,sec){
 window.addEventListener('popstate',()=>{ if(fromHash()){ S.dr={m:null,cat:null,sub:null,kind:null,from:null}; closePanel(); render(); } });
 const {vValor,bindValor}=Avaliacao({S,$,esc,toast,num,today,fdate,chg,sgn,pct,seg,numFmt,money,bigN,render,saveSettings,contasGate,facts,openWatch});
 UI_IC.gear=IC.def;
-const AT=AtivosUI({S,$,esc,ico,api,toast,modal,closeModal,seg,rid,render,saveSettings,download,csvCell,eur,pct,money,chg,bigN,numFmt,fdate,today,cls,sgn,spark,facts,secSym,chartTrades,toBase,invOps,invMovs,wShown}), zonePill=AT.zonePill;
+const AT=AtivosUI({S,$,esc,ico,api,toast,modal,closeModal,seg,rid,render,saveSettings,download,csvCell,eur,pct,money,chg,bigN,numFmt,fdate,today,cls,sgn,spark,facts,secSym,chartTrades,toBase,invOps,invMovs,wShown,loadNov:()=>loadNov()}), zonePill=AT.zonePill;
 const {vCal,bindCal,openCalDay}=CalPagina({S,$,esc,ico,api,seg,eur,money,fdate,today,mLabel,MN,DOWL,low,pad2,opn,emptyBox,openPanel,dayLabel,derive,render,go,invAccs,wList});
 const {vGraf,bindGraf,ctTable,ctRows,stYear,CTABS}=SuperTabela({S,$,esc,ico,api,toast,modal,closeModal,seg,pageHead,moreMenu,rid,render,saveSettings,download,bigN,wShown,loadCompany,secSym,contasGate,accKind,invSecs,symOf,wList});
 const svgIc=k=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;

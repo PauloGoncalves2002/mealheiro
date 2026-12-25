@@ -10,6 +10,17 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.73.0 — 2026-12-25
+
+- **Novidades nas tuas empresas.** Investimentos › Ferramentas › Insiders e fundos abre agora numa lista com o que aconteceu nos últimos 6 meses nas empresas
+  cotadas nos EUA que tens ou segues: compras de insiders, vendas sem plano a partir de 1 M US$, quem passou os 5% e o que mudaram os investidores que segues.
+  Clicar abre a empresa ou o investidor. Os investidores passaram para a segunda parte da página.
+- **Avisos novos**, em Definições › Avisos: compra de um insider, vários insiders a comprar, venda grande de um insider (desligado de origem), alguém passou os 5%
+  de uma empresa e carteira nova de um investidor que segues. A primeira leitura só serve de ponto de partida e não avisa.
+- **Colunas novas em Ativos** (grupo «Acionistas»): compras de insiders e vendas sem plano em 12 meses, e quantos dos investidores que segues têm a empresa.
+- A primeira leitura demora: são muitas declarações por empresa. Corre em segundo plano no servidor, uma empresa de cada vez, e depois só se pede o que é novo.
+- **MCP:** ferramenta nova `novidades_investidores`.
+
 ## 0.72.1 — 2026-12-25
 
 - **Sino no topo da app**, em todas as páginas, com o número de avisos por ver. Ao tocar, vês os últimos e podes lembrar amanhã, calar ou marcar como vistos.

@@ -74,7 +74,7 @@
 
   // ---------- mais de 5% (13D e 13G) ----------
   // só as entregas em XML, que começaram em dezembro de 2024; as antigas são texto livre
-  F.stakes = j => recent(j, (f, i, r) => /^SCHEDULE 13[DG](\/A)?$/.test(f) && /^([\w-]+\/)?[\w-][\w.-]*\.xml$/i.test((r.primaryDocument || [])[i] || ''), (form, i, r, acc) => ({ acc, date: r.filingDate[i], doc: r.primaryDocument[i], kind: form[11] }));
+  F.stakes = j => recent(j, (f, i, r) => /^SCHEDULE 13[DG](\/A)?$/.test(f) && /^([\w-]+\/)?[\w-][\w.-]*\.xml$/i.test((r.primaryDocument || [])[i] || ''), (form, i, r, acc) => ({ acc, date: r.filingDate[i], doc: r.primaryDocument[i], kind: form[11], ...(form.endsWith('/A') ? { amend: true } : {}) }));
   // XML → { pct, q, who, more, id, event }, com a pessoa ou entidade do grupo que tem mais. false: é sobre outra empresa; null: não se percebe
   F.stake = function (xml, cik) {
     const X = String(xml || ''); if (!/<(?:\w+:)?edgarSubmission[\s>]/i.test(X)) return null; const iss = one(X, 'issuerInfo'); if (+val(iss, 'issuerCik') !== +cik) return false;
@@ -86,6 +86,13 @@
   F.holders = function (list) {
     const M = new Map(); for (const f of list.filter(x => x.s).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.acc < b.acc ? -1 : 1))) { const k = f.s.id || F.norm(f.s.who), o = M.get(k); M.set(k, { ...f.s, kind: f.kind, date: f.date, acc: f.acc, doc: f.doc, was: o ? o.pct : null }); }
     return [...M.values()].sort((a, b) => b.pct - a.pct);
+  };
+
+  // as declarações em que alguém passou a ter 5% ou mais. A primeira que se leu de cada um só conta se for original: uma correção (/A)
+  // diz que já tinha declarado antes
+  F.crossings = function (list) {
+    const M = new Map(), out = []; for (const f of list.filter(x => x.s).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.acc < b.acc ? -1 : 1))) { const k = f.s.id || F.norm(f.s.who), was = M.get(k); M.set(k, f.s.pct); if (f.s.pct >= 5 && (was == null ? !f.amend : was < 5)) out.push({ ...f.s, kind: f.kind, date: f.date, acc: f.acc, doc: f.doc }); }
+    return out;
   };
 
   // ---------- quem tem mais ações (Alpha Vantage) ----------

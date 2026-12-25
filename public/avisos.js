@@ -62,7 +62,7 @@ function AvisosUI(X){
   }
 
   // as opções de um tipo descrito pelo servidor
-  const opts=(A,t)=>(t.off==='prices'&&!A.prices?'<div class="mut">Este aviso precisa das cotações do Yahoo Finance, que estão desligadas neste servidor.</div>':'')+t.opts.map(o=>{ const k=`kinds.${t.k}.${o.k}`, v=A.cfg.kinds[t.k][o.k], n=esc(o.text);
+  const opts=(A,t)=>(t.off==='sec'&&!A.sec?'<div class="mut">Este aviso precisa do contacto que a SEC pede. Escreve-o em Investimentos › Ferramentas › Insiders e fundos.</div>':'')+(t.off==='prices'&&!A.prices?'<div class="mut">Este aviso precisa das cotações do Yahoo Finance, que estão desligadas neste servidor.</div>':'')+t.opts.map(o=>{ const k=`kinds.${t.k}.${o.k}`, v=A.cfg.kinds[t.k][o.k], n=esc(o.text);
     if(o.type==='rules') return rules(k,v);
     if(o.type==='flag') return `<label><input type="checkbox" class="alsw" data-k="${k}" ${v?'checked':''}> ${n}</label>`;
     if(o.type==='num') return `<label>${n} <input class="alnum" data-k="${k}" data-min="${o.min}" data-max="${o.max}" ${o.int?'data-int="1"':''} inputmode="decimal" value="${esc(numFmt(v,o.int?0:2))}" style="width:88px"> ${o.suf==='ccy'?esc(X.base()):o.suf||''}</label>`;
