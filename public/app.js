@@ -15,7 +15,7 @@ const KINDS = {income:'Rendimento',expense:'Despesa',transfer:'Transf. própria'
 
 // ---------- estado ----------
 const S = { qmsg:"", sel:new Set(), batches:{}, settings:{rules:[],overrides:{},prices:{},eurusd:null,cats:null,splits:{},catAlias:{},subAlias:{},catDel:[],tickers:{},quotes:{}}, db:null, base:null, dbOk:false, tab:'resumo', sec:{resumo:'geral',mov:'lista',imp:'imp',def:'look',inv:'geral',invs:'geral'}, range:'YTD', ser:{inc:true,exp:true,inv:false,bal:true}, gran:'m', det:'sub', by:'', hid:new Set(), segOpen:true, segCats:{income:[],expense:[]}, dr:{m:null,cat:null,sub:null,kind:null,from:null}, open:new Set(), sort:{k:'date',d:-1}, drLim:300, showCol:false, scrollDr:false, log:[], busy:'', split:null,
-  from:null, to:null, f:{acc:'',kind:'',cat:'',q:'',m:'',tag:''}, limit:150 };
+  from:null, to:null, f:noF(), limit:150, lastInv:false };
 
 // ---------- categorias ----------
 const SEP='\t', OUT='Outros', NOCAT='Sem categoria';
@@ -1165,7 +1165,7 @@ function vResumo(D){
   for(const mo of Object.values(D.accs)){ if(mo.src!=='moey'||!mo.months.size) continue; const ms=[...mo.months].sort(), miss=monthsBetween(ms[0],ms.at(-1)).filter(m=>!mo.months.has(m)); if(miss.length) alerts.push(['Meses em falta em '+mo.name+': '+miss.map(mLabel).join(', '),'Importar','goimp2']); }
   const topE=catTotals(tx,'expense'), totE=sum(topE,x=>x[1].t), maxE=topE[0]?topE[0][1].t||1:1, restE=topE.slice(5), restV=sum(restE,x=>x[1].t);
   const fullE=catRing(topE,'expense'), ringE=Anel.split([...topE.slice(0,5).map(([k,o])=>({id:k,name:k,v:o.t,col:fullE.tone(k).fill})),...(restV>0?[{id:'_o',name:'Outras',v:restV,last:true,col:'var(--grest)'}]:[])],'Outras',0);
-  const last=D.bank.slice().sort((a,b)=>b.date.localeCompare(a.date)||(b.order||0)-(a.order||0)).slice(0,8);
+  const hasInv=D.bank.some(t=>t.broker), last=D.bank.filter(t=>S.lastInv||!t.broker).sort((a,b)=>b.date.localeCompare(a.date)||(b.order||0)-(a.order||0)).slice(0,8);
   // com as subscrições ligadas, os próximos pagamentos vêm delas
   const subs=SB.status(S.settings).ok, rec=subs?subList(D).filter(x=>!x.ended).sort((a,b)=>a.next.localeCompare(b.next)).slice(0,6).map(x=>({name:x.name,amt:-x.amount,txt:PER_L[x.period]+', próximo a '+dayMon(x.next)})):recurring(D), iw=invAccs().map(a=>D.wallet.find(w=>w.a.id===a.id)).filter(Boolean), isecs=iw.flatMap(w=>invSecs(D,w)), iopen=isecs.filter(x=>x.open&&x.cls!=='cash');
   // o valor grande é o dos Investimentos na barra lateral, com ou sem o dinheiro (o saldo parado e os ETF de mercado
@@ -1187,7 +1187,7 @@ function vResumo(D){
   <div class="cols">
    <div class="card"><div class="ch"><h2>Despesas por categoria</h2><button type="button" class="lk" data-go2="gastos">Ver tudo</button></div>
     ${topE.length?ringBox(ringE,{mid:eur(totE,0),sub:'no período',aria:'Despesas por categoria',tip:ringTip},topE.slice(0,5).map(([c,o])=>`<div class="hb" data-tip="${esc(c+': '+eur(o.t))}"><div class="hbt"><span>${esc(c)}</span><b>${eur(o.t,0)}</b></div><div class="hbb"><i style="width:${Math.max(0,o.t/maxE*100).toFixed(1)}%;${tint(ringE.tone(c))}"></i></div></div>`).join('')+(restE.length?`<div class="hb"><div class="hbt"><span>Outras (${restE.length})</span><b>${eur(restV,0)}</b></div><div class="hbb"><i style="width:${Math.max(0,Math.min(100,restV/maxE*100)).toFixed(1)}%;background:var(--grest)"></i></div></div>`:'')):'<div class="mut">Sem despesas no período.</div>'}</div>
-   <div class="card"><div class="ch"><h2>Últimos movimentos</h2><button type="button" class="lk" data-go2="mov">Ver todos</button></div>
+   <div class="card"><div class="ch"><h2>Últimos movimentos</h2>${hasInv?`<label class="linv" title="Mostrar também os movimentos das contas de investimento"><input type="checkbox" id="linv" ${S.lastInv?'checked':''}>Com investimentos</label>`:''}<button type="button" class="lk" data-go2="mov">Ver todos</button></div>
     ${last.map(t=>`<div class="lr"><span class="d">${t.date.slice(8)} ${low(MN[+t.date.slice(5,7)-1])}</span><span class="t">${esc(t.desc.slice(0,40))}<small>${esc(t.nparts&&partsOf(t).length>1?'Dividida':(t.sub||t.category||''))}</small></span><b class="${t.amount>0?'pos':''}">${t.amount>0?'+':''}${eur(t.amount)}</b></div>`).join('')||'<div class="mut">Sem movimentos.</div>'}</div>
   </div>
   <div class="cols">
@@ -1210,10 +1210,12 @@ function chartOpts(SG){
 function emptyState(){
   return emptyBox('Ainda sem movimentos','Importa os extratos do teu banco ou da corretora. Há formatos incluídos (DEGIRO, Crédito Agrícola, Moey, Caixa Geral de Depósitos) e podes criar o teu para qualquer CSV ou Excel.','<button class="b pri" id="goimp">Importar extratos</button>');
 }
-// movimentos com os filtros do ecrã Movimentos (conta, tipo, categoria, mês, pesquisa)
+// filtros do ecrã Movimentos (conta, tipo, categoria, mês, etiqueta, pesquisa): cada um é a lista dos valores escolhidos, vazia para todos.
+// Dentro de um filtro basta acertar num valor; os filtros somam-se
+function noF(){ return {acc:[],kind:[],cat:[],q:'',m:[],tag:[]}; }
 function movFiltered(D){
-  const f=S.f, hit=t=>partsOf(t).some(p=>p.category===f.cat);
-  return D.bank.filter(t=>(!f.acc||t.account===f.acc)&&(!f.kind||t.kind===f.kind)&&(!f.cat||hit(t))&&(!f.m||t.date.startsWith(f.m))&&(!f.tag||tagHit(t,f.tag))&&(!f.q||([t.desc,t.counterparty,t.memo,t.category,t.sub,...(PT?[]:[t.category,t.sub].map(Nome)),...allTags(t).map(x=>x.t.name),Notas.search(S.settings,t.id)].filter(Boolean).join(' ')).toLowerCase().includes(f.q.toLowerCase())));
+  const f=S.f, any=(L,fn)=>!L.length||L.some(fn);
+  return D.bank.filter(t=>any(f.acc,v=>t.account===v)&&any(f.kind,v=>t.kind===v)&&any(f.cat,v=>partsOf(t).some(p=>p.category===v))&&any(f.m,v=>t.date.startsWith(v))&&any(f.tag,v=>tagHit(t,v))&&(!f.q||([t.desc,t.counterparty,t.memo,t.category,t.sub,...(PT?[]:[t.category,t.sub].map(Nome)),...allTags(t).map(x=>x.t.name),Notas.search(S.settings,t.id)].filter(Boolean).join(' ')).toLowerCase().includes(f.q.toLowerCase())));
 }
 // tabela limpa para exportar, com uma coluna por grupo de etiquetas: uma linha por movimento (ou por parte, se estiver dividido), da mais antiga para a mais recente
 const expHead=()=>['Data','Conta','Descrição','Notas','Categoria','Subcategoria','Tipo','Valor (€)',...TG.groups(S.settings).map(g=>g.name)];
@@ -1229,7 +1231,7 @@ function exportRows(D){
   return out;
 }
 const csvCell=v=>{ if(typeof v==='number') return String(v).replace('.',','); v=String(v==null?'':v); return /[;"\n\r]/.test(v)||/^\s|\s$/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; };
-const expName=ext=>{ const f=S.f; return 'movimentos-'+(f.m||new Date().toISOString().slice(0,10))+(f.acc?'-'+f.acc.replace(/[^\w-]+/g,'_'):'')+'.'+ext; };
+const expName=ext=>{ const f=S.f; return 'movimentos-'+(f.m.length===1?f.m[0]:new Date().toISOString().slice(0,10))+(f.acc.length>3?`-${f.acc.length}-contas`:f.acc.map(n=>'-'+n.replace(/[^\w-]+/g,'_')).join(''))+'.'+ext; };
 async function exportMov(D,kind){
   const rows=exportRows(D); if(!rows.length) return toast('Não há movimentos para exportar com estes filtros');
   if(kind==='csv') return download(expName('csv'),'\ufeff'+[expHead(),...rows].map(r=>r.map(csvCell).join(';')).join('\r\n'),'text/csv;charset=utf-8');
@@ -1253,14 +1255,18 @@ const dayLabel=s=>{ const d=pD(s), y=s.slice(0,4); return DOWL[d.getDay()]+', '+
 function fpill(k,label,cur,opts,extra){ const on=cur!=='';
   return `<details class="dd fpill${on?' on':''}"><summary class="b pp">${on?`${label}: <b>${esc((opts.find(o=>o[0]===cur)||[0,cur])[1])}</b>`:label} ${ico('down')}</summary><div class="menu" role="menu">
    ${extra||''}<button type="button" class="fpick" data-f="${k}" data-v="">Todas</button>${opts.map(([v,l])=>`<button type="button" class="fpick${v===cur?' on':''}" data-f="${k}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div></details>`; }
+// o mesmo, para escolher vários valores: o menu fica aberto enquanto se escolhe
+function fmulti(k,label,cur,opts){ const on=cur.length>0, nm=v=>(opts.find(o=>o[0]===v)||[0,v])[1], all=[...opts,...cur.filter(v=>!opts.some(o=>o[0]===v)).map(v=>[v,v])];
+  return `<details class="dd fpill fm${on?' on':''}" data-f="${k}"><summary class="b pp">${on?`${label}: <b>${esc(nm(cur[0]))}${cur.length>1?' +'+(cur.length-1):''}</b>`:label} ${ico('down')}</summary><div class="menu" role="group" aria-label="${label}">
+   <button type="button" class="fmall${on?'':' on'}">Todas</button>${all.map(([v,l])=>`<label class="fmo"><input type="checkbox" class="fmc" value="${esc(v)}" ${cur.includes(v)?'checked':''}><span>${esc(l)}</span></label>`).join('')}</div></details>`; }
 function vMov(D){
   if(S.sec.mov!=='lista'&&S.sec.mov!=='rever') return vOrg(S.sec.mov);
-  const f=S.f, rev=S.sec.mov==='rever', rows=movRows(D), shown=rows.slice(0,S.limit), am=f.acc&&accFind(f.acc);
-  const nRev=D.bank.filter(t=>needsReview(D,t)).length, anyF=f.acc||f.kind||f.cat||f.m||f.tag||f.q;
+  const f=S.f, rev=S.sec.mov==='rever', rows=movRows(D), shown=rows.slice(0,S.limit), am=f.acc.length===1&&accFind(f.acc[0]);
+  const nRev=D.bank.filter(t=>needsReview(D,t)).length, anyF=f.q||[f.acc,f.kind,f.cat,f.m,f.tag].some(L=>L.length);
   const accs=D.wallet.filter(w=>w.n).sort((x,y)=>x.a.name.localeCompare(y.a.name)).map(w=>[w.a.name,w.a.name]);
   const months=[...new Set(D.bank.map(t=>t.date.slice(0,7)))].sort().reverse().map(m=>[m,mLabel(m)]);
   const bar=`<div class="fbar movf"><label class="srch">${ico('search')}<input type="search" id="fq" placeholder="Pesquisar descrição, notas, categoria ou etiqueta…" value="${esc(f.q)}" aria-label="Pesquisar"></label>
-   ${fpill('acc','Conta',f.acc,accs)}${fpill('kind','Tipo',f.kind,Object.entries(KINDS))}${fpill('cat','Categoria',f.cat,catGroups().map(c=>[c.name,c.name]))}${tagFilterOpts().length?fpill('tag','Etiqueta',f.tag,tagFilterOpts()):''}${fpill('m','Mês',f.m,months.slice(0,36))}
+   ${fmulti('acc','Conta',f.acc,accs)}${fmulti('kind','Tipo',f.kind,Object.entries(KINDS))}${fmulti('cat','Categoria',f.cat,catGroups().map(c=>[c.name,c.name]))}${tagFilterOpts().length?fmulti('tag','Etiqueta',f.tag,tagFilterOpts()):''}${fmulti('m','Mês',f.m,months.slice(0,36))}
    ${anyF?'<button type="button" class="lk" id="fclr">Limpar filtros</button>':''}</div>`;
   const days=[]; let cur=null; for(const t of shown){ if(!cur||cur.d!==t.date){ cur={d:t.date,L:[]}; days.push(cur); } cur.L.push(t); }
   const row=t=>{ const a=t.acc&&accById(t.acc), nt=Notas.of(S.settings,t.id), nf=nt.files.length, sp=t.nparts&&partsOf(t).length>1;
@@ -1273,7 +1279,7 @@ function vMov(D){
    ${days.map(g=>{ const tot=sum(g.L,t=>t.amount); return `<tr class="dayh"><td colspan="2">${dayLabel(g.d)}</td><td class="ct"></td><td class="n">${tot>0?'+':''}${eur(tot)}</td></tr>${g.L.map(row).join('')}`; }).join('')}
    </tbody></table></div>${rows.length>shown.length?`<button class="b" id="more">Mostrar mais (${rows.length-shown.length})</button>`:''}`
    :rev&&!anyF?emptyBox('Está tudo revisto','Não há movimentos sem categoria nem transferências sem par.',''):emptyBox('Nenhum movimento','Nenhum movimento com estes filtros.','');
-  return pageHead(rev?'Por rever':am?esc(f.acc):'Todas as contas',{sub:rev?`${nRev} movimentos sem categoria ou transferências sem par`:am?'Só os movimentos desta conta':'',act:am?`<button class="b pri" id="faman" title="Adicionar um movimento à mão nesta conta">${ico('plus')} Movimento</button>`:'',
+  return pageHead(rev?'Por rever':am?esc(am.name):f.acc.length?`${f.acc.length} contas`:'Todas as contas',{sub:rev?`${nRev} movimentos sem categoria ou transferências sem par`:am?'Só os movimentos desta conta':'',act:am?`<button class="b pri" id="faman" title="Adicionar um movimento à mão nesta conta">${ico('plus')} Movimento</button>`:'',
     more:[{id:'exp',label:'Exportar CSV',icon:'dl'},{id:'expx',label:'Exportar Excel',icon:'dl'}]})+bar+
   `<div class="mut msum">${rows.length} movimentos · entradas ${eur(sum(rows.filter(t=>t.amount>0),t=>t.amount))} · saídas ${eur(sum(rows.filter(t=>t.amount<0),t=>t.amount))}</div>${table}
   <div class="bulkbar${S.sel.size?'':' hide'}" id="bulk" role="region" aria-label="Ações para os selecionados"><b id="bcount">${S.sel.size} selecionados</b>${catSelect('','bc',true)}<select class="bk" aria-label="Tipo"><option value="">Manter tipo</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="b pri" id="bapply">Aplicar</button>${S.settings.tagGroups.length?'<button class="b" id="btag">Etiquetar</button>':''}${rev?'<button class="b" id="bok" title="Manter a categoria e o tipo e tirar de Por rever">Está certo</button>':''}<button class="b" id="bclear">Cancelar</button></div>`;
@@ -2518,7 +2524,7 @@ async function saveAcc(id,a){
   const L=S.settings.accounts=S.settings.accounts||[], old=id?accById(id):null;
   for(const o of L) if(o.id!==a.id) o.aliases=(o.aliases||[]).filter(n=>!(a.aliases||[]).includes(n));
   if(old&&old.name!==a.name){ for(const r of S.settings.rules) for(const c of (r.conds||[])) if(c.f==='account') c.v=(c.v||[]).map(x=>x===old.name?a.name:x);
-    if(S.f.acc===old.name) S.f.acc=a.name; }
+    S.f.acc=S.f.acc.map(n=>n===old.name?a.name:n); }
   if(old) L[L.indexOf(old)]=a; else L.push(a);
   await saveSettings();
 }
@@ -2530,7 +2536,7 @@ async function deleteAcc(id,into){
     const b=S.batches[MANUAL_BATCH]; if(b&&b.rows.some(r=>r.accId===id)){ b.rows.forEach(r=>{ if(r.accId===id){ r.accId=into; r.account=t.name; } }); await saveBatch(b); } } }
   else { st.trades=(st.trades||[]).filter(x=>x.acc!==id); st.vals=(st.vals||[]).filter(x=>x.acc!==id); }
   st.accounts=st.accounts.filter(x=>x.id!==id); for(const x of st.accounts) if(x.link===id) x.link=into||undefined;
-  if(S.f.acc===a.name) S.f.acc=''; pruneAssets();
+  S.f.acc=S.f.acc.filter(n=>n!==a.name); pruneAssets();
   await saveSettings();
 }
 // ativos que já não têm operações nem valores em nenhuma conta
@@ -2982,7 +2988,7 @@ function openTagGroup(gid){
   q('#gs').addEventListener('click',async()=>{ const n=q('#gn').value.trim(), ex=n&&TG.groupByName(st,n); if(!n||(ex&&ex!==g)) return toast('Escolhe um nome novo para o grupo');
     const v={name:n,multi:q('#gm').value==='n',inList:q('#gl').value==='1',kinds:q('#gk').value}; if(g) Object.assign(g,v); else TG.addGroup(st,v); closePanel(); await saveSettings(); render(); });
   if(q('#gd')) q('#gd').addEventListener('click',async()=>{ const us=g.tags.map(x=>TG.usage(st,x.id)), m=sum(us,x=>x.movs), r=sum(us,x=>x.rules), d=sum(us,x=>x.defs);
-    if(!confirmBox(`Apagar o grupo «${g.name}» e as suas ${g.tags.length} etiquetas?`+tagUse({movs:m,rules:r,defs:d}))) return; TG.delGroup(st,g.id); if(S.by===g.id) S.by=''; S.f.tag=''; closePanel(); await saveSettings(); render(); toast('Grupo apagado'); });
+    if(!confirmBox(`Apagar o grupo «${g.name}» e as suas ${g.tags.length} etiquetas?`+tagUse({movs:m,rules:r,defs:d}))) return; TG.delGroup(st,g.id); if(S.by===g.id) S.by=''; S.f.tag=[]; closePanel(); await saveSettings(); render(); toast('Grupo apagado'); });
 }
 const tagUse=u=>u.movs||u.rules||u.defs?`\n\nEm uso em ${u.movs} movimentos (à mão ou por regra), ${u.rules} regras e ${u.defs} subcategorias. As regras que só põem etiquetas apagadas também se apagam.`:'\n\nNão está em uso.';
 function openTag(gid,tid){
@@ -2994,8 +3000,8 @@ function openTag(gid,tid){
   pb.querySelectorAll('.colb').forEach(b=>b.addEventListener('click',()=>{ col=b.dataset.k; pb.querySelectorAll('.colb').forEach(y=>{ y.classList.toggle('on',y===b); y.setAttribute('aria-pressed',y===b); }); }));
   const done=async m=>{ closePanel(); await saveSettings(); render(); if(m) toast(m); };
   q('#ts').addEventListener('click',()=>{ const n=q('#tn').value.trim(), ex=n&&TG.byName(g,n); if(!n||(ex&&ex!==x)) return toast('Nome vazio ou já existe neste grupo'); x.name=n; x.color=col; done(); });
-  q('#td').addEventListener('click',()=>{ if(!confirmBox(`Apagar a etiqueta «${x.name}»?`+tagUse(u))) return; TG.delTag(st,tid); if(S.f.tag===tid) S.f.tag=''; done('Etiqueta apagada'); });
-  if(q('#tmb')) q('#tmb').addEventListener('click',()=>{ const to=q('#tm').value; if(!confirmBox(`Juntar «${x.name}» a «${TG.name(st,to)}»?`)) return; TG.mergeTag(st,tid,to); if(S.f.tag===tid) S.f.tag=''; done('Etiquetas juntas'); });
+  q('#td').addEventListener('click',()=>{ if(!confirmBox(`Apagar a etiqueta «${x.name}»?`+tagUse(u))) return; TG.delTag(st,tid); S.f.tag=S.f.tag.filter(v=>v!==tid); done('Etiqueta apagada'); });
+  if(q('#tmb')) q('#tmb').addEventListener('click',()=>{ const to=q('#tm').value; if(!confirmBox(`Juntar «${x.name}» a «${TG.name(st,to)}»?`)) return; TG.mergeTag(st,tid,to); S.f.tag=S.f.tag.filter(v=>v!==tid); done('Etiquetas juntas'); });
 }
 // ---------- Movimentos › Regras › Por omissão: as etiquetas que cada subcategoria dá ----------
 const defGroups=c=>TG.groups(S.settings).filter(g=>g.tags.length&&(g.kinds!=='expense'||c.kind!=='income'));
@@ -3479,7 +3485,7 @@ function render(){
   if(S.pendingCls){ const n=S.pendingCls; S.pendingCls=0; if(S.pendingAcc){ logAdd(true,S.pendingAcc+' contas novas criadas (vê Património)'); S.pendingAcc=0; } saveSettings().then(()=>{ if(n) logAdd(true,n+' movimentos novos classificados pelas regras'); }); }
   // cotações diárias: vão-se buscar sozinhas quando há posições da DEGIRO novas (ou um símbolo mudou)
   if(S.dbOk&&D.inv.n&&!S.mktBusy){ const k=JSON.stringify(mktItems(D)); if(k!==S.mktKey){ S.mktKey=k; setTimeout(()=>loadMarket(derive(),false),0); } }
-  try{ localStorage.setItem('fp_ui',JSON.stringify({ser:S.ser,sort:S.sort,gran:S.gran,det:S.det,by:S.by,hid:[...S.hid],segOpen:S.segOpen})); }catch(_){}
+  try{ localStorage.setItem('fp_ui',JSON.stringify({ser:S.ser,sort:S.sort,gran:S.gran,det:S.det,by:S.by,hid:[...S.hid],segOpen:S.segOpen,lastInv:S.lastInv})); }catch(_){}
 }
 function bind(D){
   // só a página: uma janela ou painel aberto tem os seus próprios botões, e a página pode voltar a desenhar-se por trás
@@ -3510,8 +3516,8 @@ function bind(D){
     if(k){ const r6=x=>+x.toPrecision(8); for(const c of Object.keys(fx)) if(c!==nw) fx[c]={rate:r6(fx[c].rate/k),date:fx[c].date}; fx[old]={rate:r6(1/k),date:fx[nw].date}; delete fx[nw]; } else S.settings.fx={};
     S.settings.baseCcy=nw; await saveSettings(); render(); if(!k) toast('Moeda base mudada. Atualiza as cotações ou escreve os câmbios para as outras moedas.'); });
   on('.fxin','change',async e=>{ const c=e.target.dataset.c, v=num(e.target.value); S.settings.fx=S.settings.fx||{}; if(v>0) S.settings.fx[c]={rate:v,date:today()}; else delete S.settings.fx[c]; await saveSettings(); render(); });
-  on('.accsee','click',e=>{ const a=accById(accOf(e)); if(!a) return; S.f={acc:a.name,kind:'',cat:'',q:'',m:'',tag:''}; S.limit=150; go('mov','lista'); });
-  on('#faman','click',()=>{ const a=accFind(S.f.acc); if(a) openManual(a.id); });
+  on('.accsee','click',e=>{ const a=accById(accOf(e)); if(!a) return; S.f={...noF(),acc:[a.name]}; S.limit=150; go('mov','lista'); });
+  on('#faman','click',()=>{ const a=accFind(S.f.acc[0]); if(a) openManual(a.id); });
   on('.mrow','click',async e=>{ const id=e.currentTarget.closest('[data-id]').dataset.id; if(!confirm('Apagar este movimento escrito à mão?')) return; await delManual(id); render(); });
   on('#goimp','click',()=>go('imp','imp'));
   on('.sertog','click',e=>{ const k=e.currentTarget.dataset.s; S.ser[k]=!S.ser[k]; render(); reopen('.copts'); });
@@ -3519,8 +3525,8 @@ function bind(D){
   on('.det','click',e=>{ S.det=e.currentTarget.dataset.v; render(); reopen('.copts'); });
   on('#hidev','click',()=>{ S.hideV=!S.hideV; try{ localStorage.setItem('mealheiro_hide',S.hideV?'1':''); }catch(_){} applyHide(); render(); });
   on('[data-go2]','click',e=>go(e.currentTarget.dataset.go2));
-  on('.gounc','click',()=>{ S.f={acc:'',kind:'',cat:'',q:'',m:'',tag:''}; S.limit=150; go('mov','rever'); });
-  on('.gounp','click',()=>{ S.f={acc:'',kind:'transfer',cat:'',q:'',m:'',tag:''}; S.limit=150; go('mov','rever'); });
+  on('.gounc','click',()=>{ S.f=noF(); S.limit=150; go('mov','rever'); });
+  on('.gounp','click',()=>{ S.f={...noF(),kind:['transfer']}; S.limit=150; go('mov','rever'); });
   on('.gobank','click',()=>go('imp','bank')); on('.goimp2','click',()=>go('imp','imp'));
   on('.mb[data-m]','click',e=>{ const m=e.currentTarget.dataset.m; S.dr.m=S.dr.m===m?null:m; if(!S.dr.kind) S.dr.kind=S.sec.resumo==='rend'?'income':'expense'; S.dr.from='month'; S.drLim=300; S.scrollDr=true; if(!drActive()) S.dr.from=null; render(); });
   on('#segtog','click',()=>{ S.segOpen=!S.segOpen; render(); reopen('.copts'); });
@@ -3556,8 +3562,11 @@ function bind(D){
   on('#bench','change',async e=>{ const v=e.target.value.trim().toUpperCase(); if(v&&!/^[A-Z0-9.\-=^&]{1,25}$/.test(v)) return toast('Símbolo inválido'); if(v) S.settings.bench=v; else delete S.settings.bench; S.bench=null; await saveSettings(); render(); });
   on('.aloby','click',e=>{ S.aloBy=e.currentTarget.dataset.v; S.aloAll=false; render(); }); on('#aloall','click',()=>{ S.aloAll=!S.aloAll; render(); });
   on('.imode2','click',e=>{ S.invMode=e.currentTarget.dataset.v; render(); });
-  on('.fpick:not([data-f=invacc])','click',e=>{ const b=e.currentTarget; S.f[b.dataset.f]=b.dataset.v; S.limit=150; S.sel.clear(); render(); });
-  on('#fclr','click',()=>{ S.f={acc:'',kind:'',cat:'',q:'',m:'',tag:''}; S.limit=150; render(); });
+  const setF=(el,v)=>{ const k=el.closest('.fm').dataset.f, top=el.closest('.menu').scrollTop; S.f[k]=v===null?[]:S.f[k].includes(v)?S.f[k].filter(x=>x!==v):[...S.f[k],v]; S.limit=150; S.sel.clear(); render(); reopen(`.fm[data-f=${k}]`);
+    const m=$(`.fm[data-f=${k}] .menu`); if(!m) return; m.scrollTop=top; const x=v===null?m.querySelector('.fmall'):[...m.querySelectorAll('.fmc')].find(c=>c.value===v); if(x) x.focus({preventScroll:true}); };
+  on('.fmc','change',e=>setF(e.currentTarget,e.currentTarget.value)); on('.fmall','click',e=>setF(e.currentTarget,null));
+  on('#linv','change',e=>{ S.lastInv=e.currentTarget.checked; render(); const x=$('#linv'); if(x) x.focus({preventScroll:true}); });
+  on('#fclr','click',()=>{ S.f=noF(); S.limit=150; render(); });
   on('.mopen','click',e=>openMov(D,e.currentTarget.closest('tr').dataset.id));
   on('#fq','change',e=>{S.f.q=e.target.value;S.limit=150;render();}); on('#more','click',()=>{S.limit+=300;render();});
   const saveOv=async tr=>{ const id=tr.dataset.id, ic=tr.querySelector('.ic'), ik=tr.querySelector('.ik'), t=D.bank.find(x=>x.id===id); let c=t.category, s=t.sub; if(ic){ [c,s]=splitKey(ic.value); } const kind=ik?ik.value:t.kind; S.settings.overrides[id]={category:c,sub:s,kind}; await saveSettings(); render(); };
@@ -3657,7 +3666,7 @@ function bind(D){
 let uiSaveT=null;
 window.addEventListener('mealheiro-ui',e=>{ S.settings.ui=e.detail; try{ render(); }catch(_){} clearTimeout(uiSaveT); uiSaveT=setTimeout(()=>{ saveSettings(); },400); });
 window.addEventListener('mealheiro-ui-sys',()=>{ try{ render(); }catch(_){} });
-try{ const u=JSON.parse(localStorage.getItem('fp_ui')||'null'); if(u){ if(u.ser) Object.assign(S.ser,u.ser); if(u.sort&&u.sort.k) S.sort=u.sort; if(GRANW[u.gran]) S.gran=u.gran; if(['sub','cat','tot'].includes(u.det)) S.det=u.det; if(typeof u.by==='string') S.by=u.by; if(Array.isArray(u.hid)) S.hid=new Set(u.hid); if(typeof u.segOpen==='boolean') S.segOpen=u.segOpen; } }catch(_){}
+try{ const u=JSON.parse(localStorage.getItem('fp_ui')||'null'); if(u){ if(u.ser) Object.assign(S.ser,u.ser); if(u.sort&&u.sort.k) S.sort=u.sort; if(GRANW[u.gran]) S.gran=u.gran; if(['sub','cat','tot'].includes(u.det)) S.det=u.det; if(typeof u.by==='string') S.by=u.by; if(Array.isArray(u.hid)) S.hid=new Set(u.hid); if(typeof u.segOpen==='boolean') S.segOpen=u.segOpen; if(typeof u.lastInv==='boolean') S.lastInv=u.lastInv; } }catch(_){}
 if(!fromHash()) history.replaceState(null,'',hashOf());
 (async()=>{
   const safe=()=>{ try{ render(); }catch(e){ $('#main').innerHTML='<div class="warn">Erro ao desenhar a página: '+esc(e&&e.stack||e)+'</div>'; } };
