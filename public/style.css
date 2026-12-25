@@ -518,6 +518,9 @@ html[data-hide] .fin input,html[data-hide] .fval,html[data-hide] .fmsg b,html[da
 .sbr{cursor:pointer}.sbr:hover{background:var(--chip)}.card>.ch+.sbr,.card>h2+.sbs{border-top:0}
 .sbn{flex:1;min-width:0}.sbn b,.sbv b{display:block;font-weight:600}.sbn small,.sbv small{display:block;color:var(--t2);font-size:12px;margin-top:2px}
 .sbv{text-align:right;font-family:var(--font-num);flex:none}html[data-hide] .sbv,html[data-hide] .sbs small{filter:blur(7px)}
+.abs{flex-wrap:wrap}.abs .sbn{flex:1 1 300px}.abl{display:flex;justify-content:space-between;gap:12px;overflow-wrap:anywhere}.abl>:last-child{flex:none;font-family:var(--font-num)}.abs small+.abl{margin-top:6px}.abb{display:flex;gap:8px;flex-wrap:wrap}
+.abbox{border:1px solid var(--line);border-radius:10px;padding:10px 12px 4px;margin:12px 0}.abbox .abs{border-top:0;padding:6px 0}
+html[data-hide] .abl>:last-child{filter:blur(7px)}
 .tgl .mut{font-size:13px;margin-top:2px}.tgl+.srow,.tgl+.warn+.srow{margin-top:12px}
 /* ---------- orçamentos: a barra enche com o gasto e o traço (em) marca o dia de hoje ---------- */
 .orr{display:block;width:100%;border:0;border-top:1px solid var(--line);background:none;color:var(--t1);font:inherit;font-size:14px;text-align:left;padding:14px 6px;cursor:pointer;--oc:var(--s1)}

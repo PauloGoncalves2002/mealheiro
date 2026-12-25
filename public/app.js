@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-const P = window.Parsers, TG = window.Tags, SB = window.Subs, OR = window.Orc;
+const P = window.Parsers, TG = window.Tags, SB = window.Subs, OR = window.Orc, AB = window.Abates;
 const $ = (s, el=document) => el.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // valores na moeda base (EUR por omissão; muda em Património)
@@ -220,7 +220,7 @@ function migrateTransfers(st){
 // i18n:on
 function migrate(){
   const st=S.settings; TG.ensure(st); SB.ensure(st);
-  st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.offsets=st.offsets||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.yahoo=st.yahoo||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{}); migrateAccounts(st);
+  st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.offsets=st.offsets||{}; st.abNo=st.abNo||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.yahoo=st.yahoo||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{}); migrateAccounts(st);
   if(!st.cats||!st.cats.length){ st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS)); st.catsV=CATS_V; }
   if(!st.catsV) migrateIncomeCats(st);
   if(st.catsV<3) migrateExpenseCats(st);
@@ -638,7 +638,7 @@ async function apiCall(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','irs','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs','invCash','ativos','notas','budgets'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','irs','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs','invCash','ativos','notas','budgets','abNo'];
 async function initDb(){
   try{
     const st=await api('state');
@@ -1158,6 +1158,7 @@ function vResumo(D){
   const alerts=[]; const unp=D.bank.filter(t=>noPair(D,t));
   const unc=D.bank.filter(t=>t.category===OUT&&t.sub===NOCAT&&!t.manual).length;
   if(unc) alerts.push([`${unc} movimentos sem categoria`,'Rever','gounc']);
+  { const n=abSugs(D).length; if(n) alerts.push([n===1?'1 entrada parece o reembolso de uma despesa':n+' entradas parecem reembolsos de despesas','Ver','goabs']); }
   if(unp.length) alerts.push([`${unp.length} transferências próprias sem par entre contas importadas (provavelmente de/para a corretora ou de extratos em falta)`,'Ver','gounp']);
   { const n=newAlerts(); if(n.length) alerts.push([n.length===1?n[0].title+'. '+n[0].body:n.length+' avisos novos dos teus preços-alvo','Ver','goalerts']); }
   { const b=budWarn(D); if(b) alerts.push([b,'Ver','gobud']); }
@@ -1280,7 +1281,7 @@ function vMov(D){
    </tbody></table></div>${rows.length>shown.length?`<button class="b" id="more">Mostrar mais (${rows.length-shown.length})</button>`:''}`
    :rev&&!anyF?emptyBox('Está tudo revisto','Não há movimentos sem categoria nem transferências sem par.',''):emptyBox('Nenhum movimento','Nenhum movimento com estes filtros.','');
   return pageHead(rev?'Por rever':am?esc(am.name):f.acc.length?`${f.acc.length} contas`:'Todas as contas',{sub:rev?`${nRev} movimentos sem categoria ou transferências sem par`:am?'Só os movimentos desta conta':'',act:am?`<button class="b pri" id="faman" title="Adicionar um movimento à mão nesta conta">${ico('plus')} Movimento</button>`:'',
-    more:[{id:'exp',label:'Exportar CSV',icon:'dl'},{id:'expx',label:'Exportar Excel',icon:'dl'}]})+bar+
+    more:[{id:'exp',label:'Exportar CSV',icon:'dl'},{id:'expx',label:'Exportar Excel',icon:'dl'}]})+(rev&&!anyF?abCard(D):'')+bar+
   `<div class="mut msum">${rows.length} movimentos · entradas ${eur(sum(rows.filter(t=>t.amount>0),t=>t.amount))} · saídas ${eur(sum(rows.filter(t=>t.amount<0),t=>t.amount))}</div>${table}
   <div class="bulkbar${S.sel.size?'':' hide'}" id="bulk" role="region" aria-label="Ações para os selecionados"><b id="bcount">${S.sel.size} selecionados</b>${catSelect('','bc',true)}<select class="bk" aria-label="Tipo"><option value="">Manter tipo</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="b pri" id="bapply">Aplicar</button>${S.settings.tagGroups.length?'<button class="b" id="btag">Etiquetar</button>':''}${rev?'<button class="b" id="bok" title="Manter a categoria e o tipo e tirar de Por rever">Está certo</button>':''}<button class="b" id="bclear">Cancelar</button></div>`;
 }
@@ -1289,7 +1290,7 @@ function openMov(D,id){ const t=D.bank.find(x=>x.id===id); if(!t) return; const 
   const kv=(l,v)=>v?`<div class="kv"><span>${l}</span><div>${v}</div></div>`:'';
   const pb=openPanel('Movimento',`<div data-id="${esc(t.id)}" class="mdet">
    <div class="mamt ${t.amount>0?'pos':''}">${t.amount>0?'+':''}${t.ccy?money(t.amountOrig,t.ccy):eur(t.amount)}</div><div class="mdesc">${esc(t.desc)}</div>
-   ${kv('Data',dayLabel(t.date))}${kv('Conta',a?accHtml(a):esc(t.account||''))}${kv('Contraparte',esc(t.counterparty||''))}${kv('Nota do extrato',esc(t.memo||''))}${t.ccy?kv('Na moeda base',eur(t.amount)):''}${notaFields(t)}
+   ${kv('Data',dayLabel(t.date))}${kv('Conta',a?accHtml(a):esc(t.account||''))}${kv('Contraparte',esc(t.counterparty||''))}${kv('Nota do extrato',esc(t.memo||''))}${t.ccy?kv('Na moeda base',eur(t.amount)):''}${notaFields(t)}${abSugs(D).filter(x=>x.b.id===id).map(x=>`<div class="abbox"><b>Parece um reembolso</b>${abRow(x,true)}</div>`).join('')}
    ${t.offA?kv('Abate',abCells(D,t).replace(/^<td[^>]*>|<\/td>$/g,'')):`<label class="fl">Categoria${t.nparts&&partsOf(t).length>1?`<div><button class="b spl">${ico('scissors')} Dividida em ${t.nparts}: editar</button></div>`:catSelect(t.category+SEP+t.sub,'ic')}</label>
    <label class="fl">Tipo<select class="ik">${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${t.kind===k?'selected':''}>${v}</option>`).join('')}</select></label>${t.offAmt?abNote(D,t):''}${tagFields(t)}`}
    <div class="row" style="margin-top:14px">${can&&!t.nparts?`<button class="b spl">${ico('scissors')} Dividir por categorias</button>`:''}${t.amount>0&&!t.offA&&(t.kind==='income'||t.kind==='pass')?`<button class="b abat" title="Este dinheiro é um reembolso de terceiros: desconta-o de uma despesa">Abater numa despesa</button>`:''}${t.src==='manual'?`<button class="b dng mrow">${ico('trash')} Apagar</button>`:''}</div></div>`);
@@ -1297,6 +1298,7 @@ function openMov(D,id){ const t=D.bank.find(x=>x.id===id); if(!t) return; const 
   bindTagFields(pb,t); bindNotas(pb,t); if(q('.ic')) q('.ic').addEventListener('change',save); if(q('.ik')) q('.ik').addEventListener('change',save);
   pb.querySelectorAll('.spl').forEach(b=>b.addEventListener('click',()=>{ closePanel(); openSplit(D,id); }));
   if(q('.abat')) q('.abat').addEventListener('click',()=>{ closePanel(); openAbate(D,id); });
+  bindAbSug(pb,true);
   if(q('.abundo')) q('.abundo').addEventListener('click',()=>{ closePanel(); undoAbate(id); });
   if(q('.mrow')) q('.mrow').addEventListener('click',async()=>{ if(!confirm('Apagar este movimento escrito à mão?')) return; closePanel(); await delManual(id); render(); });
 }
@@ -2678,7 +2680,7 @@ async function addManual(a,row,cat,kind){
   await saveBatch(b); await saveSettings();
 }
 async function delManual(id){
-  const b=S.batches[MANUAL_BATCH]; if(!b) return; b.rows=b.rows.filter(r=>r.id!==id); delete S.settings.overrides[id]; delete S.settings.splits[id]; delete S.settings.offsets[id]; TG.forget(S.settings,id); const files=Notas.forget(S.settings,id); for(const [k,v] of Object.entries(S.settings.offsets)) if(v===id||(v&&v.a===id)) delete S.settings.offsets[k]; S.sel.delete(id);
+  const b=S.batches[MANUAL_BATCH]; if(!b) return; b.rows=b.rows.filter(r=>r.id!==id); delete S.settings.overrides[id]; delete S.settings.splits[id]; delete S.settings.offsets[id]; delete S.settings.abNo[id]; TG.forget(S.settings,id); const files=Notas.forget(S.settings,id); for(const [k,v] of Object.entries(S.settings.offsets)) if(v===id||(v&&v.a===id)) delete S.settings.offsets[k]; S.sel.delete(id);
   if(b.rows.length){ const ds=b.rows.map(r=>r.date).sort(); b.from=ds[0]; b.to=ds.at(-1); b.count=b.rows.length; await saveBatch(b); } else await delBatch(MANUAL_BATCH);
   if(await saveSettings()) delFiles(files);
 }
@@ -3352,11 +3354,11 @@ function abCells(D,t){ const a=D.bank.find(x=>x.id===t.offA);
   return `<td colspan="2"><span class="pill">Abate</span> <span class="mut" style="font-size:13px">de ${a?abShort(a)+' ('+eur(a.amount)+')':'despesa'}</span> <button class="b abundo" title="Desfazer o abate: este movimento volta ao que era e a despesa fica outra vez inteira">Desfazer</button></td>`; }
 function abNote(D,t){ const bs=(t.offBy||[]).map(id=>D.bank.find(x=>x.id===id)).filter(Boolean);
   return `<div class="mut" style="font-size:12px;margin-top:2px" title="${esc(bs.map(b=>fdate(b.date)+' '+(b.desc||'')+' '+eur(b.amount)).join('\n'))}">Abatida: ${eur(ownCents(t)/100)} despesa + ${eur(t.offAmt)} de terceiros</div>`; }
-function openAbate(D,id){ const b=D.bank.find(x=>x.id===id); if(!b||b.amount<=0) return; S.abate={id,q:''}; renderAbate(); }
+function openAbate(D,id){ const b=D.bank.find(x=>x.id===id); if(!b||b.amount<=0) return; const x=abSugs(D).find(x=>x.b.id===id); S.abate={id,q:'',sug:x&&x.a.id}; renderAbate(); }
 function abCands(D){ const sp=S.abate, b=D.bank.find(x=>x.id===sp.id); if(!b) return [];
   const need=Math.round(b.amount*100), q=sp.q.trim().toLowerCase(), dt=x=>Math.abs(Date.parse(x.date)-Date.parse(b.date));
   return D.bank.filter(a=>a.kind==='expense'&&a.amount<0&&offCap(a)>=need&&(!q||[a.desc,a.counterparty,a.memo,a.account,a.category,a.sub,a.amount.toFixed(2).replace('.',',')].filter(Boolean).join(' ').toLowerCase().includes(q)))
-    .sort((x,y)=>dt(x)-dt(y)).slice(0,40); }
+    .sort((x,y)=>(y.id===sp.sug)-(x.id===sp.sug)||dt(x)-dt(y)).slice(0,40); }
 function renderAbate(){
   document.querySelectorAll('.modal').forEach(m=>m.remove()); const sp=S.abate; if(!sp) return;
   const D=derive(), b=D.bank.find(x=>x.id===sp.id); if(!b){ S.abate=null; return; }
@@ -3366,7 +3368,7 @@ function renderAbate(){
    <div class="mut" style="margin-bottom:8px">${abShort(b)} · <b class="pos">${eur(b.amount)}</b><br>Escolhe a despesa que este dinheiro reembolsa. Esta entrada passa para <b>${esc(label(AB_CAT[0],AB_CAT[1]))}</b> e a despesa fica dividida: o que pagaste por ti continua na categoria dela e ${eur(b.amount)} vão para a parte ${esc(label(AB_CAT[0],AB_CAT[1]))} (fluxo de terceiros, fora das despesas). Vês e mudas a divisão com ${ico('scissors')} e podes desfazer depois.</div>
    <input type="search" id="abq" placeholder="Pesquisar despesa (descrição, conta, valor)…" value="${esc(sp.q)}" style="width:100%;margin-bottom:8px">
    <div class="tw"><table><tbody>${L.map(a=>{
-     return `<tr data-id="${esc(a.id)}"><td>${fdate(a.date)}</td><td title="${esc(a.account)}">${esc((a.desc||'').slice(0,38))}<div class="mut" style="font-size:12px">${esc(label(a.category,a.sub))}${a.offAmt?' · já abatida em '+eur(a.offAmt):''}</div></td><td class="n neg">${eur(a.amount)}</td><td class="n mut" title="Despesa que fica depois do abate">→ ${eur(net(a))}</td><td><button class="b pri abpick">Escolher</button></td></tr>`; }).join('')||`<tr><td class="mut">Nenhuma despesa de ${eur(b.amount)} ou mais${sp.q?' com esta pesquisa':''}.</td></tr>`}</tbody></table></div>
+     return `<tr data-id="${esc(a.id)}"><td>${fdate(a.date)}</td><td title="${esc(a.account)}">${esc((a.desc||'').slice(0,38))}<div class="mut" style="font-size:12px">${esc(label(a.category,a.sub))}${a.offAmt?' · já abatida em '+eur(a.offAmt):''}${a.id===sp.sug?' <span class="pill">Sugerida</span>':''}</div></td><td class="n neg">${eur(a.amount)}</td><td class="n mut" title="Despesa que fica depois do abate">→ ${eur(net(a))}</td><td><button class="b pri abpick">Escolher</button></td></tr>`; }).join('')||`<tr><td class="mut">Nenhuma despesa de ${eur(b.amount)} ou mais${sp.q?' com esta pesquisa':''}.</td></tr>`}</tbody></table></div>
    <div class="mut" style="font-size:12px;margin:6px 0">As despesas mais próximas da data da entrada aparecem primeiro.</div>
    <div class="row" style="margin-top:8px"><button class="b" id="abcancel">Cancelar</button></div></div>`;
   document.body.appendChild(m);
@@ -3374,7 +3376,27 @@ function renderAbate(){
   qi.addEventListener('input',e=>{ sp.q=e.target.value; renderAbate(); });
   m.querySelector('#abcancel').onclick=()=>{ S.abate=null; renderAbate(); };
   m.querySelectorAll('.abpick').forEach(el=>el.addEventListener('click',async ev=>{ const aid=ev.target.closest('tr').dataset.id, a=D.bank.find(x=>x.id===aid);
-    if(a) abApply(b,a); S.abate=null; renderAbate(); await saveSettings(); render(); toast('Abatido: '+eur(b.amount)+' descontados de '+(a?(a.desc||'').slice(0,30):'despesa')); }));
+    S.abate=null; renderAbate(); if(a) await abDo(b,a); }));
+}
+async function abDo(b,a){ abApply(b,a); await saveSettings(); render(); toast('Abatido: '+eur(b.amount)+' descontados de '+((a.desc||'').slice(0,30)||'despesa')); }
+// ---------- abates sugeridos (contas em abates.js) ----------
+// só as entradas do último ano: as mais antigas já ninguém se lembra a que despesa pertencem
+function abSugs(D){
+  if(D.abS) return D.abS; const y=pD(today()); y.setFullYear(y.getFullYear()-1);
+  const third=t=>t.nparts?Math.round(-sum(partsOf(t).filter(p=>neutralKind(p.category,p.sub)==='pass'),p=>p.amount)*100):0;
+  return D.abS=AB.suggest(D.bank,{own:ownCents,third,note:t=>Notas.of(S.settings,t.id).text,skip:S.settings.abNo,from:isoD(y)});
+}
+const abWhy=x=>x.why==='store'?'devolução da mesma loja':x.why==='same'?'o mesmo valor':x.why==='note'?'a tua nota fala desta loja':x.n===2?'metade do valor':`uma de ${x.n} partes iguais`;
+// uma sugestão: a entrada, a despesa, porque se juntam e os três botões. inMov: dentro do detalhe da própria entrada
+const abRow=(x,inMov)=>`<div class="sbs abs" data-b="${esc(x.b.id)}" data-a="${esc(x.a.id)}"><span class="sbn">${inMov?'':`<span class="abl" ${opn('mov',x.b.id)}><b>${esc((x.b.counterparty||x.b.desc||'').slice(0,46))}</b><b class="pos">+${eur(x.b.amount)}</b></span><small>${dayMon(x.b.date)}${x.b.account?' · '+esc(x.b.account):''}</small>`}
+   <span class="abl" ${opn('mov',x.a.id)}><span>${esc((x.a.desc||'').slice(0,46))}</span><span>${eur(x.a.amount)}</span></span><small>${dayMon(x.a.date)} · ${abWhy(x)} · ficas com ${eur(ownCents(x.a)/100-x.b.amount)} de despesa</small></span>
+   <span class="abb"><button type="button" class="b pri abok">Abater</button><button type="button" class="b abot">Outra despesa</button><button type="button" class="b abno">Ignorar</button></span></div>`;
+function abCard(D){ const L=abSugs(D); return L.length?`<div class="card"><h2>Parecem reembolsos</h2><div class="mut" style="font-size:13px;margin-bottom:6px">Dinheiro que recebeste e a despesa que parece pagar. Ao abateres, a despesa desce para o que ficou por tua conta e a entrada fica fora dos rendimentos. Nada muda sem confirmares, e podes desfazer no movimento.</div>${L.map(x=>abRow(x)).join('')}</div>`:''; }
+function bindAbSug(el,panel){
+  const on=(c,f)=>el.querySelectorAll('.abs '+c).forEach(b=>(panel||!b.closest('#panel'))&&b.addEventListener('click',e=>{ const {b:bid,a:aid}=e.currentTarget.closest('.abs').dataset; if(panel) closePanel(); f(derive(),bid,aid); }));
+  on('.abok',async(D,bid,aid)=>{ const x=abSugs(D).find(x=>x.b.id===bid&&x.a.id===aid); if(x) await abDo(x.b,x.a); else render(); });
+  on('.abot',(D,bid)=>openAbate(D,bid));
+  on('.abno',async(D,bid)=>{ S.settings.abNo[bid]=1; await saveSettings(); render(); toast('Ignorada. Podes sempre abater a partir do movimento.'); });
 }
 async function undoAbate(id){ if(!S.settings.offsets[id]) return; abRevert(id,derive().bank); await saveSettings(); render(); toast('Abate desfeito'); }
 // ---------- render / eventos ----------
@@ -3579,6 +3601,7 @@ function bind(D){
   on('#hidev','click',()=>{ S.hideV=!S.hideV; try{ localStorage.setItem('mealheiro_hide',S.hideV?'1':''); }catch(_){} applyHide(); render(); });
   on('[data-go2]','click',e=>go(e.currentTarget.dataset.go2));
   on('.gounc','click',()=>{ S.f=noF(); S.limit=150; go('mov','rever'); });
+  on('.goabs','click',()=>{ S.f=noF(); S.limit=150; go('mov','rever'); });
   on('.gounp','click',()=>{ S.f={...noF(),kind:['transfer']}; S.limit=150; go('mov','rever'); });
   on('.gobank','click',()=>go('imp','bank')); on('.goimp2','click',()=>go('imp','imp'));
   on('.mb[data-m]','click',e=>{ const m=e.currentTarget.dataset.m; S.dr.m=S.dr.m===m?null:m; if(!S.dr.kind) S.dr.kind=S.sec.resumo==='rend'?'income':'expense'; S.dr.from='month'; S.drLim=300; S.scrollDr=true; if(!drActive()) S.dr.from=null; render(); });
@@ -3634,6 +3657,7 @@ function bind(D){
   on('#bapply','click',async()=>{ if(!S.sel.size) return toast('Seleciona primeiro alguns movimentos'); const v=$('.bc').value, k=$('.bk').value; if(!v&&!k) return toast('Escolhe uma categoria e/ou um tipo');
     const byId=new Map(D.bank.map(t=>[t.id,t])); let n=0; for(const id of S.sel){ const t=byId.get(id); if(!t) continue; let c=t.category,s=t.sub; if(v) [c,s]=splitKey(v); S.settings.overrides[id]={category:c,sub:s,kind:k||t.kind}; n++; }
     S.sel.clear(); await saveSettings(); render(); toast(n+' movimentos atualizados'); });
+  bindAbSug(document);
   on('.spl','click',e=>openSplit(D,e.target.closest('tr').dataset.id));
   on('.abat','click',e=>openAbate(D,e.target.closest('tr').dataset.id)); on('.abundo','click',e=>undoAbate(e.target.closest('tr').dataset.id));
   on('#exp','click',()=>exportMov(D,'csv')); on('#expx','click',async()=>{ try{ await exportMov(D,'xlsx'); }catch(e){ toast('Erro: '+e.message); } });
