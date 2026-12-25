@@ -16,13 +16,14 @@ const Goals = require('../public/objetivos.js');
 const Notas = require('../public/notas.js');
 const Invest = require('../public/invest.js');
 const Fund = require('../public/fund.js');
+const Insiders = require('../public/insiders.js');
 const Fire = require('../public/fire.js');
 const Irs = require('../public/irs.js');
 const Widget = require('./widget.js');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MANUAL_BATCH = 'b_manual';
-const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'irs', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs', 'invCash', 'ativos', 'notas', 'budgets', 'goals'];
+const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'irs', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs', 'invCash', 'ativos', 'notas', 'budgets', 'goals', 'ruleSug', 'abNo'];
 
 class ToolError extends Error {}
 const fail = (msg) => { throw new ToolError(msg); };
@@ -124,6 +125,9 @@ const TOOLS = [
   { name: 'resultados_empresa', ro: true, title: 'Ver os resultados e a transcrição de um trimestre',
     description: 'Documentos que uma empresa cotada nos EUA entregou à SEC quando apresentou resultados (comunicado, carta aos acionistas, slides, quando os entrega) e a transcrição da conferência com analistas. Sem trimestre, lista os trimestres disponíveis. A transcrição vem da Alpha Vantage com a chave do utilizador (25 pedidos por dia no plano grátis); as já lidas ficam guardadas e não gastam pedidos.',
     inputSchema: S.obj({ simbolo: S.str('Símbolo nos EUA (ex.: AAPL, GOOG).'), trimestre: S.str('Ano fiscal e trimestre, ex.: "2026Q3". Vazio = lista dos trimestres.'), transcricao: S.bool('Incluir o texto da conferência, que é longo (por omissão não).') }, ['simbolo']) },
+  { name: 'insiders_empresa', ro: true, title: 'Ver as transações de insiders de uma empresa',
+    description: 'Compras e vendas de ações por administradores, diretores e donos de mais de 10% de uma empresa cotada nos EUA, do último ano (declarações Form 4 entregues à SEC): totais comprados e vendidos em bolsa, vendas sem plano marcado com antecedência (10b5-1) e a lista, da mais recente para a mais antiga, com o cargo, o preço médio e a parte do que a pessoa tinha. Empresas europeias não costumam ter. Na primeira vez que se lê uma empresa pode demorar e vir incompleto: vê «por_ler» e chama outra vez.',
+    inputSchema: S.obj({ simbolo: S.str('Símbolo nos EUA (ex.: AAPL, GOOG).'), meses: S.num('Quantos meses para trás, de 1 a 12 (por omissão 12).'), tudo: S.bool('Incluir também ações atribuídas, opções, impostos e ofertas, que não são decisões de mercado (por omissão não).'), limite: S.num('Máximo de transações na lista (por omissão 50, no máximo 300).') }, ['simbolo']) },
   { name: 'juntar_pdf_resultados', title: 'Juntar um PDF oficial aos resultados de uma empresa',
     description: 'Guarda no servidor um PDF oficial de um trimestre (transcrição da conferência, slides, carta aos acionistas ou comunicado), que passa a abrir na aba Resultados da empresa. Procura primeiro a ligação direta para o PDF no site de investidores da própria empresa e confirma que é do trimestre certo; não uses cópias de sites de terceiros. Com remover, tira da lista o documento com esse id (os ids vêm em resultados_empresa).',
     inputSchema: S.obj({ simbolo: S.str('Símbolo nos EUA (ex.: META).'), trimestre: S.str('Ano fiscal e trimestre, ex.: "2026Q3".'), tipo: { type: 'string', enum: ['transcricao', 'slides', 'carta', 'comunicado', 'outro'] }, endereco: S.str('Ligação https direta para o PDF.'), remover: S.str('Id do documento a tirar.') }, ['simbolo']) },
@@ -526,6 +530,15 @@ function create(ctx) {
       if (a.transcricao) { try { o.transcricao = (await ctx.calls().transcript(u.id, await ctx.avKeyOf(u), R.ticker, q)).parts.map(p => `${p.who}${p.role ? ` (${p.role})` : ''}: ${p.text}`).join('\n\n'); } catch (e) { if (!e.status) throw e; o.transcricao = null; o.nota = e.need ? 'Falta a chave da Alpha Vantage: o utilizador escreve-a na app, em Definições › Cotações.' : e.message; } }
       return o;
     } catch (e) { if (!e.status) throw e; fail(e.need ? 'Falta o contacto que a SEC pede: o administrador escreve-o na app, em Investimentos › Ativos › (uma empresa) › Resultados' : e.message); }
+  };
+  H.insiders_empresa = async (u, a) => {
+    const C = ctx.sec && ctx.sec(); if (!C) fail('As contas das empresas estão desligadas neste servidor (SEC=off)');
+    let R; try { R = await C.insiders(a.simbolo, 40e3); } catch (e) { if (!e.status) throw e; fail(e.need ? 'Falta o contacto que a SEC pede: o administrador escreve-o na app, em Investimentos › Ativos › (uma empresa) › Acionistas' : e.message); }
+    const M = ctx.market && ctx.market(); let it = {}; if (M) { try { it = (await M.watch({ items: [{ symbol: R.ticker }] })).items[R.ticker] || {}; } catch (_) { /* sem desdobramentos nem preço */ } }
+    const m = Math.max(1, Math.min(12, Math.round(+a.meses) || 12)), from = Insiders.since(new Date().toISOString().slice(0, 10), m), all = Insiders.adjust(R.tx, it.splits).filter(t => t.date >= from), L = a.tudo ? all : all.filter(Insiders.market), T = Insiders.totals(all), n = Math.max(1, Math.min(300, Math.round(+a.limite) || 50)), r0 = v => v == null ? null : Math.round(v), tot = x => ({ transacoes: x.n, pessoas: x.who, valor: r0(x.v) });
+    return { empresa: R.name, simbolo: R.ticker, desde: from, moeda: 'USD', compras_em_bolsa: tot(T.buy), vendas_em_bolsa: tot(T.sell), vendas_sem_plano: tot(T.free), por_ler: R.left, total_na_lista: L.length,
+      transacoes: L.slice(0, n).map(t => ({ data: t.date, entregue: t.filed, quem: t.who, cargo: Insiders.ROLES[t.role] || t.role, tipo: Insiders.KINDS[t.k], sentido: t.up ? 'recebeu' : 'entregou', ...(Insiders.market(t) ? { planeada: t.plan } : {}), acoes: r0(t.q), preco_medio: t.p == null ? null : Math.round(t.p * 100) / 100, valor: r0(Insiders.value(t)), acoes_com_que_ficou: r0(t.after), ...(Insiders.market(t) ? { parte_do_que_tinha_pct: Insiders.share(t) == null ? null : Math.round(Insiders.share(t) * 1e3) / 10 } : {}), declaracao: Insiders.link(R.cik, t) })),
+      notas: [R.left ? `Faltam ler ${R.left} declarações: os totais estão incompletos.` : '', R.bad ? `${R.bad} declarações não se conseguiram ler.` : '', R.stale ? 'A SEC não respondeu: são as últimas declarações guardadas.' : '', !R.read && !R.left ? 'Sem declarações no último ano.' : ''].filter(Boolean).join(' ') };
   };
   const PDF_KIND = { call: 'transcricao', slides: 'slides', letter: 'carta', release: 'comunicado', other: 'outro' };
   H.juntar_pdf_resultados = async (u, a) => {

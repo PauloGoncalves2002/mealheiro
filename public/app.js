@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-const P = window.Parsers, TG = window.Tags, SB = window.Subs, OR = window.Orc, GL = window.Goals;
+const P = window.Parsers, TG = window.Tags, SB = window.Subs, OR = window.Orc, GL = window.Goals, AB = window.Abates;
 const $ = (s, el=document) => el.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // valores na moeda base (EUR por omissão; muda em Património)
@@ -219,8 +219,8 @@ function migrateTransfers(st){
 }
 // i18n:on
 function migrate(){
-  const st=S.settings; TG.ensure(st); SB.ensure(st);
-  st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.offsets=st.offsets||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.yahoo=st.yahoo||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{}); migrateAccounts(st);
+  const st=S.settings; TG.ensure(st); SB.ensure(st); Sugerir.ensure(st);
+  st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.offsets=st.offsets||{}; st.abNo=st.abNo||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.yahoo=st.yahoo||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{}); migrateAccounts(st);
   if(!st.cats||!st.cats.length){ st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS)); st.catsV=CATS_V; }
   if(!st.catsV) migrateIncomeCats(st);
   if(st.catsV<3) migrateExpenseCats(st);
@@ -638,7 +638,7 @@ async function apiCall(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','irs','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs','invCash','ativos','notas','budgets','goals'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','irs','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs','invCash','ativos','notas','budgets','goals','ruleSug','abNo'];
 async function initDb(){
   try{
     const st=await api('state');
@@ -1158,6 +1158,7 @@ function vResumo(D){
   const alerts=[]; const unp=D.bank.filter(t=>noPair(D,t));
   const unc=D.bank.filter(t=>t.category===OUT&&t.sub===NOCAT&&!t.manual).length;
   if(unc) alerts.push([`${unc} movimentos sem categoria`,'Rever','gounc']);
+  { const n=abSugs(D).length; if(n) alerts.push([n===1?'1 entrada parece o reembolso de uma despesa':n+' entradas parecem reembolsos de despesas','Ver','goabs']); }
   if(unp.length) alerts.push([`${unp.length} transferências próprias sem par entre contas importadas (provavelmente de/para a corretora ou de extratos em falta)`,'Ver','gounp']);
   { const n=newAlerts(); if(n.length) alerts.push([n.length===1?n[0].title+'. '+n[0].body:n.length+' avisos novos dos teus preços-alvo','Ver','goalerts']); }
   { const b=budWarn(D); if(b) alerts.push([b,'Ver','gobud']); }
@@ -1281,7 +1282,7 @@ function vMov(D){
    </tbody></table></div>${rows.length>shown.length?`<button class="b" id="more">Mostrar mais (${rows.length-shown.length})</button>`:''}`
    :rev&&!anyF?emptyBox('Está tudo revisto','Não há movimentos sem categoria nem transferências sem par.',''):emptyBox('Nenhum movimento','Nenhum movimento com estes filtros.','');
   return pageHead(rev?'Por rever':am?esc(am.name):f.acc.length?`${f.acc.length} contas`:'Todas as contas',{sub:rev?`${nRev} movimentos sem categoria ou transferências sem par`:am?'Só os movimentos desta conta':'',act:am?`<button class="b pri" id="faman" title="Adicionar um movimento à mão nesta conta">${ico('plus')} Movimento</button>`:'',
-    more:[{id:'exp',label:'Exportar CSV',icon:'dl'},{id:'expx',label:'Exportar Excel',icon:'dl'}]})+bar+
+    more:[{id:'exp',label:'Exportar CSV',icon:'dl'},{id:'expx',label:'Exportar Excel',icon:'dl'}]})+(rev&&!anyF?abCard(D):'')+bar+
   `<div class="mut msum">${rows.length} movimentos · entradas ${eur(sum(rows.filter(t=>t.amount>0),t=>t.amount))} · saídas ${eur(sum(rows.filter(t=>t.amount<0),t=>t.amount))}</div>${table}
   <div class="bulkbar${S.sel.size?'':' hide'}" id="bulk" role="region" aria-label="Ações para os selecionados"><b id="bcount">${S.sel.size} selecionados</b>${catSelect('','bc',true)}<select class="bk" aria-label="Tipo"><option value="">Manter tipo</option>${Object.entries(KINDS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="b pri" id="bapply">Aplicar</button>${S.settings.tagGroups.length?'<button class="b" id="btag">Etiquetar</button>':''}${rev?'<button class="b" id="bok" title="Manter a categoria e o tipo e tirar de Por rever">Está certo</button>':''}<button class="b" id="bclear">Cancelar</button></div>`;
 }
@@ -1290,14 +1291,15 @@ function openMov(D,id){ const t=D.bank.find(x=>x.id===id); if(!t) return; const 
   const kv=(l,v)=>v?`<div class="kv"><span>${l}</span><div>${v}</div></div>`:'';
   const pb=openPanel('Movimento',`<div data-id="${esc(t.id)}" class="mdet">
    <div class="mamt ${t.amount>0?'pos':''}">${t.amount>0?'+':''}${t.ccy?money(t.amountOrig,t.ccy):eur(t.amount)}</div><div class="mdesc">${esc(t.desc)}</div>
-   ${kv('Data',dayLabel(t.date))}${kv('Conta',a?accHtml(a):esc(t.account||''))}${kv('Contraparte',esc(t.counterparty||''))}${kv('Nota do extrato',esc(t.memo||''))}${t.ccy?kv('Na moeda base',eur(t.amount)):''}${notaFields(t)}
+   ${kv('Data',dayLabel(t.date))}${kv('Conta',a?accHtml(a):esc(t.account||''))}${kv('Contraparte',esc(t.counterparty||''))}${kv('Nota do extrato',esc(t.memo||''))}${t.ccy?kv('Na moeda base',eur(t.amount)):''}${notaFields(t)}${abSugs(D).filter(x=>x.b.id===id).map(x=>`<div class="abbox"><b>Parece um reembolso</b>${abRow(x,true)}</div>`).join('')}
    ${t.offA?kv('Abate',abCells(D,t).replace(/^<td[^>]*>|<\/td>$/g,'')):`<label class="fl">Categoria${t.nparts&&partsOf(t).length>1?`<div><button class="b spl">${ico('scissors')} Dividida em ${t.nparts}: editar</button></div>`:catSelect(t.category+SEP+t.sub,'ic')}</label>
    <label class="fl">Tipo<select class="ik">${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${t.kind===k?'selected':''}>${v}</option>`).join('')}</select></label>${t.offAmt?abNote(D,t):''}${tagFields(t)}`}
    <div class="row" style="margin-top:14px">${can&&!t.nparts?`<button class="b spl">${ico('scissors')} Dividir por categorias</button>`:''}${t.amount>0&&!t.offA&&(t.kind==='income'||t.kind==='pass')?`<button class="b abat" title="Este dinheiro é um reembolso de terceiros: desconta-o de uma despesa">Abater numa despesa</button>`:''}${t.src==='manual'?`<button class="b dng mrow">${ico('trash')} Apagar</button>`:''}</div></div>`);
-  const q=s=>pb.querySelector(s), save=async()=>{ const ic=q('.ic'), ik=q('.ik'); let c=t.category,s=t.sub; if(ic) [c,s]=splitKey(ic.value); S.settings.overrides[id]={category:c,sub:s,kind:ik?ik.value:t.kind}; await saveSettings(); closePanel(); render(); toast('Movimento atualizado'); };
+  const q=s=>pb.querySelector(s), save=async()=>{ const ic=q('.ic'), ik=q('.ik'); let c=t.category,s=t.sub; if(ic) [c,s]=splitKey(ic.value); S.settings.overrides[id]={category:c,sub:s,kind:ik?ik.value:t.kind}; await saveSettings(); closePanel(); render(); if(!sugBar([id],[t])) toast('Movimento atualizado'); };
   bindTagFields(pb,t); bindNotas(pb,t); if(q('.ic')) q('.ic').addEventListener('change',save); if(q('.ik')) q('.ik').addEventListener('change',save);
   pb.querySelectorAll('.spl').forEach(b=>b.addEventListener('click',()=>{ closePanel(); openSplit(D,id); }));
   if(q('.abat')) q('.abat').addEventListener('click',()=>{ closePanel(); openAbate(D,id); });
+  bindAbSug(pb,true);
   if(q('.abundo')) q('.abundo').addEventListener('click',()=>{ closePanel(); undoAbate(id); });
   if(q('.mrow')) q('.mrow').addEventListener('click',async()=>{ if(!confirm('Apagar este movimento escrito à mão?')) return; closePanel(); await delManual(id); render(); });
 }
@@ -1832,7 +1834,7 @@ function vTitulo(D,ws,secs,key){
   wLoad();
   const w=seguido(symOf(x)), wi=(S.wMkt||{})[w?w.sym:symOf(x)]; if(!x.dg&&!w&&symOf(x)) loadOne(symOf(x));   // também se segue: os alvos aparecem no gráfico e editam-se aqui
   const mi=x.dg&&S.mkt&&S.mkt.items&&S.mkt.items[x.dg.isin], it=mi&&mi.prices&&mi.prices.length?{...mi,prices:Invest.adjusted(mi.prices,mi.splits)}:wi, k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${c&&typeof c==='number'?cls(c):''}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
-  const tabs=assetTabs(symOf(x)); if(tabs&&ATAB_PATH[S.aTab]) return back+pageHead(esc(x.name),{sub:esc(symOf(x))})+tabs+(S.aTab==='valor'?vValor(symOf(x),x.name,it):S.aTab==='result'?vResult(symOf(x)):vContas(symOf(x),it));
+  const tabs=assetTabs(symOf(x)); if(tabs&&ATAB_PATH[S.aTab]) return back+pageHead(esc(x.name),{sub:esc(symOf(x))})+tabs+(S.aTab==='aval'?vValor(symOf(x),x.name,it):S.aTab==='result'?vResult(symOf(x)):S.aTab==='acion'?vInsiders(symOf(x),it):vContas(symOf(x),it));
   const ops=invOps(D,[x.w],x.key), sells=x.dg?D.inv.realized.filter(r=>r.isin===x.key):(x.ev||[]).map(e=>({date:e.date,pl:e.pl}));
   return back+pageHead(esc(x.name),{sub:[esc(x.w.a.name),x.dg?esc(x.dg.isin):'',x.dg&&S.settings.quotes[x.dg.isin]?esc(S.settings.quotes[x.dg.isin].sym||''):x.asset&&x.asset.sym?esc(x.asset.sym):''].filter(Boolean).join(' · '),act:w?segActs(w):symOf(x)?`<span data-sym="${esc(symOf(x))}" data-name="${esc(x.name)}"><button type="button" class="b wedit">Definir preços-alvo</button></span>`:''})+
   (tabs||'')+`<div class="grid">${k('Valor',x.open?(x.val!=null?eur(x.val):'sem preço'):'fechada',x.open?numFmt(x.qty,6)+' unidades':'')}${k('Preço',x.open&&x.price!=null?money(x.price,x.ccy):'–',x.open&&x.dg&&S.settings.quotes[x.dg.isin]?'a '+fdate(S.settings.quotes[x.dg.isin].date):'')}${k('Custo',x.open&&x.cost!=null?eur(x.cost):'–')}${k('L/P não realizado',x.unreal!=null?eur(x.unreal):'–',x.unreal!=null&&x.cost>0?pct(x.unreal/x.cost):'',x.unreal||0)}${k('L/P total',x.tot!=null?eur(x.tot):'–',x.pct!=null?pct(x.pct)+' do que compraste':'',x.tot||0)}</div>
@@ -1992,7 +1994,7 @@ async function mountChart(){
     // os alvos pelas contas (P/E, etc.) acompanham as contas: em cada dia, o múltiplo vezes o valor por ação que se conhecia
     targets:Invest.targetsOf(w).map(t=>({side:t.side,step:!!t.m,name:(t.side==='sell'?'Venda':'Compra')+(t.m?': '+Invest.metricRule(t):t.g?': '+chg(t.g/100)+' por ano':''),at:(d,now)=>Invest.targetAt(t,d,it.splits,t.m?(now?FV:fa(d)):null)})),
     trade:m=>`${m.side==='buy'?'Compra':'Venda'} a ${fdate(m.date)}${m.n>1?` (${m.n} operações)`:''}\n${S.hideV?'•••':numFmt(m.qty,6)} × ${m.price!=null?money(m.price,ccy)+'\nDesde então: '+chg(last/m.price-1):'preço desconhecido'}`,
-    events:chartEvents(V,ccy),company:()=>chartCompany(sym,it),
+    events:{...chartEvents(V,ccy),get ins(){ return insEvents(sym,it); }},company:()=>chartCompany(sym,it),
     intraday:iv=>api('market/intraday?symbol='+encodeURIComponent(sym)+'&interval='+iv),
     other:(s,iv)=>api(iv==='D'?'market/candles?symbol='+encodeURIComponent(s):'market/intraday?symbol='+encodeURIComponent(s)+'&interval='+iv),find:async q=>(await api('market/search?q='+encodeURIComponent(q))).quotes||[],
     peers:()=>superRows(derive()).L.map(r=>[r.sym,r.name]),own:()=>Graf.clean(S.settings.grafs).own,
@@ -2089,7 +2091,7 @@ function watchSearch(){
 const hasContas=Fund.hasAccounts;
 // símbolo nos EUA: o próprio, ou o que se escreveu para um ativo comprado noutra bolsa
 const secSym=sym=>Fund.symbol(sym,S.settings.secMap);
-const ATABS=[['geral','Resumo'],['contas','Contas'],['result','Resultados'],['valor','Avaliação']], ATAB_PATH={contas:'/contas',result:'/resultados',valor:'/avaliacao'};
+const ATABS=[['geral','Resumo'],['contas','Contas'],['result','Resultados'],['aval','Avaliação'],['acion','Acionistas']], ATAB_PATH={contas:'/contas',result:'/resultados',aval:'/avaliacao',acion:'/acionistas'};
 const assetTabs=sym=>hasContas(sym)?`<div class="fbar">${seg('Página do ativo',ATABS,ATAB_PATH[S.aTab]?S.aTab:'geral','atab')}</div>`:'';
 async function loadCompany(k){ S.co=S.co||{}; if(S.co[k]) return; S.co[k]={busy:true}; try{ S.co[k]=await api('company?symbol='+encodeURIComponent(k)); }catch(e){ S.co[k]={err:e.message}; } if(wShown()) render(); }
 // contas, últimos 12 meses e câmbio para a moeda da cotação; pede o que faltar. V: valores por ação para os alvos por métrica
@@ -2169,6 +2171,58 @@ function vResult(sym){
   <div class="card"><h2>Documentos e slides</h2>${pdfs}${docs}${add}${site}</div>
   <div class="card"><h2>Transcrição da conferência</h2>${hasCall&&!(T&&T.parts)?'<p class="mut" style="margin-top:0">Já tens a transcrição oficial deste trimestre em «Documentos e slides». Também a podes pedir à Alpha Vantage.</p>':''}${call}</div>`;
 }
+// ---------- insiders: compras e vendas de quem dirige a empresa (declarações à SEC, contas em insiders.js) ----------
+// a primeira leitura de uma empresa pode demorar: o servidor responde com o que já leu e a página volta a perguntar
+async function loadIns(k,more){
+  const M=S.ins=S.ins||{}; if(M[k]&&!more) return; if(!more) M[k]={wait:true};
+  try{ M[k]=await api('company/insiders?symbol='+encodeURIComponent(k)); }catch(e){ M[k]={...(more?M[k]:{}),busy:false,wait:false,err:e.message}; }
+  const R=M[k]; if(R.busy&&R.tx) setTimeout(()=>{ if(S.ins&&S.ins[k]===R) loadIns(k,true); },1500);
+  if(wShown()&&(!R.busy||S.aTab==='acion')) render();
+}
+const usd=v=>v==null?'–':Math.abs(v)>=1e6?bigN(v)+' US$':money(v,'USD',0);
+const insQ=v=>Math.round(v).toLocaleString('pt-PT'), insRole=t=>Insiders.ROLES[t.role]||t.role, insKind=t=>t.k==='S'&&t.plan?'Venda planeada':t.k==='P'&&t.plan?'Compra planeada':Insiders.KINDS[t.k];
+const insShare=t=>{ const s=Insiders.share(t); return s==null?(t.k==='P'&&t.after!=null?'Não tinha nenhuma':''):(t.k==='P'?`Aumentou ${pct(s)}`:`Vendeu ${pct(s)} do que tinha`); };
+// marcas no gráfico do preço (camada «Insiders»): uma por dia, só compras e vendas em bolsa
+function insEvents(sym,it){
+  const us=hasContas(sym)&&secSym(sym); if(!us) return []; const R=(S.ins||{})[us]; if(!R){ setTimeout(()=>loadIns(us),0); return []; }
+  const D=new Map(); for(const t of Insiders.adjust(R.tx||[],it.splits)) if(Insiders.market(t)) D.set(t.date,[...(D.get(t.date)||[]),t]);
+  return [...D].map(([date,L])=>({date,color:L.some(t=>t.k==='P')?'good':L.some(t=>!t.plan)?'bad':'t2',text:[`Insiders a ${fdate(date)}`,...L.slice(0,4).map(t=>`${t.who}: ${insKind(t).toLowerCase()} de ${usd(Insiders.value(t))}`),L.length>4?`e mais ${L.length-4}`:''].filter(Boolean).join('\n')}));
+}
+function insChart(L,it,from){
+  const P=((it&&it.prices)||[]).filter(p=>p[0]>=from); if(P.length<5) return '';
+  const small=innerWidth<700, W=small?340:920, H=small?200:230, R=54, T=20, B=22, vs=P.map(p=>p[1]), mn=Math.min(...vs), mx=Math.max(...vs), g=(mx-mn||1)*.1, lo=mn-g, hi=mx+g, t0=Date.parse(P[0][0]), t1=Date.parse(P.at(-1)[0]), X=d=>(W-R)*(Date.parse(d)-t0)/(t1-t0||1), Y=v=>T+(H-T-B)*(hi-v)/(hi-lo);
+  // um triângulo por dia e por tipo; o tamanho cresce com o dinheiro
+  const G=new Map(); for(const t of L){ if(!Insiders.market(t)||t.date<P[0][0]) continue; const k=t.date+t.k+(t.plan?1:0), o=G.get(k)||{t,v:0,n:0,who:new Set()}; o.v+=Insiders.value(t)||0; o.n++; o.who.add(t.who); G.set(k,o); }
+  const top=Math.max(1,...[...G.values()].map(o=>o.v)), at=d=>{ let v=P[0][1]; for(const p of P){ if(p[0]>d) break; v=p[1]; } return v; };
+  const marks=[...G.values()].sort((a,b)=>b.v-a.v).map(o=>{ const buy=o.t.k==='P', r=4+Math.sqrt(o.v/top)*(small?5:7), x=Math.min(W-R,X(o.t.date)), y=Y(at(o.t.date))+(buy?5:-5), k=buy?1:-1, c=buy?'var(--good)':'var(--bad)';
+    return `<path d="M${x.toFixed(1)} ${y.toFixed(1)}l${r.toFixed(1)} ${(k*r*1.5).toFixed(1)}h${(-2*r).toFixed(1)}z" fill="${o.t.plan?'var(--surface)':c}" stroke="${c}" stroke-width="1.5" data-tip="${esc(`${fdate(o.t.date)} · ${insKind(o.t)}\n${usd(o.v)}\n${[...o.who].slice(0,4).join(', ')}`)}"/>`; }).join('');
+  const ccy=it.currency, line=v=>`<line class="gl" x1="0" x2="${W-R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text x="${W}" y="${(Y(v)+3.5).toFixed(1)}" text-anchor="end">${money(v,ccy,v<10?2:0)}</text>`;
+  return `<div class="card"><h2>Preço e transações</h2><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Preço, com as compras e vendas de insiders marcadas">${[mn,(mn+mx)/2,mx].map(line).join('')}<path d="M${P.map(p=>X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join('L')}" fill="none" stroke="var(--t2)" stroke-width="1.8" stroke-linejoin="round"/>${marks}<text x="0" y="${H-4}">${fdate(P[0][0])}</text><text x="${W-R}" y="${H-4}" text-anchor="end">${fdate(P.at(-1)[0])}</text></svg>
+   <div class="ileg"><span><i class="pos">▲</i>compra</span><span><i class="neg">▼</i>venda</span><span><i class="neg">▽</i>venda planeada</span><span>Quanto maior, mais dinheiro</span></div></div>`;
+}
+function vInsiders(sym,it){
+  const us=secSym(sym), R=us&&(S.ins||{})[us]; if(us&&!R) setTimeout(()=>loadIns(us),0);
+  if(us&&(!R||R.wait)) return '<div class="card">A pedir as declarações à SEC…</div>';
+  if(!R||!R.tx){ const g=contasGate(sym,R||{}); if(g) return g; }
+  const m=S.insM||12, from=Insiders.since(today(),m), A=Insiders.adjust(R.tx,it&&it.splits).filter(t=>t.date>=from), L=S.insA?A:A.filter(Insiders.market), T=Insiders.totals(A), n=S.insN||40, ppl=x=>`${x.n===1?'1 compra':`${x.n} compras`}, ${x.who===1?'1 pessoa':`${x.who} pessoas`}`, last=it&&it.currency==='USD'&&it.prices&&it.prices.length?it.prices.at(-1)[1]:null;
+  const k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${c||''}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`, bit=(l,v)=>`<div><dt>${l}</dt><dd>${v}</dd></div>`;
+  const note=R.busy?`<div class="warn">Primeira leitura desta empresa: faltam ${R.left} declarações. Vão aparecendo aqui e depois ficam guardadas.</div>`:R.stale||R.err?`<div class="warn">${esc(R.err||'A SEC não respondeu')}. ${R.left?`Faltam ${R.left} declarações, por isso os totais estão incompletos.`:'Estas são as últimas declarações guardadas.'} <button type="button" class="lk" id="secagain" data-k="${esc(us)}">Tentar outra vez</button></div>`:'';
+  if(!R.read&&!R.busy) return note+`<div class="card"><h2>Sem declarações de insiders</h2><p class="mut" style="margin:0">Ninguém entregou à SEC compras ou vendas de ações desta empresa no último ano. É normal nas empresas europeias, canadianas e de outros países, em que os administradores declaram no país da empresa e não nos EUA.</p></div>`;
+  const row=t=>{ const o=S.insO===t.id, b=Insiders.market(t), v=Insiders.value(t);
+    return `<button type="button" class="itr" data-id="${esc(t.id)}" aria-expanded="${o}"><span class="w"><b>${esc(t.who)}</b><small>${esc(insRole(t))} · ${fdate(t.date)}</small></span><span class="k"><span class="itg ${t.k==='P'?'up':t.k==='S'&&!t.plan?'dn':''}">${insKind(t)}</span></span><span class="n"><b>${b&&v!=null?usd(v):insQ(t.q)+' ações'}</b><small>${b?insShare(t):t.up?'Recebeu':'Entregou'}</small></span></button>${o?`<div class="idet"><dl>${bit('Ações',insQ(t.q))}${t.p!=null?bit('Preço médio',money(t.p,'USD')):''}${t.after!=null?bit('Ficou com',insQ(t.after)+' ações'):''}${b&&t.p>0&&last?bit('Preço desde então',chg(last/t.p-1)):''}${bit('Entregue à SEC',fdate(t.filed))}</dl>
+     <p>${t.plan?'Feita por um plano marcado com antecedência (10b5-1): diz pouco sobre o que a pessoa pensa hoje.':t.k==='P'?'Compra em bolsa, com dinheiro próprio.':t.k==='S'?'Venda em bolsa. A declaração não indica nenhum plano marcado com antecedência.':'Faz parte do pagamento em ações ou é uma passagem de ações. Não conta nos totais.'}</p><a class="lk" href="${esc(Insiders.link(R.cik,t))}" target="_blank" rel="noopener noreferrer">Ver a declaração na SEC</a></div>`:''}`; };
+  return note+`<div class="fbar">${seg('Período',[['3','3 meses'],['6','6 meses'],['12','12 meses']],String(m),'insm')}</div>
+  <div class="grid">${k('Compraram em bolsa',usd(T.buy.v),T.buy.n?ppl(T.buy):'Nenhuma compra',T.buy.v?'pos':'')}${k('Venderam em bolsa',usd(T.sell.v),T.sell.n===1?'1 venda':`${T.sell.n} vendas`)}${k('Vendas sem plano',usd(T.free.v),T.sell.v?pct(1-T.free.v/T.sell.v)+' das vendas já estavam marcadas':'')}</div>
+  ${insChart(A,it,from)}
+  <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Transações</h2>${seg('O que mostrar',[['0','Compras e vendas'],['1','Tudo']],S.insA?'1':'0','insa')}</div>${L.slice(0,n).map(row).join('')||`<div class="mut">${A.length?'Sem compras nem vendas em bolsa neste período. Em «Tudo» estão as ações recebidas como pagamento e outras passagens.':'Sem transações neste período.'}</div>`}${L.length>n?`<button type="button" class="b" id="insmore" style="margin-top:10px">Mostrar mais (${L.length-n})</button>`:''}</div>
+  <p class="mut" style="font-size:12px">Declarações à SEC (Form 4) de administradores, diretores e donos de mais de 10%, entregues até dois dias úteis depois. São factos, não uma recomendação.${R.bad?` Não consegui ler ${R.bad} delas.`:''}${R.at?' Vistas a '+fdate(new Date(R.at).toISOString().slice(0,10))+'.':''}</p>`;
+}
+function bindInsiders(on){
+  const keep=()=>{ const y=scrollY; render(); scrollTo(0,y); }, tab=document.querySelector('.atab.on'); if(tab) tab.parentNode.scrollLeft=tab.offsetLeft-tab.parentNode.offsetLeft-60;   // no telemóvel as abas não cabem todas
+  on('.insm','click',e=>{ S.insM=+e.currentTarget.dataset.v; S.insN=0; keep(); }); on('.insa','click',e=>{ S.insA=e.currentTarget.dataset.v==='1'; S.insN=0; keep(); });
+  on('.itr','click',e=>{ const id=e.currentTarget.dataset.id; S.insO=S.insO===id?'':id; keep(); const el=document.querySelector(`.itr[data-id="${id}"]`); if(el) el.focus({preventScroll:true}); });
+  on('#insmore','click',()=>{ S.insN=(S.insN||40)+60; keep(); });
+}
 // PDF desenhado pela app (pdf.js): os browsers de telemóvel não mostram PDF dentro de uma página
 async function drawPdf(el){
   try{
@@ -2198,12 +2252,13 @@ function bindResult(on){
   on('#irform','submit',async e=>{ e.preventDefault(); const k=e.currentTarget.dataset.k, v=$('#irurl').value.trim(), M={...(S.settings.ir||{})}; if(v&&!/^https:\/\/[^\s]+$/i.test(v)) return toast('O endereço tem de começar por https://'); if(v) M[k]=v; else delete M[k]; S.settings.ir=M; S.irEdit=false; await saveSettings(); render(); });
 }
 function bindContas(on){
+  bindInsiders(on);
   on('.atab','click',e=>{ S.aTab=ATAB_PATH[e.currentTarget.dataset.v]?e.currentTarget.dataset.v:''; history.pushState(null,'',hashOf()); render(); });
   on('.finp','click',e=>{ S.finP=e.currentTarget.dataset.v; render(); }); on('.fing','click',e=>{ S.finG=e.currentTarget.dataset.v; const y=scrollY; render(); scrollTo(0,y); }); on('.finn','click',e=>{ S.finN=+e.currentTarget.dataset.v; render(); });
-  on('#secagain','click',e=>{ const k=e.currentTarget.dataset.k; if(S.co) delete S.co[k]; if(S.res) delete S.res[k]; render(); });
-  on('#secform','submit',async e=>{ e.preventDefault(); const sym=e.currentTarget.dataset.sym, v=$('#secsym').value.trim().toUpperCase(); if(!/^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(v)) return toast('Escreve o símbolo que a empresa tem nos EUA'); const M={...(S.settings.secMap||{})}; if(v===sym.toUpperCase()) delete M[sym]; else M[sym]=v; S.settings.secMap=M; if(S.co) delete S.co[v]; if(S.res) delete S.res[v]; await saveSettings(); render(); });
+  on('#secagain','click',e=>{ const k=e.currentTarget.dataset.k; if(S.co) delete S.co[k]; if(S.res) delete S.res[k]; if(S.ins) delete S.ins[k]; render(); });
+  on('#secform','submit',async e=>{ e.preventDefault(); const sym=e.currentTarget.dataset.sym, v=$('#secsym').value.trim().toUpperCase(); if(!/^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(v)) return toast('Escreve o símbolo que a empresa tem nos EUA'); const M={...(S.settings.secMap||{})}; if(v===sym.toUpperCase()) delete M[sym]; else M[sym]=v; S.settings.secMap=M; if(S.co) delete S.co[v]; if(S.res) delete S.res[v]; if(S.ins) delete S.ins[v]; await saveSettings(); render(); });
   on('#secclear','click',async e=>{ const M={...(S.settings.secMap||{})}; delete M[e.currentTarget.dataset.sym]; S.settings.secMap=M; await saveSettings(); render(); });
-  on('#secmail','submit',async e=>{ e.preventDefault(); try{ await api('company/contact',{method:'PUT',body:{contact:$('#secct').value}}); S.co={}; S.res={}; }catch(x){ toast(x.message); } render(); });
+  on('#secmail','submit',async e=>{ e.preventDefault(); try{ await api('company/contact',{method:'PUT',body:{contact:$('#secct').value}}); S.co={}; S.res={}; S.ins={}; }catch(x){ toast(x.message); } render(); });
   document.querySelectorAll('.fint').forEach(el=>{ el.scrollLeft=el.scrollWidth; });   // os anos mais recentes à vista
 }
 // ---------- avisos dos preços-alvo (a verificação e o envio são do servidor: server/alerts.js) ----------
@@ -2253,7 +2308,7 @@ function vSeguido(sym){
   if(!w) return back+emptyBox('Já não segues este ativo','Podes voltar a procurá-lo em Ativos › Seguir outro.','');
   const it=(S.wMkt||{})[w.sym], st=it&&Invest.watchStats(it.prices,today()), ccy=(it&&it.currency)||w.ccy, since=w.addedPx>0&&st?st.last*Invest.splitsAfter(it.splits,w.added||today())/w.addedPx-1:null;
   const k=(l,v,s,c)=>`<div class="kpi"><div class="l">${l}</div><div class="v ${sgn(c)}">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
-  const tabs=assetTabs(w.sym); if(tabs&&ATAB_PATH[S.aTab]) return back+pageHead(esc(w.name||w.sym),{sub:esc(w.sym)})+tabs+(S.aTab==='valor'?vValor(w.sym,w.name,it):S.aTab==='result'?vResult(w.sym):vContas(w.sym,it));
+  const tabs=assetTabs(w.sym); if(tabs&&ATAB_PATH[S.aTab]) return back+pageHead(esc(w.name||w.sym),{sub:esc(w.sym)})+tabs+(S.aTab==='aval'?vValor(w.sym,w.name,it):S.aTab==='result'?vResult(w.sym):S.aTab==='acion'?vInsiders(w.sym,it):vContas(w.sym,it));
   return back+pageHead(esc(w.name||w.sym),{sub:[esc(w.sym),'a seguir'+(w.added?' desde '+fdate(w.added):''),w.note?esc(w.note):''].filter(Boolean).join(' · '),act:segActs(w)})+
   (tabs||'')+`<div class="grid">${k('Preço',st?money(st.last,ccy):S.wBusy?'…':'–',st?`${chg(st.day)} no dia · ${fdate(st.date)}`:'')}${k('Este ano',chg(st&&st.ytd),'',st&&st.ytd)}${k('5 anos',chg(st&&st.y5),'',st&&st.y5)}${k('Desde que segues',chg(since),'',since)}</div>
 ${priceCard(w,it,null,st?`<div class="mut" style="font-size:12px">Máximo de 52 semanas ${money(st.hi,ccy)} · mínimo ${money(st.lo,ccy)}${w.added?' · a linha vertical marca o dia em que o começaste a seguir':''}</div>`:'')}`+targetCard(w,it);
@@ -2680,7 +2735,7 @@ async function addManual(a,row,cat,kind){
   await saveBatch(b); await saveSettings();
 }
 async function delManual(id){
-  const b=S.batches[MANUAL_BATCH]; if(!b) return; b.rows=b.rows.filter(r=>r.id!==id); delete S.settings.overrides[id]; delete S.settings.splits[id]; delete S.settings.offsets[id]; TG.forget(S.settings,id); const files=Notas.forget(S.settings,id); for(const [k,v] of Object.entries(S.settings.offsets)) if(v===id||(v&&v.a===id)) delete S.settings.offsets[k]; S.sel.delete(id);
+  const b=S.batches[MANUAL_BATCH]; if(!b) return; b.rows=b.rows.filter(r=>r.id!==id); delete S.settings.overrides[id]; delete S.settings.splits[id]; delete S.settings.offsets[id]; delete S.settings.abNo[id]; TG.forget(S.settings,id); const files=Notas.forget(S.settings,id); for(const [k,v] of Object.entries(S.settings.offsets)) if(v===id||(v&&v.a===id)) delete S.settings.offsets[k]; S.sel.delete(id);
   if(b.rows.length){ const ds=b.rows.map(r=>r.date).sort(); b.from=ds[0]; b.to=ds.at(-1); b.count=b.rows.length; await saveBatch(b); } else await delBatch(MANUAL_BATCH);
   if(await saveSettings()) delFiles(files);
 }
@@ -2813,7 +2868,7 @@ function renderFmt(){
 function vDef(D){
   const admin=!!(S.me&&S.me.admin), groups=DEF_GROUPS.filter(g=>!g[2]||admin);
   let sec=S.sec.def; const menuOnly=!sec; if(!groups.some(g=>g[1].some(([k])=>k===sec))) sec='look';
-  const P={perfil:[vAccount,'Nome, palavra-passe e sessão'],look:[vLook,'Língua, estilo, modo, cores e largura. Fica guardado na tua conta.'],invc:[vInvCfg,'Como contam o dinheiro e os ETF monetários das contas de investimento'],moeda:[vMoeda,'A moeda em que vês os totais e os câmbios das outras'],subs:[vSubsCfg,'Os pagamentos que se repetem, mensais e anuais, juntos no Resumo'],avisos:[vAlertsCfg,'Quando o preço de um ativo entra ou sai de um preço-alvo'],
+  const P={perfil:[vAccount,'Nome, palavra-passe e sessão'],look:[vLook,'Língua, estilo, modo, cores e largura. Fica guardado na tua conta.'],invc:[vInvCfg,'Como contam o dinheiro e os ETF monetários das contas de investimento'],moeda:[vMoeda,'A moeda em que vês os totais e os câmbios das outras'],subs:[vSubsCfg,'Os pagamentos que se repetem, mensais e anuais, juntos no Resumo'],rsug:[vSugCfg,'Propostas de regras quando mudas uma categoria à mão'],avisos:[vAlertsCfg,'Quando o preço de um ativo entra ou sai de um preço-alvo'],
     cot:[vQuotesCfg,'De onde vêm os preços dos títulos e das outras moedas'],disp:[vDevices,'Telemóveis com a app do Mealheiro ligados à tua conta'],ebcfg:[vBankCfg,'Ligação direta aos bancos para ir buscar os movimentos'],mcp:[vMcp,'Chaves para um assistente como o Claude ler e mudar os teus dados'],
     data:[()=>vData(D),'Descarregar e restaurar tudo o que é teu'],wipe:[()=>vWipe(D),'Apagar todos os teus dados'],users:[vUsers,'Contas de quem usa este servidor'],mkt:[vMkt,'Registo dos pedidos ao Yahoo Finance e teste de ligação'],about:[vAbout,'Versão, código e licença']}[sec];
   const title=SUBS.def.find(([k])=>k===sec)[1];
@@ -3104,11 +3159,11 @@ function tagBars(L,g){
 // regras; as etiquetas só mudam nas que vieram de regras. O que foi posto à mão nunca muda, nem os abates.
 const byRules=(L,t)=>{ const r=L.find(x=>x.category&&x.test(t)); return r?ruleRes(r,t):P.marginClass(t,{category:OUT,sub:NOCAT,kind:t.amount>0?'income':'expense',none:true}); };
 const sameCls=(a,b)=>a.category===b.category&&(a.sub||'')===(b.sub||'')&&a.kind===b.kind;
-function ruleDiff(old){
+function ruleDiff(old,now=RULES){
   const st=S.settings, out=[];
   for(const t of derive().bank){ if(st.offsets[t.id]) continue; const ov=st.overrides[t.id], c={t};
-    if(ov&&ov.auto&&!t.hint){ const a=byRules(old,t), b=byRules(RULES,t); if(!sameCls(a,b)&&!sameCls(b,ov)) c.cat=b; }
-    const ta=TG.fromRules(st,old,t), tb=TG.fromRules(st,RULES,t); if(!TG.same(ta,tb)&&!TG.same(TG.stored(st,t.id),tb)){ c.tags=tb; c.seen=TG.changes(st,t,tb); }
+    if(ov&&ov.auto&&!t.hint){ const a=byRules(old,t), b=byRules(now,t); if(!sameCls(a,b)&&!sameCls(b,ov)) c.cat=b; }
+    const ta=TG.fromRules(st,old,t), tb=TG.fromRules(st,now,t); if(!TG.same(ta,tb)&&!TG.same(TG.stored(st,t.id),tb)){ c.tags=tb; c.seen=TG.changes(st,t,tb); }
     if(c.cat||c.tags) out.push(c); }
   return out;
 }
@@ -3133,6 +3188,41 @@ function askRules(ch,n){
     await saveSettings(); render(); toast(n+(n===1?' movimento atualizado':' movimentos atualizados')); };
   m.querySelector('#rqy').focus();
 }
+// ---------- regras sugeridas ao mudar uma categoria à mão (contas em sugerir.js) ----------
+const closeSug=()=>{ const b=$('#rsug'); if(b) b.remove(); };
+function sugFor(ids){ const D=derive().bank, s=new Set(ids); return Sugerir.find(S.settings,D,D.filter(t=>s.has(t.id)),{compile,rules:RULES,by:byRules}); }
+const nSim=n=>n===1?'1 movimento parecido':n+' movimentos parecidos';
+// Barra no fundo, que não interrompe quem está a classificar vários seguidos. before = os movimentos como estavam: só mudar o tipo
+// não faz sugestão. Devolve se mostrou alguma coisa
+function sugBar(ids,before){
+  closeSug(); const by=new Map(derive().bank.map(t=>[t.id,t])); if(!before.some(t=>{ const x=by.get(t.id); return x&&(x.category!==t.category||(x.sub||'')!==(t.sub||'')); })) return false;
+  const x=sugFor(ids); if(!x) return false; const d=document.createElement('div'); d.id='rsug'; d.className='bulkbar'; d.dataset.tab=S.tab; d.setAttribute('role','status');
+  d.innerHTML=`<span class="rst">Categoria alterada. Há <b>${nSim(x.opts[0].rows.length)}</b>.</span><button type="button" class="b pri" id="rsgo">Fazer o mesmo</button><button type="button" class="b" id="rsno">Agora não</button>`;
+  document.body.appendChild(d); d.querySelector('#rsno').onclick=closeSug; d.querySelector('#rsgo').onclick=()=>{ closeSug(); openSug(ids); }; return true;
+}
+function openSug(ids,k=0){
+  const x=sugFor(ids); if(!x) return toast('Já não há movimentos parecidos para mudar'); const st=S.settings, o=x.opts[k]||x.opts[0], old=RULES.slice(), now=[compile(o.rule),...old];
+  const mine=new Set(o.rows.map(t=>t.id)), ch=ruleDiff(old,now).filter(c=>c.cat&&mine.has(c.t.id)), n=ch.length, to=esc(label(x.category,x.sub)), here=o.rows.filter(t=>t.category===x.category&&(t.sub||'')===x.sub).length;
+  const {m}=modal(`<h2>Fazer o mesmo aos parecidos?</h2><p style="margin:0 0 10px">Cria uma regra que põe em <b>${to}</b> os movimentos com este texto, os que já tens e os que vierem:</p>
+   ${x.opts.length>1?`<div class="rsopts" role="radiogroup" aria-label="Texto a procurar">${x.opts.map(y=>`<label><input type="radio" name="rstx" value="${x.opts.indexOf(y)}" ${y===o?'checked':''}><b>${esc(y.text)}</b><span class="mut">${nSim(y.rows.length)}</span></label>`).join('')}</div>`:`<div class="rsopts"><div><b>${esc(o.text)}</b><span class="mut">${nSim(o.rows.length)}</span></div></div>`}
+   ${n?`<h3 class="rsh">${n===1?'1 movimento muda':n+' movimentos mudam'}</h3><div class="rex">${ch.slice(0,6).map(c=>`<div class="rx"><div class="mut">${fdate(c.t.date)} · ${esc(c.t.desc.slice(0,44))} · ${eur(c.t.amount)}</div><div>${esc(label(c.t.category,c.t.sub))} ${ico('right')} <b>${to}</b></div></div>`).join('')}${n>6?`<div class="mut">e mais ${n-6}…</div>`:''}</div>`:'<div class="mut">Nenhum movimento antigo muda. A regra fica para os próximos.</div>'}
+   <div class="mut" style="font-size:13px;margin-top:10px">${here?(here===1?'1 já está nesta categoria. ':here+' já estão nesta categoria. '):''}${o.other?(o.other===1?'1 fica como está, porque o classificaste à mão. ':o.other+' ficam como estão, porque os classificaste à mão. '):''}Só conta para ${o.rule.conds[1].op==='out'?'dinheiro que sai':'dinheiro que entra'}.</div>
+   <div class="row" style="margin:14px 0 0"><button type="button" class="b pri" id="rsy">${n?'Criar regra e atualizar':'Criar regra'}</button>${n?'<button type="button" class="b" id="rsn">Só nos próximos</button>':''}<button type="button" class="b" id="rse">Mudar a regra</button><button type="button" class="b" id="rsc">Cancelar</button></div>
+   <button type="button" class="lk rsig" id="rsi">Não sugerir para este</button>`);
+  const q=s=>m.querySelector(s), end=async msg=>{ await saveSettings(); render(); toast(msg); };
+  m.querySelectorAll('[name=rstx]').forEach(r=>r.addEventListener('change',()=>{ openSug(ids,+r.value); const c=document.querySelector('[name=rstx]:checked'); if(c) c.focus(); }));
+  const add=async all=>{ closeModal(); st.rules.unshift(o.rule); if(all) for(const c of ch) st.overrides[c.t.id]={category:c.cat.category,sub:c.cat.sub,kind:c.cat.kind,auto:true};
+    await end(!all||!n?'Regra criada. Vale para os próximos movimentos. Está em Movimentos › Regras.':n===1?'Regra criada e 1 movimento atualizado. Está em Movimentos › Regras.':`Regra criada e ${n} movimentos atualizados. Está em Movimentos › Regras.`); };
+  q('#rsy').onclick=()=>add(true); if(q('#rsn')) q('#rsn').onclick=()=>add(false); q('#rsc').onclick=closeModal; q('#rsy').focus();
+  q('#rse').onclick=()=>{ S.redit={i:-1,pos:'top',r:o.rule}; renderRule(); };
+  q('#rsi').onclick=async()=>{ closeModal(); Sugerir.ignore(st,o.text); await end('Ignorada. Podes voltar atrás em Definições › Regras sugeridas.'); };
+}
+// Definições › Regras sugeridas
+function vSugCfg(){ const g=S.settings.ruleSug;
+  return `<div class="card"><div class="tgl"><div><b>Sugerir regras</b><div class="mut">Quando mudas a categoria de um movimento à mão, a app procura outros parecidos e propõe uma regra. Nada muda sem aceitares.</div></div><label class="switch"><input type="checkbox" id="rson" ${g.off?'':'checked'} aria-label="Sugerir regras"><span></span></label></div></div>
+  <div class="card"><h2>Sugestões ignoradas</h2>${g.ignored.map((x,i)=>`<div class="sbs"><span class="sbn"><b>${esc(x)}</b></span><button type="button" class="b rsun" data-i="${i}">Voltar a sugerir</button></div>`).join('')||'<div class="mut">Nenhuma.</div>'}</div>`; }
+function bindSug(on){ const g=S.settings.ruleSug, done=async()=>{ await saveSettings(); render(); }, b=$('#rsug'); if(b&&b.dataset.tab!==S.tab) b.remove();
+  on('#rson','change',e=>{ g.off=!e.target.checked; done(); }); on('.rsun','click',e=>{ g.ignored.splice(+e.currentTarget.dataset.i,1); done(); }); }
 // ---------- Resumo › Subscrições (contas em subs.js, as mesmas do servidor) ----------
 const subsOn=()=>SB.status(S.settings).on;
 const subList=D=>SB.list(S.settings,D.bank,tagParts,today());
@@ -3428,11 +3518,11 @@ function abCells(D,t){ const a=D.bank.find(x=>x.id===t.offA);
   return `<td colspan="2"><span class="pill">Abate</span> <span class="mut" style="font-size:13px">de ${a?abShort(a)+' ('+eur(a.amount)+')':'despesa'}</span> <button class="b abundo" title="Desfazer o abate: este movimento volta ao que era e a despesa fica outra vez inteira">Desfazer</button></td>`; }
 function abNote(D,t){ const bs=(t.offBy||[]).map(id=>D.bank.find(x=>x.id===id)).filter(Boolean);
   return `<div class="mut" style="font-size:12px;margin-top:2px" title="${esc(bs.map(b=>fdate(b.date)+' '+(b.desc||'')+' '+eur(b.amount)).join('\n'))}">Abatida: ${eur(ownCents(t)/100)} despesa + ${eur(t.offAmt)} de terceiros</div>`; }
-function openAbate(D,id){ const b=D.bank.find(x=>x.id===id); if(!b||b.amount<=0) return; S.abate={id,q:''}; renderAbate(); }
+function openAbate(D,id){ const b=D.bank.find(x=>x.id===id); if(!b||b.amount<=0) return; const x=abSugs(D).find(x=>x.b.id===id); S.abate={id,q:'',sug:x&&x.a.id}; renderAbate(); }
 function abCands(D){ const sp=S.abate, b=D.bank.find(x=>x.id===sp.id); if(!b) return [];
   const need=Math.round(b.amount*100), q=sp.q.trim().toLowerCase(), dt=x=>Math.abs(Date.parse(x.date)-Date.parse(b.date));
   return D.bank.filter(a=>a.kind==='expense'&&a.amount<0&&offCap(a)>=need&&(!q||[a.desc,a.counterparty,a.memo,a.account,a.category,a.sub,a.amount.toFixed(2).replace('.',',')].filter(Boolean).join(' ').toLowerCase().includes(q)))
-    .sort((x,y)=>dt(x)-dt(y)).slice(0,40); }
+    .sort((x,y)=>(y.id===sp.sug)-(x.id===sp.sug)||dt(x)-dt(y)).slice(0,40); }
 function renderAbate(){
   document.querySelectorAll('.modal').forEach(m=>m.remove()); const sp=S.abate; if(!sp) return;
   const D=derive(), b=D.bank.find(x=>x.id===sp.id); if(!b){ S.abate=null; return; }
@@ -3442,7 +3532,7 @@ function renderAbate(){
    <div class="mut" style="margin-bottom:8px">${abShort(b)} · <b class="pos">${eur(b.amount)}</b><br>Escolhe a despesa que este dinheiro reembolsa. Esta entrada passa para <b>${esc(label(AB_CAT[0],AB_CAT[1]))}</b> e a despesa fica dividida: o que pagaste por ti continua na categoria dela e ${eur(b.amount)} vão para a parte ${esc(label(AB_CAT[0],AB_CAT[1]))} (fluxo de terceiros, fora das despesas). Vês e mudas a divisão com ${ico('scissors')} e podes desfazer depois.</div>
    <input type="search" id="abq" placeholder="Pesquisar despesa (descrição, conta, valor)…" value="${esc(sp.q)}" style="width:100%;margin-bottom:8px">
    <div class="tw"><table><tbody>${L.map(a=>{
-     return `<tr data-id="${esc(a.id)}"><td>${fdate(a.date)}</td><td title="${esc(a.account)}">${esc((a.desc||'').slice(0,38))}<div class="mut" style="font-size:12px">${esc(label(a.category,a.sub))}${a.offAmt?' · já abatida em '+eur(a.offAmt):''}</div></td><td class="n neg">${eur(a.amount)}</td><td class="n mut" title="Despesa que fica depois do abate">→ ${eur(net(a))}</td><td><button class="b pri abpick">Escolher</button></td></tr>`; }).join('')||`<tr><td class="mut">Nenhuma despesa de ${eur(b.amount)} ou mais${sp.q?' com esta pesquisa':''}.</td></tr>`}</tbody></table></div>
+     return `<tr data-id="${esc(a.id)}"><td>${fdate(a.date)}</td><td title="${esc(a.account)}">${esc((a.desc||'').slice(0,38))}<div class="mut" style="font-size:12px">${esc(label(a.category,a.sub))}${a.offAmt?' · já abatida em '+eur(a.offAmt):''}${a.id===sp.sug?' <span class="pill">Sugerida</span>':''}</div></td><td class="n neg">${eur(a.amount)}</td><td class="n mut" title="Despesa que fica depois do abate">→ ${eur(net(a))}</td><td><button class="b pri abpick">Escolher</button></td></tr>`; }).join('')||`<tr><td class="mut">Nenhuma despesa de ${eur(b.amount)} ou mais${sp.q?' com esta pesquisa':''}.</td></tr>`}</tbody></table></div>
    <div class="mut" style="font-size:12px;margin:6px 0">As despesas mais próximas da data da entrada aparecem primeiro.</div>
    <div class="row" style="margin-top:8px"><button class="b" id="abcancel">Cancelar</button></div></div>`;
   document.body.appendChild(m);
@@ -3450,7 +3540,27 @@ function renderAbate(){
   qi.addEventListener('input',e=>{ sp.q=e.target.value; renderAbate(); });
   m.querySelector('#abcancel').onclick=()=>{ S.abate=null; renderAbate(); };
   m.querySelectorAll('.abpick').forEach(el=>el.addEventListener('click',async ev=>{ const aid=ev.target.closest('tr').dataset.id, a=D.bank.find(x=>x.id===aid);
-    if(a) abApply(b,a); S.abate=null; renderAbate(); await saveSettings(); render(); toast('Abatido: '+eur(b.amount)+' descontados de '+(a?(a.desc||'').slice(0,30):'despesa')); }));
+    S.abate=null; renderAbate(); if(a) await abDo(b,a); }));
+}
+async function abDo(b,a){ abApply(b,a); await saveSettings(); render(); toast('Abatido: '+eur(b.amount)+' descontados de '+((a.desc||'').slice(0,30)||'despesa')); }
+// ---------- abates sugeridos (contas em abates.js) ----------
+// só as entradas do último ano: as mais antigas já ninguém se lembra a que despesa pertencem
+function abSugs(D){
+  if(D.abS) return D.abS; const y=pD(today()); y.setFullYear(y.getFullYear()-1);
+  const third=t=>t.nparts?Math.round(-sum(partsOf(t).filter(p=>neutralKind(p.category,p.sub)==='pass'),p=>p.amount)*100):0;
+  return D.abS=AB.suggest(D.bank,{own:ownCents,third,note:t=>Notas.of(S.settings,t.id).text,skip:S.settings.abNo,from:isoD(y)});
+}
+const abWhy=x=>x.why==='store'?'devolução da mesma loja':x.why==='same'?'o mesmo valor':x.why==='note'?'a tua nota fala desta loja':x.n===2?'metade do valor':`uma de ${x.n} partes iguais`;
+// uma sugestão: a entrada, a despesa, porque se juntam e os três botões. inMov: dentro do detalhe da própria entrada
+const abRow=(x,inMov)=>`<div class="sbs abs" data-b="${esc(x.b.id)}" data-a="${esc(x.a.id)}"><span class="sbn">${inMov?'':`<span class="abl" ${opn('mov',x.b.id)}><b>${esc((x.b.counterparty||x.b.desc||'').slice(0,46))}</b><b class="pos">+${eur(x.b.amount)}</b></span><small>${dayMon(x.b.date)}${x.b.account?' · '+esc(x.b.account):''}</small>`}
+   <span class="abl" ${opn('mov',x.a.id)}><span>${esc((x.a.desc||'').slice(0,46))}</span><span>${eur(x.a.amount)}</span></span><small>${dayMon(x.a.date)} · ${abWhy(x)} · ficas com ${eur(ownCents(x.a)/100-x.b.amount)} de despesa</small></span>
+   <span class="abb"><button type="button" class="b pri abok">Abater</button><button type="button" class="b abot">Outra despesa</button><button type="button" class="b abno">Ignorar</button></span></div>`;
+function abCard(D){ const L=abSugs(D); return L.length?`<div class="card"><h2>Parecem reembolsos</h2><div class="mut" style="font-size:13px;margin-bottom:6px">Dinheiro que recebeste e a despesa que parece pagar. Ao abateres, a despesa desce para o que ficou por tua conta e a entrada fica fora dos rendimentos. Nada muda sem confirmares, e podes desfazer no movimento.</div>${L.map(x=>abRow(x)).join('')}</div>`:''; }
+function bindAbSug(el,panel){
+  const on=(c,f)=>el.querySelectorAll('.abs '+c).forEach(b=>(panel||!b.closest('#panel'))&&b.addEventListener('click',e=>{ const {b:bid,a:aid}=e.currentTarget.closest('.abs').dataset; if(panel) closePanel(); f(derive(),bid,aid); }));
+  on('.abok',async(D,bid,aid)=>{ const x=abSugs(D).find(x=>x.b.id===bid&&x.a.id===aid); if(x) await abDo(x.b,x.a); else render(); });
+  on('.abot',(D,bid)=>openAbate(D,bid));
+  on('.abno',async(D,bid)=>{ S.settings.abNo[bid]=1; await saveSettings(); render(); toast('Ignorada. Podes sempre abater a partir do movimento.'); });
 }
 async function undoAbate(id){ if(!S.settings.offsets[id]) return; abRevert(id,derive().bank); await saveSettings(); render(); toast('Abate desfeito'); }
 // ---------- render / eventos ----------
@@ -3482,7 +3592,7 @@ const ferrNav=cur=>`<div class="fbar"><nav class="seg snav" aria-label="Ferramen
 const invTab=s=>/^(super|graf|fire|irs)$/.test(s)?'super':/^(ativos$|t:|s:)/.test(s||'')?'ativos':'geral';
 const AF_PATH={open:'posicoes',watch:'watchlist',closed:'vendidos'};
 // Definições: um menu por grupos (o grupo Administração só aparece ao administrador)
-const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios'],['invc','Investimentos'],['subs','Subscrições'],['avisos','Avisos']]],
+const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios'],['invc','Investimentos'],['subs','Subscrições'],['rsug','Regras sugeridas'],['avisos','Avisos']]],
   ['Ligações',[['disp','Dispositivos'],['cot','Cotações'],['ebcfg','Bancos (Enable Banking)'],['mcp','Assistentes de IA (MCP)']]],
   ['Dados',[['data','Cópias de segurança'],['wipe','Apagar dados']]],
   ['Administração',[['users','Utilizadores'],['mkt','Diagnóstico do Yahoo']],true],
@@ -3505,7 +3615,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={invc:'investimentos',perf:'desempenho',div:'dividendos',ops:'operacoes',fire:'fire',irs:'irs',super:'super-grafico',graf:'graficos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',orc:'orcamentos',obj:'objetivos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
+const SUBPATH={invc:'investimentos',perf:'desempenho',div:'dividendos',ops:'operacoes',fire:'fire',irs:'irs',super:'super-grafico',graf:'graficos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',orc:'orcamentos',obj:'objetivos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',rules:'regras',rsug:'regras-sugeridas',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
 const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
 const subsOf=tab=>tab==='inv'?null:SUBS[tab];
@@ -3626,7 +3736,7 @@ function bind(D){
   on('.subsec','click',e=>go(e.currentTarget.dataset.t,e.currentTarget.dataset.s));
   const goKpi=e=>go(e.currentTarget.dataset.go);
   on('.kpi[data-go]','click',goKpi); on('.kpi[data-go]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goKpi(e); } });
-  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindOrc(D,on); bindGoals(on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindResult(on); bindValor(on); bindGraf(D,on); bindFire(D,on); bindIrs(D,on);
+  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindSug(on); bindOrc(D,on); bindGoals(on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindResult(on); bindValor(on); bindGraf(D,on); bindFire(D,on); bindIrs(D,on);
   on('.kpi[data-gos]','click',e=>go('mov',e.currentTarget.dataset.gos)); on('.kpi[data-gos]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go('mov',e.currentTarget.dataset.gos); } });
   on('.gocontas','click',e=>{ e.preventDefault(); go('inv','geral'); });
   on('#accnew','click',()=>openAcc(null)); on('#accq','click',()=>refreshAccQuotes());
@@ -3656,6 +3766,7 @@ function bind(D){
   on('#hidev','click',()=>{ S.hideV=!S.hideV; try{ localStorage.setItem('mealheiro_hide',S.hideV?'1':''); }catch(_){} applyHide(); render(); });
   on('[data-go2]','click',e=>go(e.currentTarget.dataset.go2));
   on('.gounc','click',()=>{ S.f=noF(); S.limit=150; go('mov','rever'); });
+  on('.goabs','click',()=>{ S.f=noF(); S.limit=150; go('mov','rever'); });
   on('.gounp','click',()=>{ S.f={...noF(),kind:['transfer']}; S.limit=150; go('mov','rever'); });
   on('.gobank','click',()=>go('imp','bank')); on('.goimp2','click',()=>go('imp','imp'));
   on('.mb[data-m]','click',e=>{ const m=e.currentTarget.dataset.m; S.dr.m=S.dr.m===m?null:m; if(!S.dr.kind) S.dr.kind=S.sec.resumo==='rend'?'income':'expense'; S.dr.from='month'; S.drLim=300; S.scrollDr=true; if(!drActive()) S.dr.from=null; render(); });
@@ -3683,7 +3794,7 @@ function bind(D){
   on('th.srt:not(.psrt),.srtb','click',e=>{ const k=e.currentTarget.dataset.k; S.sort=S.sort.k===k?{k,d:-S.sort.d}:{k,d:(k==='date'||k==='abs')?-1:1}; render(); });
   on('#drmore','click',()=>{ S.drLim+=500; render(); });
   on('#dq','input',e=>{ const q=e.target.value.trim().toLowerCase(); let n=0,i=0,o=0; document.querySelectorAll('#drill tbody tr[data-q]').forEach(tr=>{ const ok=!q||tr.dataset.q.includes(q); tr.style.display=ok?'':'none'; if(ok){ n++; const a=+tr.dataset.a; if(a>0) i+=a; else o+=a; } }); const el=$('#dsum'); if(el) el.textContent=n+' movimentos'+(q?' (com "'+q+'")':'')+' · entradas '+eur(i)+' · saídas '+eur(o); });
-  on('.dcat','change',async e=>{ const id=e.target.closest('tr').dataset.id, t=D.bank.find(x=>x.id===id); if(!t) return; const [c,s]=splitKey(e.target.value); S.settings.overrides[id]={category:c,sub:s,kind:t.kind}; await saveSettings(); render(); toast('Categoria alterada: '+label(c,s)); });
+  on('.dcat','change',async e=>{ const id=e.target.closest('tr').dataset.id, t=D.bank.find(x=>x.id===id); if(!t) return; const [c,s]=splitKey(e.target.value); S.settings.overrides[id]={category:c,sub:s,kind:t.kind}; await saveSettings(); render(); if(!sugBar([id],[t])) toast('Categoria alterada: '+label(c,s)); });
   on('.per','click',e=>{ [S.from,S.to]=presetRange(e.currentTarget.dataset.p,D); render(); });
   on('#pf','change',e=>{S.from=e.target.value||S.from;render();}); on('#pt','change',e=>{S.to=e.target.value||S.to;render();});
   on('.fpick[data-f=invacc]','click',e=>{ S.invAcc=e.currentTarget.dataset.v; if(S.sec.invs.startsWith('t:')) S.sec.invs='geral'; history.replaceState(null,'',hashOf()); render(); });
@@ -3698,7 +3809,7 @@ function bind(D){
   on('#linv','change',e=>{ S.lastInv=e.currentTarget.checked; render(); const x=$('#linv'); if(x) x.focus({preventScroll:true}); });
   on('#fclr','click',()=>{ S.f=noF(); S.limit=150; render(); });
   on('#fq','change',e=>{S.f.q=e.target.value;S.limit=150;render();}); on('#more','click',()=>{S.limit+=300;render();});
-  const saveOv=async tr=>{ const id=tr.dataset.id, ic=tr.querySelector('.ic'), ik=tr.querySelector('.ik'), t=D.bank.find(x=>x.id===id); let c=t.category, s=t.sub; if(ic){ [c,s]=splitKey(ic.value); } const kind=ik?ik.value:t.kind; S.settings.overrides[id]={category:c,sub:s,kind}; await saveSettings(); render(); };
+  const saveOv=async tr=>{ const id=tr.dataset.id, ic=tr.querySelector('.ic'), ik=tr.querySelector('.ik'), t=D.bank.find(x=>x.id===id); let c=t.category, s=t.sub; if(ic){ [c,s]=splitKey(ic.value); } const kind=ik?ik.value:t.kind; S.settings.overrides[id]={category:c,sub:s,kind}; await saveSettings(); render(); sugBar([id],[t]); };
   on('.ic','change',e=>saveOv(e.target.closest('tr'))); on('.ik','change',e=>saveOv(e.target.closest('tr')));
   const bcount=()=>{ const el=$('#bcount'); if(el) el.textContent=S.sel.size+(S.sel.size===1?' selecionado':' selecionados'); const bb=$('#bulk'); if(bb) bb.classList.toggle('hide',!S.sel.size); };
   on('.sel','change',e=>{ const tr=e.target.closest('tr'), id=tr.dataset.id; e.target.checked?S.sel.add(id):S.sel.delete(id); tr.classList.toggle('sel-on',e.target.checked); bcount(); });
@@ -3709,8 +3820,9 @@ function bind(D){
   on('#bok','click',async()=>{ let n=0; for(const t of D.bank) if(S.sel.has(t.id)){ S.settings.overrides[t.id]={category:t.category,sub:t.sub,kind:t.kind}; n++; }
     S.sel.clear(); await saveSettings(); render(); toast(n===1?'1 movimento revisto':n+' movimentos revistos'); });
   on('#bapply','click',async()=>{ if(!S.sel.size) return toast('Seleciona primeiro alguns movimentos'); const v=$('.bc').value, k=$('.bk').value; if(!v&&!k) return toast('Escolhe uma categoria e/ou um tipo');
-    const byId=new Map(D.bank.map(t=>[t.id,t])); let n=0; for(const id of S.sel){ const t=byId.get(id); if(!t) continue; let c=t.category,s=t.sub; if(v) [c,s]=splitKey(v); S.settings.overrides[id]={category:c,sub:s,kind:k||t.kind}; n++; }
-    S.sel.clear(); await saveSettings(); render(); toast(n+' movimentos atualizados'); });
+    const byId=new Map(D.bank.map(t=>[t.id,t])); let n=0; const L=[]; for(const id of S.sel){ const t=byId.get(id); if(!t) continue; L.push(t); let c=t.category,s=t.sub; if(v) [c,s]=splitKey(v); S.settings.overrides[id]={category:c,sub:s,kind:k||t.kind}; n++; }
+    S.sel.clear(); await saveSettings(); render(); if(!sugBar(L.map(t=>t.id),L)) toast(n+' movimentos atualizados'); });
+  bindAbSug(document);
   on('.spl','click',e=>openSplit(D,e.target.closest('tr').dataset.id));
   on('.abat','click',e=>openAbate(D,e.target.closest('tr').dataset.id)); on('.abundo','click',e=>undoAbate(e.target.closest('tr').dataset.id));
   on('#exp','click',()=>exportMov(D,'csv')); on('#expx','click',async()=>{ try{ await exportMov(D,'xlsx'); }catch(e){ toast('Erro: '+e.message); } });
