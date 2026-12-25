@@ -21,6 +21,15 @@ function AvisosUI(X){
   // cartão em Investimentos › Ativos: só os preços-alvo
   const card=()=>{ const L=news('alvo'); return L.length?`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Avisos novos</h2><button type="button" class="b alseen" data-k="alvo">Marcar como vistos</button></div>${L.slice(0,5).map(row).join('')}${L.length>5?`<div class="mut" style="font-size:12px">E mais ${L.length-5}, em Definições › Avisos.</div>`:''}</div>`:''; };
 
+  // botão no topo da app, em todas as páginas: os avisos por ver
+  const BELL=6;
+  function bell(){ const A=S.alerts; if(!A||A.err) return ''; const L=news(), n=L.length, open=S.bellKeep; S.bellKeep=false; const label=n?(n===1?'1 aviso novo':`${n} avisos novos`):'Avisos';
+    return `<details class="dd bell" ${open?'open':''}><summary class="b ib" title="${label}" aria-label="${label}">${ico('bell')}${n?`<b class="belln" aria-hidden="true">${n>99?'99+':n}</b>`:''}</summary><div class="menu" role="dialog" aria-label="Avisos">
+     <div class="bellh"><b>Avisos novos</b>${n?'<button type="button" class="b pp alseen">Marcar como vistos</button>':''}</div>
+     ${n?L.slice(0,BELL).map(row).join('')+(n>BELL?`<div class="mut">E mais ${n-BELL}.</div>`:''):'<div class="mut">Não há avisos novos.</div>'}<button type="button" class="b bellall">Ver todos</button></div></details>`; }
+  // só o botão, sem desenhar a página toda (com alguém a olhar para a lista, espera)
+  function drawBell(){ const el=$('#bell'); if(!el||el.querySelector('details[open]')) return; el.innerHTML=bell(); bindAlerts((s,ev,fn)=>el.querySelectorAll(s).forEach(e=>e.addEventListener(ev,fn))); }
+
   const sw=(k,on,l)=>`<label class="switch"><input type="checkbox" class="alsw" data-k="${k}" ${on?'checked':''} aria-label="${esc(l)}"><span></span></label>`, line=(t,d,x)=>`<div class="srow"><div><b>${t}</b><div class="mut">${d}</div></div>${x}</div>`;
   const sel=(k,v,L,l)=>`<select class="alsel" data-k="${k}" aria-label="${esc(l)}">${L.map(([a,b])=>`<option value="${a}" ${String(a)===String(v)?'selected':''}>${b}</option>`).join('')}</select>`;
   const time=(k,v,l)=>`<input type="time" class="altm" data-k="${k}" value="${v}" aria-label="${esc(l)}">`;
@@ -130,6 +139,9 @@ function AvisosUI(X){
     const fields=d=>Object.fromEntries([...document.querySelectorAll(`[data-ch="${d}"] input`)].filter(i=>i.type!=='password'||i.value.trim()).map(i=>[i.dataset.f,i.value.trim()]));
     // muda um destino: os três canais têm campos próprios, os outros vão numa lista ({ id } sozinho fica como está)
     const dest=(d,b)=>OUT.includes(d)?{[d]:b}:{extra:S.alerts.cfg.extra.map(x=>x.id===d?{id:d,...b}:{id:x.id})};
+    // na lista do topo, tratar um aviso deixa-a aberta; abrir um fecha-a
+    on('.bell .alr button,.bell .alseen','click',()=>{ S.bellKeep=true; }); on('.bell .srow','click',()=>document.querySelector('.bell').removeAttribute('open'));
+    on('.bellall','click',()=>{ S.alTab='log'; X.go('def','avisos'); });
     on('.goalerts','click',()=>X.go('invs','ativos'));
     on('.altab','click',e=>{ S.alTab=e.currentTarget.dataset.t; render(); });
     on('.alseen','click',async e=>{ const k=e.currentTarget.dataset.k; try{ S.alerts=await api('alerts/seen',{method:'POST',body:k?{kind:k}:{}}); }catch(x){ toast(x.message); } render(); });
@@ -160,5 +172,5 @@ function AvisosUI(X){
     on('#almore','click',()=>{ S.alMax=(S.alMax||30)+50; const y=scrollY; render(); scrollTo(0,y); });
     on('#alcheck','click',async()=>{ S.alBusy=true; render(); try{ S.alerts=await api('alerts/check',{method:'POST',body:{}}); }catch(e){ toast(e.message); } S.alBusy=false; render(); });
   }
-  return {news,card,vAlertsCfg,bindAlerts};
+  return {news,bell,drawBell,card,vAlertsCfg,bindAlerts};
 }

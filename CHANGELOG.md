@@ -10,6 +10,10 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.72.1 — 2026-12-25
+
+- **Sino no topo da app**, em todas as páginas, com o número de avisos por ver. Ao tocar, vês os últimos e podes lembrar amanhã, calar ou marcar como vistos.
+
 ## 0.72.0 — 2026-12-25
 
 - **Grandes investidores.** Em Investimentos › Ferramentas › **Insiders e fundos** escolhes investidores para seguir (há sugestões, como a Berkshire Hathaway ou a

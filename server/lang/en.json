@@ -3525,7 +3525,11 @@
   "Insiders e fundos": "Insiders and funds",
   "A empresa de Warren Buffett": "Warren Buffett's company",
   "Fundada por Chuck Akre": "Founded by Chuck Akre",
-  "Novas: {0}. Reforçadas: {1}. Reduzidas: {2}. Vendidas por inteiro: {3}.": "New: {0}. Increased: {1}. Reduced: {2}. Sold out: {3}."
+  "Novas: {0}. Reforçadas: {1}. Reduzidas: {2}. Vendidas por inteiro: {3}.": "New: {0}. Increased: {1}. Reduced: {2}. Sold out: {3}.",
+  "1 aviso novo": "1 new alert",
+  "{0} avisos novos": "{0} new alerts",
+  "Não há avisos novos.": "No new alerts.",
+  "E mais {0}.": "And {0} more."
  },
  "server": {
   "não é o ficheiro de Transações da DEGIRO": "this is not the DEGIRO Transactions file",

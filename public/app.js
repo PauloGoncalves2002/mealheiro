@@ -269,6 +269,7 @@ const UI_IC={
  trash:'<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>',
  updown:'<path d="m7 15 5 5 5-5M7 9l5-5 5 5"/>', up:'<path d="m18 15-6-6-6 6"/>', down:'<path d="m6 9 6 6 6-6"/>', right:'<path d="m9 6 6 6-6 6"/>',
  alert:'<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>',
+ bell:'<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/>',
  ok:'<circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
  fail:'<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>',
  left:'<path d="m15 6-6 6 6 6"/>',
@@ -2346,7 +2347,7 @@ function bindContas(on){
 }
 // ---------- avisos (a verificação e o envio são do servidor: server/alerts.js; a página é public/avisos.js) ----------
 const alertsShown=()=>S.tab==='resumo'||(S.tab==='invs'&&S.sec.invs==='ativos')||(S.tab==='def'&&S.sec.def==='avisos');
-async function loadAlerts(){ const n=newAlerts().length, first=!S.alerts; S.alertsAt=Date.now(); try{ S.alerts=await api('alerts'); }catch(e){ S.alerts={err:e.message,log:[]}; } if(!document.querySelector('.modal')&&alertsShown()&&(newAlerts().length!==n||(first&&S.tab==='def'))) render(); }
+async function loadAlerts(){ const n=newAlerts().length, first=!S.alerts; S.alertsAt=Date.now(); try{ S.alerts=await api('alerts'); }catch(e){ S.alerts={err:e.message,log:[]}; } if(!document.querySelector('.modal')&&alertsShown()&&(newAlerts().length!==n||(first&&S.tab==='def'))) render(); else drawBell(); }
 // com a página aberta, vê se há avisos novos quando se volta a ela
 window.addEventListener('focus',()=>{ if(S.dbOk&&S.alerts&&Date.now()-S.alertsAt>5*60e3) loadAlerts(); });
 const alertAt=t=>fdate(isoD(new Date(t)))+' às '+new Date(t).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'});
@@ -3731,7 +3732,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const {news:newAlerts,card:alertsCard,vAlertsCfg,bindAlerts}=AvisosUI({S,$,api,esc,render,toast,num,numFmt,alertAt,opn,ico,go,base:BASE,targets:()=>wList().filter(w=>Invest.targetsOf(w).length&&!w.mute).length});
+const {news:newAlerts,bell:bellHtml,drawBell,card:alertsCard,vAlertsCfg,bindAlerts}=AvisosUI({S,$,api,esc,render,toast,num,numFmt,alertAt,opn,ico,go,base:BASE,targets:()=>wList().filter(w=>Invest.targetsOf(w).length&&!w.mute).length});
 const {vReport,vMail,bindReport}=RelatorioUI({S,$,api,esc,render,toast,pD,fdate,low,alertAt,LOC});
 const SUBPATH={invc:'investimentos',perf:'desempenho',div:'dividendos',cal:'calendario',ops:'operacoes',fire:'fire',irs:'irs',super:'super-grafico',graf:'graficos',fund:'insiders-e-fundos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',orc:'orcamentos',prev:'previsao',obj:'objetivos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',relat:'relatorio',mail:'email',rules:'regras',rsug:'regras-sugeridas',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
@@ -3832,7 +3833,7 @@ function render(){
   if(S.tab==='invs'){ const s=S.sec.invs||''; if(s.startsWith('a:')){ S.invAcc=s.slice(2); S.sec.invs='geral'; history.replaceState(null,'',hashOf()); } else if(!/^[tsg]:/.test(s)&&!SUBS.invs.some(([k])=>k===s)){ S.sec.invs='geral'; history.replaceState(null,'',hashOf()); } }
   if(S.sec.resumo==='subs'&&!subsOn()){ S.sec.resumo='geral'; if(S.tab==='resumo') history.replaceState(null,'',hashOf()); }
   $('#side').innerHTML=sideHtml(D); $('#bnav').innerHTML=bnavHtml();
-  const pg=$('#pg'); if(pg) pg.innerHTML=titleHtml();
+  const pg=$('#pg'); if(pg) pg.innerHTML=titleHtml(); $('#bell').innerHTML=bellHtml();
   const sub=(SUBS[S.tab]||subsOf(S.tab)||[]).find(([k])=>k===S.sec[S.tab]);
   document.title=[sub&&sub[0]!=='geral'&&S.tab!=='invs'?sub[1]:'',TITLE[S.tab],'Mealheiro'].filter(Boolean).join(' · ');
   const vr=$('#ver'); if(vr) vr.innerHTML=S.version?`<a href="${LINKS.changelog}" target="_blank" rel="noopener" title="Novidades desta versão${S.build?' (build '+esc(S.build)+')':''}">Mealheiro v${esc(S.version)}${S.build?' · '+esc(S.build):''}</a><span aria-hidden="true">·</span><a href="${REPO}" target="_blank" rel="noopener" title="Código no GitHub" aria-label="Código no GitHub"><svg viewBox="0 0 16 16" aria-hidden="true">${GH_ICON}</svg></a>`:'';
