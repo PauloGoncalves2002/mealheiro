@@ -10,6 +10,13 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.58.0 — 2026-12-25
+
+- **Filtros dos movimentos com várias escolhas.** Em Movimentos podes escolher várias contas ao mesmo tempo, e também vários tipos, categorias,
+  etiquetas e meses. O menu fica aberto enquanto escolhes, e a exportação segue os mesmos filtros. No telemóvel, os menus já não saem do ecrã.
+- **Últimos movimentos sem investimentos.** No Resumo, a lista deixa de mostrar os movimentos das contas de investimento. Para os ver, liga
+  «Com investimentos» no topo da lista; a escolha fica guardada nesse browser.
+
 ## 0.57.0 — 2026-12-25
 
 - **Orçamentos mensais e anuais**, numa aba nova do Resumo. Escolhes uma categoria, uma subcategoria ou todas as despesas, e um limite por mês ou por ano. Uma barra

@@ -392,7 +392,11 @@ html[data-hide] .kpi .v,html[data-hide] .kpi .s,html[data-hide] .hbt b,html[data
 details.dd.fpill>summary b{font-weight:600}
 details.dd.fpill.on>summary{border-color:var(--s1);color:var(--s1)}
 details.dd.fpill .menu{max-height:340px;overflow:auto;min-width:220px}
-details.dd.fpill .menu .fpick.on{font-weight:600;color:var(--s1)}
+details.dd.fpill .menu .fpick.on,.fm .menu .fmall.on{font-weight:600;color:var(--s1)}
+.menu>.fmo{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:var(--r-s);font-size:14px;cursor:pointer;white-space:nowrap}
+.menu>.fmo:hover{background:var(--chip)}.fmo input,.linv input{margin:0;accent-color:var(--s1)}
+.linv{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--t2);cursor:pointer}
+@media (max-width:720px){ details.dd.fpill .menu{position:fixed;left:8px;right:8px;top:auto;bottom:80px;min-width:0;max-height:60vh} }
 .msum{margin:0 0 8px;font-size:13px}
 table.mt{width:100%}
 table.mt th.cb,table.mt td.cb{width:34px}
