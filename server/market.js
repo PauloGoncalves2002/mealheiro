@@ -327,6 +327,14 @@ function create(opts) {
     const divs = Object.entries(h.divs || {}).sort((a, b) => a[0].localeCompare(b[0])).map(([d, v]) => [d, +(v / div).toPrecision(8)]);
     return { symbol: sym, currency: s.currency, rows, divs, splits: s.splits, has: rows.some(([d]) => (h.bars || {})[d]), stale: !!h.stale };
   }
+  // dividendos por ação dos últimos 5 anos, na moeda principal: [[data sem direito, valor], ...]. Mudam pouco: servem os que
+  // estiverem guardados há menos de um dia
+  async function dividends(sym) {
+    if (!SYM_RE.test(sym)) throw new Error('Símbolo inválido');
+    let h = await readJson(symFile(sym)); if (!h || !h.divs || !h.vol || Date.now() - h.fetched > DAY) h = await history(sym, new Date(Date.now() - 5 * 366 * DAY).toISOString().slice(0, 10), false, true);
+    const [currency, div] = MINOR[h.currency] || [h.currency, 1];
+    return { currency, divs: Object.entries(h.divs || {}).sort((a, b) => a[0].localeCompare(b[0])).map(([d, v]) => [d, +(v / div).toPrecision(8)]) };
+  }
   // ---------- velas de minutos e horas ----------
   // Quanto passado o Yahoo dá em cada tamanho; se recusar o máximo, pede-se menos.
   const INTRA = { '1m': ['1m', '7d', '5d'], '5m': ['5m', '60d', '1mo'], '15m': ['15m', '60d', '1mo'], '30m': ['30m', '60d', '1mo'], '1h': ['60m', '730d', '6mo'] };
@@ -379,7 +387,7 @@ function create(opts) {
     if (!CCY_RE.test(a) || !CCY_RE.test(b)) throw new Error('Moeda inválida');
     return series(await history(a + b + '=X', /^\d{4}-\d{2}-\d{2}$/.test(from || '') ? from : new Date(Date.now() - 5 * 366 * DAY).toISOString().slice(0, 10)), true).prices;
   }
-  return { load, watch, candles, intraday, fx, find, search, history, series, pick, diagnose, status };
+  return { load, watch, candles, dividends, intraday, fx, find, search, history, series, pick, diagnose, status };
 }
 
 module.exports = { create, ISIN_RE, SYM_RE };

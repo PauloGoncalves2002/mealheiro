@@ -10,6 +10,14 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.65.0 — 2026-12-25
+
+- **Calendário de investimentos**, numa secção nova da Carteira: os próximos dividendos (o dia do pagamento e o dia a partir do qual já não há direito) e as
+  próximas apresentações de resultados do que tens e do que segues. Mostra também quanto deves receber em cada um dos próximos 12 meses, antes de impostos.
+- As datas anunciadas vêm da Alpha Vantage, com a tua chave grátis. O resto são previsões, marcadas como tal, a partir do que cada empresa fez no último ano.
+  Tudo o que vem da Alpha Vantage fica guardado no servidor, e a app gasta no máximo 9 dos 25 pedidos diários.
+- **MCP:** ferramenta nova `calendario_investimentos`.
+
 ## 0.60.0 — 2026-12-25
 
 - **Clicar abre.** Clicar num movimento abre-o em qualquer lista: Despesas, Rendimentos, Maiores despesas, Últimos movimentos, a página de uma conta,
