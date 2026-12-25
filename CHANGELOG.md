@@ -17,6 +17,23 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 - A sugestão olha para o valor (igual, metade ou uma parte igual), para as datas, para a loja e para as tuas notas. Só aparece quando o par é bastante certo, e só
   para o dinheiro recebido no último ano. Também aparece no detalhe do movimento, e a despesa sugerida vem primeiro na lista de «Abater numa despesa».
 
+## 0.62.0 — 2026-12-25
+
+- **Regras sugeridas.** Quando mudas a categoria de um movimento à mão e há outros parecidos, a app propõe fazer o mesmo a esses. Mostra o texto que
+  vai procurar e os movimentos que mudam, e só cria a regra se aceitares. Também funciona ao mudar vários de uma vez.
+- Podes aplicar a regra aos antigos ou só aos próximos, e mudá-la antes de a guardar. O que classificaste à mão nunca muda.
+- Para não voltar a ver uma sugestão, escolhe «Não sugerir para este». Em Definições › Regras sugeridas vês as ignoradas e podes desligar tudo.
+
+## 0.61.0 — 2026-12-25
+
+- **Insiders.** Cada empresa cotada nos EUA tem uma aba nova, **Acionistas**, com as compras e vendas de ações por administradores, diretores e donos
+  de mais de 10%, no último ano: quanto compraram e venderam em bolsa, quanto venderam sem plano marcado com antecedência, um gráfico com cada transação e a
+  lista. Clicar numa transação mostra o preço, com quantas ações a pessoa ficou e a declaração na SEC. «Tudo» junta ações atribuídas, opções, impostos e ofertas.
+- A primeira leitura de uma empresa pode demorar cerca de um minuto, ou mais, e vai mostrando o que já leu. Depois fica guardada no servidor.
+- **Gráfico do preço:** indicador novo «Insiders» (em Empresa), que marca os dias com compras e vendas.
+- **MCP:** ferramenta nova `insiders_empresa`.
+- Correção: em inglês, a aba Avaliação de uma empresa não abria.
+
 ## 0.60.0 — 2026-12-25
 
 - **Clicar abre.** Clicar num movimento abre-o em qualquer lista: Despesas, Rendimentos, Maiores despesas, Últimos movimentos, a página de uma conta,
