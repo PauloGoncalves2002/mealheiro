@@ -141,8 +141,8 @@
           if (n.fill) { x.fillStyle = hex(n.up); x.globalAlpha = op * 0.08; for (let i = a; i < end; i++) { const q = [at(L[0], i), at(L[1], i), at(L[1], i + 1), at(L[0], i + 1)]; if (q.some(v => v == null)) continue; x.fillRect(PX(i), Y(q[1]), PX(i + 1) - PX(i) + 0.3, Y(q[0]) - Y(q[1])); } x.globalAlpha = op; }
           L.forEach((V, j) => { pen(j ? n.up : n.down); trace(V); if (end > z && V[z] != null && b > z) { x.setLineDash(DASH.dotted); x.beginPath(); x.moveTo(PX(z), Y(V[z])); for (let i = z + 1; i <= end; i++) x.lineTo(PX(i), Y(at(V, i))); x.stroke(); } tag(V[z], num(lims(n)[j], 1) + '×', j ? n.up : n.down); });
         },
-        ev() { const r = narrow() ? 7 : 8, ch = { res: 'R', div: 'D', spl: 'S' }[n.e]; x.font = `600 ${r + 3}px ${FT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.setLineDash([]);
-          for (const v of events(n.e)) { if (v.i < a || v.i >= b) continue; const q = PX(v.i); let up = 0; while (pins.some(p => p.up === up && Math.abs(p.q - q) < r * 2)) up++; pins.push({ q, up }); const y = Ht - r - 4 - up * (r * 2 + 3); x.beginPath(); x.arc(q, y, r, 0, 7); x.fillStyle = hex('surface'); x.fill(); x.strokeStyle = x.fillStyle = hex(n.color); x.lineWidth = 1.5; x.stroke(); x.fillText(ch, q, y + 0.5); } },
+        ev() { const r = narrow() ? 7 : 8, ch = { res: 'R', div: 'D', spl: 'S', ins: 'I' }[n.e]; x.font = `600 ${r + 3}px ${FT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.setLineDash([]);
+          for (const v of events(n.e)) { if (v.i < a || v.i >= b) continue; const q = PX(v.i); let up = 0; while (pins.some(p => p.up === up && Math.abs(p.q - q) < r * 2)) up++; pins.push({ q, up }); const y = Ht - r - 4 - up * (r * 2 + 3); x.beginPath(); x.arc(q, y, r, 0, 7); x.fillStyle = hex('surface'); x.fill(); x.strokeStyle = x.fillStyle = hex(v.color || n.color); x.lineWidth = 1.5; x.stroke(); x.fillText(ch, q, y + 0.5); } },
         bb() { const [[u], , [l]] = lines(n); if (n.fill) between(u, l, () => n.color, 0.07); each(); },
         vwap() { each(); }, atr() { each(); }, obv() { each(); }, adx() { each(); }, rsi() { band(); each(); }, sto() { band(); each(); },
         macd() { const h = tech(n).h, z = Y(0); for (let i = a; i < b; i++) { if (h[i] == null) continue; const y = Y(h[i]); x.globalAlpha = op * (Math.abs(h[i]) < Math.abs(h[i - 1] ?? 0) ? 0.4 : 0.75); x.fillStyle = hex(h[i] >= 0 ? n.up : n.down); x.fillRect(PX(i) - hb, Math.min(y, z), hb * 2, Math.max(1, Math.abs(z - y))); } x.globalAlpha = op; each(); },
@@ -508,7 +508,7 @@
     ...[['pe', 'Preço a dividir pelo lucro por ação dos últimos 12 meses'], ['pfcf', 'Preço a dividir pelo fluxo de caixa livre por ação'], ['ps', 'Preço a dividir pelas vendas por ação']].map(([m, t]) => [X.MULT[m], 'Empresa', t + ', numa faixa por baixo', () => change(() => { const p = T().find(q => q.fam === 'val'), c = p ? { pe: 's1', pfcf: 'teal', ps: 'pink' }[m] : 's1'; if (p) { p.on = true; p.c.unshift(M.mult(m, c)); } else T().splice(1, 0, X.pane('Avaliação', 'val', [M.mult(m, c)])); }), () => T().some(p => p.fam === 'val' && X.first(p.c, n => n.m === m))]),
     ['P/E na faixa do volume', 'Empresa', 'Com a sua própria escala', () => change(() => { const p = T().find(q => q.fam === 'vol'); if (p) { p.on = true; p.c.unshift(M.mult('pe', 's1')); } else T().push(X.pane('Volume', 'vol', [M.mult('pe', 's1'), M.volma(), M.vol()])); }), () => T().some(p => p.fam === 'vol' && X.first(p.c, n => n.k === 'mult'))],
     ['Corredor de múltiplos', 'Empresa', 'O preço a um múltiplo baixo e a um alto, com projeção', addTo(() => M.corr('pe')), has(n => n.k === 'corr')],
-    ...[['Resultados', 'Dia em que as contas foram entregues', 'res'], ['Dividendos', 'Por ação, no primeiro dia sem direito a eles', 'div'], ['Desdobramentos', 'Divisões das ações', 'spl']].map(([n, t, e]) => [n, 'Empresa', t, addTo(() => M.ev(e), X.EV), has(q => q.k === 'ev' && q.e === e)]),
+    ...[['Resultados', 'Dia em que as contas foram entregues', 'res'], ['Dividendos', 'Por ação, no primeiro dia sem direito a eles', 'div'], ['Desdobramentos', 'Divisões das ações', 'spl'], ['Insiders', 'Compras e vendas em bolsa de quem dirige a empresa, no último ano', 'ins']].map(([n, t, e]) => [n, 'Empresa', t, addTo(() => M.ev(e), X.EV), has(q => q.k === 'ev' && q.e === e)]),
     ...[['Compras', 'As tuas compras deste ativo', 'ops', 'buy'], ['Vendas', 'As tuas vendas deste ativo', 'ops', 'sell'], ['Preço médio de compra', 'Das unidades que ainda tens', 'avg', 'buy'], ['Preço médio de venda', 'De todas as vendas', 'avg', 'sell']].map(([n, t, k, s]) => [n, 'A minha carteira', t, addTo(() => M[k](s), X.OPS), has(q => q.k === k && q.side === s)]),
     ['Dia em que o começaste a seguir', 'A minha carteira', 'Linha vertical, nos ativos da watchlist', addTo(M.added, X.OPS), has(n => n.k === 'added')], ['Alvos de compra', 'A minha carteira', 'Os preços-alvo de compra que definiste', addTo(() => M.tgt('buy'), X.TGT), has(n => n.k === 'tgt' && n.side === 'buy')], ['Alvos de venda', 'A minha carteira', 'Os preços-alvo de venda que definiste', addTo(() => M.tgt('sell'), X.TGT), has(n => n.k === 'tgt' && n.side === 'sell')],
   ];
@@ -570,7 +570,7 @@
       if (d.tf) { const n = find(win.id).n; change(() => { const A = new Set(n.tf || Object.keys(X.TF)); if (A.has(d.tf)) A.delete(d.tf); else A.add(d.tf); if (A.size === Object.keys(X.TF).length) delete n.tf; else n.tf = [...A]; }); edit(win.id, 'vis'); }
       if (d.cat) { cat = d.cat; find0 = ''; dlg.querySelector('.psrch').value = ''; for (const c of b.parentNode.children) c.setAttribute('aria-pressed', c === b); list(); }
       if (d.st) { St.fav = St.fav.includes(d.st) ? St.fav.filter(f => f !== d.st) : [...St.fav, d.st]; list(); store(); }
-      if (d.ad) { const I = lib()[+d.ad]; I[3](); if (I[1] === 'Fórmulas') return; list(); say(I[1] === 'Empresa' && !/^D/.test(I[0]) && !co().per ? `«${I[0]}» foi juntado. ${co().msg || 'A pedir as contas…'}` : `«${I[0]}» está no gráfico.`); } });
+      if (d.ad) { const I = lib()[+d.ad]; I[3](); if (I[1] === 'Fórmulas') return; list(); say(I[1] === 'Empresa' && !/^(D|Insiders)/.test(I[0]) && !co().per ? `«${I[0]}» foi juntado. ${co().msg || 'A pedir as contas…'}` : `«${I[0]}» está no gráfico.`); } });
   }
 
   // ---------- barras e menus ----------
@@ -632,7 +632,7 @@
   window.Grafico = {
     // Põe o gráfico no elemento host. o: { sym, name, rows (por dia, ver Velas.bars), candles (há abertura, máximo e mínimo),
     // trades (Invest.tradeMarks), trade(m) → texto, targets: [{ side, name, step, at(dia, último) }], added,
-    // events: { div, spl } e company() → { per(dia), res } ou { msg }, com acontecimentos { date, text }, intraday(tamanho) → promessa com { rows, tz, fetched }, other(símbolo, tamanho ou 'D') → promessa com { rows }, peers() → [[símbolo, nome], ...], find(texto) → promessa com o que o Yahoo encontrou,
+    // events: { div, spl, ins } e company() → { per(dia), res } ou { msg }, com acontecimentos { date, text, color? }, intraday(tamanho) → promessa com { rows, tz, fetched }, other(símbolo, tamanho ou 'D') → promessa com { rows }, peers() → [[símbolo, nome], ...], find(texto) → promessa com o que o Yahoo encontrou,
     // own() → as fórmulas da Super Tabela, saved (settings.chart), save(o), editTargets(), hidden(),
     // newTarget({ side, px, g }): abre os alvos com mais um, splitsAfter(dia): por quanto se dividiram as ações desde esse dia }
     show(host, o) {
