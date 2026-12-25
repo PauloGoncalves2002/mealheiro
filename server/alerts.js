@@ -12,52 +12,85 @@ const R = require('./rules.js');
 const I18n = require('./i18n.js');
 const Envio = require('./envio.js');
 
-const HOURS = [1, 3, 6, 12, 24], MAX_LOG = 200, KEEP_LOG = 90 * 864e5, RETRY_MS = 24 * 3600e3, LOCAL_MS = 6 * 3600e3, JOIN = 3;
-const OUT = ['ntfy', 'discord'], CH = ['phone', ...OUT], LEVELS = ['urgent', 'normal', 'quiet'], TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const HOURS = [1, 3, 6, 12, 24], MAX_LOG = 200, KEEP_LOG = 90 * 864e5, RETRY_MS = 24 * 3600e3, LOCAL_MS = 6 * 3600e3, JOIN = 3, MAX_EXTRA = 8, MAX_ITEMS = 60;
+const OUT = ['ntfy', 'discord', 'email'], CH = ['phone', ...OUT], LEVELS = ['urgent', 'normal', 'quiet'], TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 // tipos de aviso. on dos preços-alvo é cfg.on; level: urgent passa o silêncio, normal espera por ele, quiet fica só na app
-const all = () => ({ phone: true, ntfy: true, discord: true });
+const all = () => ({ phone: true, ntfy: true, discord: true, email: true });
 const KINDS = {
   alvo: { group: 'investimentos', p: '/investimentos/ativos', def: { level: 'urgent', ch: all() } },
   orc_over: { group: 'orcamentos', p: '/resumo/orcamentos', def: { on: true, level: 'normal', ch: all() } },
   orc_near: { group: 'orcamentos', p: '/resumo/orcamentos', def: { on: true, level: 'normal', ch: all() } },
   orc_pace: { group: 'orcamentos', p: '/resumo/orcamentos', def: { on: true, level: 'normal', ch: all() } },
-  rever: { group: 'contas', p: '/movimentos/por-rever', def: { on: true, level: 'normal', ch: { phone: true, ntfy: false, discord: false }, min: 1 } },
+  rever: { group: 'contas', p: '/movimentos/por-rever', def: { on: true, level: 'normal', ch: { phone: true, ntfy: false, discord: false, email: false }, min: 1 } },
   banco: { group: 'sistema', p: '/importar/bancos', def: { on: true, level: 'normal', ch: all(), days: 14 } },
   canal: { group: 'sistema', p: '/definicoes/avisos', def: { on: true, level: 'normal', ch: all() } },
+  // o resumo junta os avisos discretos (ou todos) e sai à hora marcada, por isso não espera pelo fim do silêncio
+  resumo: { group: 'sistema', p: '/definicoes/avisos', def: { on: false, level: 'normal', ch: { phone: false, ntfy: false, discord: false, email: true }, every: 'day', at: '08:30', wd: 1, all: false } },
 };
-const DEF = { on: false, every: 1, buy: true, sell: true, enter: true, leave: true, gap: 1, phone: true, ntfy: { on: false, url: 'https://ntfy.sh', topic: '', token: '' }, discord: { on: false, url: '' },
-  kinds: Object.fromEntries(Object.entries(KINDS).map(([k, x]) => [k, x.def])), hide: { ntfy: true, discord: true },
+const DEF = { on: false, every: 1, buy: true, sell: true, enter: true, leave: true, gap: 1, phone: true, ntfy: { on: false, url: 'https://ntfy.sh', topic: '', token: '' }, discord: { on: false, url: '' }, email: { on: false, to: '' },
+  // outros destinos: [{ id, type, name, on, hide, … }], com os campos do canal a que pertencem
+  extra: [],
+  kinds: Object.fromEntries(Object.entries(KINDS).map(([k, x]) => [k, x.def])), hide: { ntfy: true, discord: true, email: false },
   quiet: { on: true, from: '23:00', to: '08:00', we: false, wfrom: '23:00', wto: '10:00' }, pause: { until: null, urgent: true } };
 class AlertError extends Error { constructor(msg, status = 400) { super(msg); this.status = status; } }
 
 // junta o que está guardado (que pode ser de uma versão mais antiga) com o que falta
-const fill = c => ({ ...DEF, ...c, ntfy: { ...DEF.ntfy, ...c.ntfy }, discord: { ...DEF.discord, ...c.discord }, hide: { ...DEF.hide, ...c.hide }, quiet: { ...DEF.quiet, ...c.quiet }, pause: { ...DEF.pause, ...c.pause },
+const fill = c => ({ ...DEF, ...c, ntfy: { ...DEF.ntfy, ...c.ntfy }, discord: { ...DEF.discord, ...c.discord }, email: { ...DEF.email, ...c.email }, extra: c.extra || [], hide: { ...DEF.hide, ...c.hide }, quiet: { ...DEF.quiet, ...c.quiet }, pause: { ...DEF.pause, ...c.pause },
   kinds: Object.fromEntries(Object.entries(DEF.kinds).map(([k, d]) => { const x = (c.kinds || {})[k] || {}; return [k, { ...d, ...x, ch: { ...d.ch, ...x.ch } }]; })) });
+const obj = v => (v && typeof v === 'object' ? v : {}), flag = (k, s, o) => (typeof s[k] === 'boolean' ? s[k] : !!o[k]);
+const str = (v, d, n) => (typeof v === 'string' ? v.trim().slice(0, n) : d), secret = (v, d, n) => (v === null ? '' : str(v, '', n) || d);
+// os campos de cada canal, validados. b: o que veio; o: o que estava
+const FIELDS = {
+  ntfy(b, o) {
+    const c = { on: flag('on', b, o), url: str(b.url, o.url || '', 200).replace(/\/+$/, '') || DEF.ntfy.url, topic: str(b.topic, o.topic || '', 64) };
+    // a chave guardada só serve para o servidor a que pertence
+    c.token = secret(b.token, c.url === o.url ? o.token || '' : '', 200);
+    let u = null; try { u = new URL(c.url); } catch (_) { /* fica null */ }
+    if (!u || !/^https?:$/.test(u.protocol) || u.username || u.password || /^169\.254\./.test(u.hostname)) throw new AlertError('O endereço do ntfy não é válido (ex.: https://ntfy.sh)');
+    if (c.topic && !/^[\w-]{1,64}$/.test(c.topic)) throw new AlertError('O tópico do ntfy só pode ter letras, números, - e _');
+    if (/[^\x21-\x7e]/.test(c.token)) throw new AlertError('A chave do ntfy não é válida');
+    if (c.on && !c.topic) throw new AlertError('Falta o tópico do ntfy');
+    return c;
+  },
+  discord(b, o) {
+    const c = { on: flag('on', b, o), url: secret(b.url, o.url || '', 300) };
+    if (c.url && !Envio.DISCORD_RE.test(c.url)) throw new AlertError('O endereço do Discord tem de ser um webhook (https://discord.com/api/webhooks/…)');
+    if (c.on && !c.url) throw new AlertError('Falta o endereço do webhook do Discord');
+    return c;
+  },
+  email(b, o) {
+    const c = { on: flag('on', b, o), to: str(b.to, o.to || '', 254) };
+    if (c.to && !Envio.EMAIL_RE.test(c.to)) throw new AlertError('O endereço de email não é válido');
+    if (c.on && !c.to) throw new AlertError('Falta o endereço de email');
+    return c;
+  },
+};
+const ready = (type, c) => !!(type === 'ntfy' ? c.topic : type === 'email' ? c.to : c.url);
+// a lista nova diz que destinos ficam; { id } sozinho deixa esse como estava
+function extras(L, old) {
+  if (!Array.isArray(L)) return old; if (L.length > MAX_EXTRA) throw new AlertError('Já tens o número máximo de destinos');
+  return L.map(obj).map(b => {
+    const o = old.find(x => x.id === b.id) || { type: b.type, hide: b.type !== 'email' }; if (!OUT.includes(o.type)) throw new AlertError('Canal desconhecido');
+    const name = str(b.name, o.name || '', 30); if (!name) throw new AlertError('Dá um nome a este destino');
+    return { id: o.id || 'x' + crypto.randomBytes(5).toString('hex'), type: o.type, name, hide: flag('hide', b, o), ...FIELDS[o.type](b, o) };
+  }).filter((x, i, A) => A.findIndex(y => y.id === x.id) === i);
+}
+// todos os destinos para onde se envia: os três canais e os outros
+const dests = c => [...OUT.map(h => ({ id: h, type: h, name: '', c: c[h], hide: c.hide[h] })), ...c.extra.map(x => ({ id: x.id, type: x.type, name: x.name, c: x, hide: x.hide }))];
+
 // valida o que a página envia; o que falta fica como estava. A chave do ntfy e o webhook do Discord não voltam para a página:
 // se não vierem ficam os que estavam, e null apaga-os
 function clean(b, old = DEF, now = Date.now()) {
-  b = b && typeof b === 'object' ? b : {}; old = fill(old); const obj = v => (v && typeof v === 'object' ? v : {});
-  const bool = (k, s = b, o = old) => typeof s[k] === 'boolean' ? s[k] : !!o[k], str = (v, d, n) => typeof v === 'string' ? v.trim().slice(0, n) : d, int = (v, d, a, z) => (Number.isInteger(v) && v >= a && v <= z ? v : d), secret = (v, d, n) => (v === null ? '' : str(v, '', n) || d);
-  const n = obj(b.ntfy), on = old.ntfy, d = obj(b.discord), od = old.discord, q = obj(b.quiet), oq = old.quiet, p = obj(b.pause), time = (k) => (TIME_RE.test(q[k]) ? q[k] : oq[k]);
-  const c = { on: bool('on'), every: HOURS.includes(+b.every) ? +b.every : old.every, buy: bool('buy'), sell: bool('sell'), enter: bool('enter'), leave: bool('leave'),
-    gap: b.gap != null && +b.gap >= 0 && +b.gap <= 20 ? +b.gap : old.gap, phone: bool('phone'),
-    ntfy: { on: bool('on', n, on), url: str(n.url, on.url, 200).replace(/\/+$/, '') || DEF.ntfy.url, topic: str(n.topic, on.topic, 64), token: '' },
-    discord: { on: bool('on', d, od), url: secret(d.url, od.url, 300) },
-    kinds: Object.fromEntries(Object.keys(KINDS).map(k => { const x = obj(obj(b.kinds)[k]), o = old.kinds[k]; return [k, { ...(k === 'alvo' ? {} : { on: bool('on', x, o) }), level: LEVELS.includes(x.level) ? x.level : o.level, ch: Object.fromEntries(CH.map(h => [h, bool(h, obj(x.ch), o.ch)])),
-      ...(o.min ? { min: int(x.min, o.min, 1, 500) } : {}), ...(o.days ? { days: int(x.days, o.days, 1, 14) } : {}) }]; })),
+  b = obj(b); old = fill(old); const bool = (k, s = b, o = old) => flag(k, s, o), int = (v, d, a, z) => (Number.isInteger(v) && v >= a && v <= z ? v : d), time = (k, s, o) => (TIME_RE.test(s[k]) ? s[k] : o[k]);
+  const q = obj(b.quiet), oq = old.quiet, p = obj(b.pause), extra = extras(b.extra, old.extra), ids = [...CH, ...extra.map(x => x.id)];
+  return { on: bool('on'), every: HOURS.includes(+b.every) ? +b.every : old.every, buy: bool('buy'), sell: bool('sell'), enter: bool('enter'), leave: bool('leave'),
+    gap: b.gap != null && +b.gap >= 0 && +b.gap <= 20 ? +b.gap : old.gap, phone: bool('phone'), ...Object.fromEntries(OUT.map(h => [h, FIELDS[h](obj(b[h]), old[h])])), extra,
+    kinds: Object.fromEntries(Object.keys(KINDS).map(k => { const x = obj(obj(b.kinds)[k]), o = old.kinds[k]; return [k, { ...(k === 'alvo' ? {} : { on: bool('on', x, o) }), level: k !== 'resumo' && LEVELS.includes(x.level) ? x.level : o.level, ch: Object.fromEntries(ids.map(h => [h, bool(h, obj(x.ch), o.ch)])),
+      ...(o.min ? { min: int(x.min, o.min, 1, 500) } : {}), ...(o.days ? { days: int(x.days, o.days, 1, 14) } : {}),
+      ...(k === 'resumo' ? { every: ['day', 'week'].includes(x.every) ? x.every : o.every, at: time('at', x, o), wd: int(x.wd, o.wd, 0, 6), all: bool('all', x, o) } : {}) }]; })),
     hide: Object.fromEntries(OUT.map(h => [h, bool(h, obj(b.hide), old.hide)])),
-    quiet: { on: bool('on', q, oq), from: time('from'), to: time('to'), we: bool('we', q, oq), wfrom: time('wfrom'), wto: time('wto') },
+    quiet: { on: bool('on', q, oq), from: time('from', q, oq), to: time('to', q, oq), we: bool('we', q, oq), wfrom: time('wfrom', q, oq), wto: time('wto', q, oq) },
     pause: { until: p.until === null ? null : typeof p.until === 'string' && Date.parse(p.until) > now && Date.parse(p.until) < now + 31 * 864e5 ? new Date(p.until).toISOString() : old.pause.until, urgent: bool('urgent', p, old.pause) } };
-  // a chave guardada só serve para o servidor a que pertence
-  c.ntfy.token = secret(n.token, c.ntfy.url === on.url ? on.token : '', 200);
-  let u = null; try { u = new URL(c.ntfy.url); } catch (_) { /* fica null */ }
-  if (!u || !/^https?:$/.test(u.protocol) || u.username || u.password || /^169\.254\./.test(u.hostname)) throw new AlertError('O endereço do ntfy não é válido (ex.: https://ntfy.sh)');
-  if (c.ntfy.topic && !/^[\w-]{1,64}$/.test(c.ntfy.topic)) throw new AlertError('O tópico do ntfy só pode ter letras, números, - e _');
-  if (/[^\x21-\x7e]/.test(c.ntfy.token)) throw new AlertError('A chave do ntfy não é válida');
-  if (c.ntfy.on && !c.ntfy.topic) throw new AlertError('Falta o tópico do ntfy');
-  if (c.discord.url && !Envio.DISCORD_RE.test(c.discord.url)) throw new AlertError('O endereço do Discord tem de ser um webhook (https://discord.com/api/webhooks/…)');
-  if (c.discord.on && !c.discord.url) throw new AlertError('Falta o endereço do webhook do Discord');
-  return c;
 }
 
 // ---------- a que horas ----------
@@ -71,7 +104,9 @@ function isQuiet(q, t) {
 }
 const paused = (c, t) => !!c.pause.until && Date.parse(c.pause.until) > t;
 // este aviso tem de esperar?
-const held = (c, e, t) => { const l = c.kinds[kindOf(e)].level; return l === 'urgent' ? paused(c, t) && !c.pause.urgent : paused(c, t) || isQuiet(c.quiet, t); };
+const held = (c, e, t) => { if (e.kind === 'resumo') return paused(c, t); const l = c.kinds[kindOf(e)].level; return l === 'urgent' ? paused(c, t) && !c.pause.urgent : paused(c, t) || isQuiet(c.quiet, t); };
+// a última hora marcada para o resumo, que já passou
+function digestSlot(k, t) { const [h, m] = k.at.split(':').map(Number), d = new Date(t), w = k.every === 'week'; d.setHours(h, m, 0, 0); if (w) d.setDate(d.getDate() - (d.getDay() - k.wd + 7) % 7); if (+d > t) d.setDate(d.getDate() - (w ? 7 : 1)); return +d; }
 const kindOf = e => (Object.hasOwn(KINDS, e.kind || '') ? e.kind : 'alvo');
 
 // ---------- o que aconteceu ----------
@@ -126,10 +161,12 @@ function review(n, state, min) { if (state == null || n < state) return { state:
 
 // o texto de um aviso. hide: sem os valores das contas (os preços dos ativos são públicos e ficam)
 function texts(e, hide = false) {
+  if (e.again) { const t = texts({ ...e, again: false }, hide); return { title: 'Lembrete: ' + t.title, body: t.body }; }
   const k = kindOf(e); if (k === 'alvo') return targetText(e);
   if (k === 'rever') return { title: e.add === 1 ? '1 movimento novo por categorizar' : `${e.add} movimentos novos por categorizar`, body: `Ao todo, tens ${e.total} por rever.` };
   if (k === 'banco') return { title: e.phase === 'expirou' ? `A ligação ao ${e.bank} expirou` : e.days === 0 ? `A ligação ao ${e.bank} expira hoje` : e.days === 1 ? `A ligação ao ${e.bank} expira amanhã` : `A ligação ao ${e.bank} expira daqui a ${e.days} dias`, body: 'Volta a ligar o banco para os movimentos continuarem a entrar.' };
-  if (k === 'canal') return { title: `${Envio.NAMES[e.ch]} deixou de aceitar os avisos`, body: 'Desliguei esse canal. Vê o endereço em Definições › Avisos.' };
+  if (k === 'canal') return { title: `${e.name ? `«${e.name}»` : Envio.NAMES[e.ch]} deixou de aceitar os avisos`, body: 'Desliguei esse canal. Vê o endereço em Definições › Avisos.' };
+  if (k === 'resumo') return { title: `Resumo ${e.per === 'week' ? 'da semana' : 'do dia'}: ${e.n === 1 ? '1 aviso' : `${e.n} avisos`}`, body: '' };   // as linhas são os avisos de e.items
   const name = e.cat ? (e.sub ? `${e.cat} › ${e.sub}` : e.cat) : 'Todas as despesas', end = e.per === 'y' ? 'no fim do ano' : 'no fim do mês', m = v => money(v, e.ccy), sofar = e.per === 'y' ? 'este ano' : 'este mês';
   if (k === 'orc_over') return { title: `${name}: passaste o limite ${e.per === 'y' ? 'do ano' : 'do mês'}`, body: hide ? `Vais em ${e.pct}% do limite.` : `Gastaste ${m(e.spent)} de ${m(e.limit)} ${sofar}.` };
   if (k === 'orc_near') return { title: `${name}: já gastaste ${e.pct}% do limite ${e.per === 'y' ? 'do ano' : 'do mês'}`, body: hide ? 'Estás perto do limite.' : `Gastaste ${m(e.spent)} de ${m(e.limit)} ${sofar}.` };
@@ -140,51 +177,63 @@ const SAMPLES = {
   alvo: { name: 'Empresa Exemplo', side: 'buy', type: 'enter', px: 95.2, target: 100, ccy: 'EUR' }, orc_over: { per: 'm', cat: 'Restauração', pct: 104, spent: 208, limit: 200, ccy: 'EUR' }, orc_near: { per: 'm', cat: 'Restauração', pct: 82, spent: 164, limit: 200, ccy: 'EUR' },
   orc_pace: { per: 'm', cat: 'Restauração', pct: 60, spent: 120, limit: 200, proj: 260, ccy: 'EUR' }, rever: { add: 3, total: 5 }, banco: { bank: 'Banco Exemplo', phase: 'breve', days: 7 }, canal: { ch: 'discord' },
 };
+SAMPLES.resumo = { per: 'day', n: 2, items: [{ kind: 'orc_near', ...SAMPLES.orc_near }, { kind: 'rever', ...SAMPLES.rever }] };
 
 // banks(u): ligações aos bancos [{ aspsp, daysLeft, status }]; prices(): há cotações?; url: endereço da app, para o aviso abrir a página certa
 function create({ readJson, writeJson, userDir, loadState, watch, facts = async () => null, banks = async () => [], prices = () => true, url = '', envio, fetchFn = fetch, now = Date.now }) {
   const file = uid => path.join(userDir(uid), 'alerts.json');
-  const load = async uid => { const x = await readJson(file(uid), null) || {}; return { cfg: fill(x.cfg || {}), state: x.state || null, seenState: x.seenState || {}, log: x.log || [], last: x.last || null, local: x.local || 0, error: x.error || '', sendError: x.sendError || '' }; };
+  const load = async uid => { const x = await readJson(file(uid), null) || {}; return { cfg: fill(x.cfg || {}), state: x.state || null, seenState: x.seenState || {}, log: x.log || [], last: x.last || null, local: x.local || 0, digest: x.digest || 0, error: x.error || '', sendError: x.sendError || '' }; };
   // uma alteração de cada vez por utilizador (a página e a verificação automática gravam o mesmo ficheiro)
   const busy = new Map();
   const lock = (uid, fn) => { const p = (busy.get(uid) || Promise.resolve()).then(fn, fn), t = p.catch(() => {}); busy.set(uid, t); t.then(() => { if (busy.get(uid) === t) busy.delete(uid); }); return p; };
-  const pubCfg = c => ({ ...c, ntfy: { on: c.ntfy.on, url: c.ntfy.url, topic: c.ntfy.topic, hasToken: !!c.ntfy.token }, discord: { on: c.discord.on, hasUrl: !!c.discord.url }, pause: { ...c.pause, until: paused(c, now()) ? c.pause.until : null } });
-  const pub = x => ({ prices: prices(), cfg: pubCfg(x.cfg), last: x.last, error: x.error || x.sendError, log: x.log.map(e => ({ id: e.id, at: e.at, kind: kindOf(e), sym: e.sym, ref: e.ref, seen: !!e.seen, wait: (e.pending || []).length > 0 && held(x.cfg, e, now()), sent: e.sent || [], failed: e.failed || [], ...texts(e) })) });
+  const pubCfg = c => ({ ...c, ntfy: { on: c.ntfy.on, url: c.ntfy.url, topic: c.ntfy.topic, hasToken: !!c.ntfy.token }, discord: { on: c.discord.on, hasUrl: !!c.discord.url }, extra: c.extra.map(({ token, url, ...x }) => ({ ...x, ...(x.type === 'ntfy' ? { url, hasToken: !!token } : x.type === 'discord' ? { hasUrl: !!url } : {}) })), pause: { ...c.pause, until: paused(c, now()) ? c.pause.until : null } });
+  const pub = x => ({ prices: prices(), cfg: pubCfg(x.cfg), last: x.last, error: x.error || x.sendError, log: x.log.map(e => ({ id: e.id, at: e.at, kind: kindOf(e), sym: e.sym, ref: e.ref, seen: !!e.seen, wait: (e.pending || []).length > 0 && held(x.cfg, e, now()), sent: e.sent || [], failed: e.failed || [], remind: e.remind || null, ...(e.items ? { items: e.items.map(i => ({ title: texts(i).title })) } : {}), ...texts(e) })) });
 
   const out = envio || Envio.create({ fetchFn });
+  // mail: o administrador já configurou o servidor de email?
+  const show = async x => ({ ...pub(x), mail: !!(envio && await envio.mail()) });
   const langOf = settings => I18n.pick(((settings || {}).ui || {}).lang);
   // nomes de categorias por omissão também mudam com a língua da conta
-  const said = (e, l, hide) => { const D = (I18n.DICTS[l] || {}).names || {}, t = texts({ ...e, ...(e.cat ? { cat: D[e.cat] || e.cat, sub: D[e.sub] || e.sub } : {}) }, hide); return { title: I18n.msg(l, t.title), body: I18n.msg(l, t.body) }; };
+  const said = (e, l, hide) => { const D = (I18n.DICTS[l] || {}).names || {}; if (e.items) return { title: I18n.msg(l, texts(e).title), body: e.items.map(i => { const t = said(i, l, hide); return `• ${t.title}. ${t.body}`; }).join('\n') + (e.n > e.items.length ? '\n…' : '') };
+    const t = texts({ ...e, ...(e.cat ? { cat: D[e.cat] || e.cat, sub: D[e.sub] || e.sub } : {}) }, hide); return { title: I18n.msg(l, t.title), body: I18n.msg(l, t.body) }; };
   const link = e => (url ? url + '/#' + KINDS[kindOf(e)].p : '');
   const cut = s => (s.length > 1500 ? s.slice(0, 1499) + '…' : s);
   // junta à lista e marca por onde tem de sair
   function add(x, events) {
     const at = new Date(now()).toISOString(), c = x.cfg;
-    const L = events.filter(e => { const k = kindOf(e); return k === 'alvo' || c.kinds[k].on; }).map(e => { const k = c.kinds[kindOf(e)]; return { id: crypto.randomBytes(6).toString('hex'), at, ...e, pending: k.level === 'quiet' ? [] : OUT.filter(h => c[h].on && k.ch[h]) }; });
+    const L = events.filter(e => { const k = kindOf(e); return k === 'alvo' || c.kinds[k].on; }).map(e => { const k = c.kinds[kindOf(e)]; return { id: crypto.randomBytes(6).toString('hex'), at, ...e, pending: k.level === 'quiet' ? [] : dests(c).filter(d => d.c.on && k.ch[d.id]).map(d => d.id) }; });
     x.log = [...L, ...x.log].filter(e => now() - Date.parse(e.at) < KEEP_LOG).slice(0, MAX_LOG); return L.length;
   }
+  const bare = ({ id, at, pending, seen, sent, failed, tried, remind, again, ...e }) => e;
+  const digestDue = x => { const k = x.cfg.kinds.resumo; return k.on && x.digest < digestSlot(k, now()); }, remindDue = x => x.log.some(e => e.remind && e.remind <= now());
+  // o resumo: o que ficou na lista desde o anterior. Se não houver nada, não sai
+  function digest(x) {
+    const k = x.cfg.kinds.resumo, L = x.log.filter(e => Date.parse(e.at) > x.digest && kindOf(e) !== 'resumo' && (k.all || x.cfg.kinds[kindOf(e)].level === 'quiet')); x.digest = now();
+    if (L.length) add(x, [{ kind: 'resumo', per: k.every, n: L.length, items: L.slice(0, MAX_ITEMS).map(bare), seen: true }]);
+  }
+  const reminders = x => { const L = x.log.filter(e => e.remind && e.remind <= now()); for (const e of L) delete e.remind; add(x, L.map(e => ({ ...bare(e), again: true }))); };
   const waiting = x => x.log.some(e => (e.pending || []).length);
   // Envia o que falta e já pode sair. Mais de três de uma vez pelo mesmo canal vão numa só mensagem. O que falhar tenta-se outra
   // vez nas verificações seguintes, durante um dia a contar da primeira tentativa
   async function deliver(x, l) {
-    x.sendError = '';
-    for (const h of OUT) {
-      const drop = e => { e.pending = e.pending.filter(c => c !== h); }, L = [], k = e => x.cfg.kinds[kindOf(e)];
+    x.sendError = ''; const D = dests(x.cfg); for (const e of x.log) if ((e.pending || []).length) e.pending = e.pending.filter(h => D.some(d => d.id === h));   // destinos apagados
+    for (const { id: h, type, name, c, hide } of D) {
+      const drop = e => { e.pending = e.pending.filter(i => i !== h); }, L = [], k = e => x.cfg.kinds[kindOf(e)];
       for (const e of x.log.slice().reverse()) if ((e.pending || []).includes(h)) {
-        if (!x.cfg[h].on || (e.tried && now() - e.tried > RETRY_MS)) { drop(e); continue; }
+        if (!c.on || (e.tried && now() - e.tried > RETRY_MS)) { drop(e); continue; }
         if (!held(x.cfg, e, now())) L.push(e);
       }
-      const M = L.length > JOIN ? [L] : L.map(e => [e]);
+      const one = L.filter(e => e.items), some = L.filter(e => !e.items), M = [...(some.length > JOIN ? [some] : some.map(e => [e])), ...one.map(e => [e])], fit = type === 'email' ? v => v : cut;
       for (const G of M) {
-        const T = G.map(e => said(e, l, x.cfg.hide[h])), many = G.length > 1, m = many ? { title: I18n.msg(l, `${G.length} avisos do Mealheiro`), body: cut(T.map(t => `${t.title}. ${t.body}`).join('\n')) } : T[0];
+        const T = G.map(e => said(e, l, hide)), many = G.length > 1, m = many ? { title: I18n.msg(l, `${G.length} avisos do Mealheiro`), body: fit(T.map(t => `${t.title}. ${t.body}`).join('\n')) } : { title: T[0].title, body: fit(T[0].body) };
         m.priority = G.some(e => k(e).level === 'urgent') ? 4 : 3; m.click = many ? (url ? url + '/#/definicoes/avisos' : '') : link(G[0]); m.open = I18n.msg(l, 'Abrir no Mealheiro');
         for (const e of G) e.tried = e.tried || now();
-        try { await out.send(h, x.cfg[h], m); for (const e of G) { drop(e); e.sent = [...new Set([...(e.sent || []), h])]; e.failed = (e.failed || []).filter(c => c !== h); } }
+        try { await out.send(type, c, m); for (const e of G) { drop(e); e.sent = [...new Set([...(e.sent || []), h])]; e.failed = (e.failed || []).filter(i => i !== h); } }
         catch (err) {
           for (const e of G) e.failed = [...new Set([...(e.failed || []), h])];
           // o webhook foi apagado: insistir não serve de nada, e o Discord pede que se pare
-          if (h === 'discord' && (err.code === 404 || err.code === 401)) { x.cfg.discord.on = false; add(x, [{ kind: 'canal', ref: h, ch: h }]); }
-          else x.sendError = `${Envio.NAMES[h]} ${err.message}. Tento outra vez na próxima verificação.`;
+          if (type === 'discord' && (err.code === 404 || err.code === 401)) { c.on = false; add(x, [{ kind: 'canal', ref: h, ch: type, ...(name ? { name } : {}) }]); }
+          else x.sendError = `${Envio.NAMES[type]} ${err.message}. Tento outra vez na próxima verificação.`;
           break;
         }
       }
@@ -217,31 +266,39 @@ function create({ readJson, writeJson, userDir, loadState, watch, facts = async 
     const x = await load(u.id), s = await loadState(u);
     if (what.prices && x.cfg.on && prices()) await checkPrices(x, s.settings);
     if (what.local) await checkLocal(u, x, s);
-    await flush(u.id, x, s.settings); return pub(x);
+    reminders(x); if (digestDue(x)) digest(x);
+    await flush(u.id, x, s.settings); return show(x);
   });
   const check = u => run(u, { prices: true, local: true });
   const setConfig = (u, b) => lock(u.id, async () => {
-    const x = await load(u.id), was = x.cfg.on; x.cfg = clean(b, x.cfg, now());
+    const x = await load(u.id), was = x.cfg.on, dig = x.cfg.kinds.resumo.on; x.cfg = clean(b, x.cfg, now());
     if (x.cfg.on && !was) { x.state = null; x.last = null; }   // ao ligar, parte do ponto em que os preços estão
-    await writeJson(file(u.id), x); return pub(x);
+    if (x.cfg.kinds.resumo.on && !dig) x.digest = now();   // o primeiro resumo só leva o que vier a partir daqui
+    await writeJson(file(u.id), x); return show(x);
   });
-  const seen = (u, b) => lock(u.id, async () => { const x = await load(u.id), hit = e => !e.seen && (!b || !b.kind || kindOf(e) === b.kind); if (x.log.some(hit)) { x.log.filter(hit).forEach(e => { e.seen = true; }); await writeJson(file(u.id), x); } return pub(x); });
+  const seen = (u, b) => lock(u.id, async () => { const x = await load(u.id), hit = e => !e.seen && (!b || !b.kind || kindOf(e) === b.kind); if (x.log.some(hit)) { x.log.filter(hit).forEach(e => { e.seen = true; }); await writeJson(file(u.id), x); } return show(x); });
+  // «lembrar amanhã»: o aviso volta a sair amanhã às 9h. { id, off } desiste
+  const remind = (u, b) => lock(u.id, async () => {
+    const x = await load(u.id), e = x.log.find(e => e.id === (b && b.id)); if (!e || e.items) throw new AlertError('Esse aviso já não existe', 404);
+    if (b.off) delete e.remind; else { const d = new Date(now()); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); e.remind = +d; e.seen = true; }
+    await writeJson(file(u.id), x); return show(x);
+  });
   // { channel } experimenta um canal; { kind } manda um exemplo desse tipo pelos canais que ele usa
   async function test(u, b) {
-    const { cfg } = await load(u.id), l = langOf((await loadState(u)).settings), kind = b && b.kind, ch = b && b.channel;
+    const { cfg } = await load(u.id), l = langOf((await loadState(u)).settings), kind = b && b.kind, D = dests(cfg), ch = D.find(d => d.id === (b && b.channel));
     if (kind != null && !Object.hasOwn(KINDS, String(kind))) throw new AlertError('Tipo de aviso desconhecido');
-    if (kind == null && !OUT.includes(ch)) throw new AlertError('Canal desconhecido');
-    const L = kind != null ? OUT.filter(h => cfg[h].on && cfg.kinds[kind].ch[h]) : [ch], e = { kind, ...SAMPLES[kind] };
+    if (kind == null && !ch) throw new AlertError('Canal desconhecido');
+    const L = kind != null ? D.filter(d => d.c.on && cfg.kinds[kind].ch[d.id]) : [ch], e = { kind, ...SAMPLES[kind] };
     if (!L.length) throw new AlertError('Este aviso não tem nenhum canal ligado para experimentar');
-    if (kind == null && !(ch === 'ntfy' ? cfg.ntfy.topic : cfg.discord.url)) throw new AlertError('Falta configurar este canal');
-    for (const h of L) try { const m = kind != null ? said(e, l, cfg.hide[h]) : { title: I18n.msg(l, 'Aviso de teste do Mealheiro'), body: I18n.msg(l, 'Os avisos do Mealheiro chegam aqui.') }; await out.send(h, cfg[h], { ...m, ...(kind != null ? { priority: cfg.kinds[kind].level === 'urgent' ? 4 : 3, click: link(e), open: I18n.msg(l, 'Abrir no Mealheiro') } : {}) }); } catch (x) { throw new AlertError(Envio.NAMES[h] + ' ' + x.message, 502); }
+    if (kind == null && !ready(ch.type, ch.c)) throw new AlertError('Falta configurar este canal');
+    for (const d of L) try { const m = kind != null ? said(e, l, d.hide) : { title: I18n.msg(l, 'Aviso de teste do Mealheiro'), body: I18n.msg(l, 'Os avisos do Mealheiro chegam aqui.') }; await out.send(d.type, d.c, { ...m, ...(kind != null ? { priority: cfg.kinds[kind].level === 'urgent' ? 4 : 3, click: link(e), open: I18n.msg(l, 'Abrir no Mealheiro') } : {}) }); } catch (x) { throw new AlertError(Envio.NAMES[d.type] + ' ' + x.message, 502); }
     return { ok: true };
   }
   // para a app de telemóvel: os avisos dos últimos dias que já podem sair (ela sabe quais já mostrou). kind: só os desse tipo
   async function forPhone(u, settings, kind) {
     const x = await load(u.id), c = x.cfg, l = langOf(settings); if (!c.phone) return [];
     return x.log.filter(e => { const k = kindOf(e); return now() - Date.parse(e.at) < 8 * 864e5 && (!kind || k === kind) && (k !== 'alvo' || c.on) && c.kinds[k].level !== 'quiet' && c.kinds[k].ch.phone && !held(c, e, now()); }).slice(0, 50)
-      .map(e => { const t = said(e, l), k = kindOf(e); return { id: e.id, titulo: t.title, texto: t.body, grupo: KINDS[k].group, urgente: c.kinds[k].level === 'urgent', p: KINDS[k].p }; });
+      .map(e => { const t = said(e, l), k = kindOf(e); return { id: e.id, titulo: t.title, texto: cut(t.body), grupo: KINDS[k].group, urgente: c.kinds[k].level === 'urgent', p: KINDS[k].p }; });
   }
   // o que fica quando o utilizador apaga ou restaura os dados: só as definições
   const keep = async uid => { const x = await readJson(file(uid), null); return x && x.cfg ? () => writeJson(file(uid), { cfg: x.cfg }) : async () => {}; };
@@ -252,7 +309,7 @@ function create({ readJson, writeJson, userDir, loadState, watch, facts = async 
     try {
       for (const u of users()) try {
         const x = await load(u.id), t = now(), what = { prices: x.cfg.on && prices() && (!x.last || t - Date.parse(x.last) >= x.cfg.every * 3600e3 - 5 * 60e3), local: t - x.local >= LOCAL_MS || localDay(t) !== localDay(x.local) };
-        if (what.prices || what.local || waiting(x)) await run(u, what);
+        if (what.prices || what.local || waiting(x) || remindDue(x) || digestDue(x)) await run(u, what);
       } catch (e) { console.error('[avisos]', u.username, e.message); }
     } finally { running = false; }
   }
@@ -262,6 +319,6 @@ function create({ readJson, writeJson, userDir, loadState, watch, facts = async 
   function start(users) { if (timer) return; setTimeout(() => tick(users), 90e3).unref(); timer = setInterval(() => tick(users), 10 * 60e3); timer.unref(); }
   // webhook do Discord dos avisos, para o relatório mensal o poder usar
   const discord = async uid => (await load(uid)).cfg.discord.url;
-  return { discord, status: async u => pub(await load(u.id)), setConfig, check, seen, test, forPhone, keep, tick, poke, start };
+  return { discord, status: async u => show(await load(u.id)), setConfig, check, seen, remind, test, forPhone, keep, tick, poke, start };
 }
-module.exports = { create, clean, compare, budgets, bankEvents, review, isQuiet, uncategorized, texts, KINDS, SAMPLES, DEF, AlertError };
+module.exports = { create, clean, compare, budgets, bankEvents, review, isQuiet, digestSlot, uncategorized, texts, KINDS, SAMPLES, DEF, AlertError };

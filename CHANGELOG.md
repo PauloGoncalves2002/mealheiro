@@ -10,6 +10,15 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.69.0 — 2026-12-25
+
+- **Avisos por email.** Novo canal em Definições › Avisos › Canais. Usa o servidor de email que o administrador já configura para o relatório mensal.
+- **Vários destinos.** Além dos canais principais, podes juntar outros com nome (ntfy, Discord ou email), por exemplo um canal do Discord só para os
+  investimentos, e escolher em cada tipo de aviso para onde vai.
+- **Resumo dos avisos**, em Horas: os avisos discretos chegam juntos numa só mensagem, todos os dias ou uma vez por semana, à hora que escolheres. Podes
+  juntar também os outros. Vem desligado e não é enviado quando não há nada.
+- **Lembrar amanhã:** em cada aviso novo do histórico, para voltar a chegar no dia seguinte às 9h.
+
 ## 0.68.0 — 2026-12-25
 
 - **Central de avisos.** Definições › Avisos tem agora quatro abas: Avisos, Canais, Horas e Histórico. Para cada tipo escolhes se o queres, por onde chega
