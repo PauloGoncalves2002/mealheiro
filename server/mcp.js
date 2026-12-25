@@ -12,6 +12,7 @@ const R = require('./rules.js');
 const Tags = require('../public/tags.js');
 const Subs = require('../public/subs.js');
 const Orc = require('../public/orc.js');
+const Prev = require('../public/prev.js');
 const Notas = require('../public/notas.js');
 const Invest = require('../public/invest.js');
 const Fund = require('../public/fund.js');
@@ -21,7 +22,7 @@ const Widget = require('./widget.js');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MANUAL_BATCH = 'b_manual';
-const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'irs', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs', 'invCash', 'ativos', 'notas', 'budgets'];
+const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'irs', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs', 'invCash', 'ativos', 'notas', 'budgets', 'prev'];
 
 class ToolError extends Error {}
 const fail = (msg) => { throw new ToolError(msg); };
@@ -93,6 +94,9 @@ const TOOLS = [
   { name: 'orcamentos', ro: true, title: 'Orçamentos',
     description: 'Orçamentos mensais e anuais (limite de gastos por categoria, subcategoria ou para todas as despesas): gasto, limite, percentagem, parte do tempo já passada, quanto falta e total previsto no fim do período a este ritmo. ' +
       'estado: ok, a_este_ritmo_passa, perto_do_limite ou acima_do_limite. ha_periodos vê os meses e anos passados, com os limites de agora.', inputSchema: S.obj({ ha_periodos: { type: 'integer', minimum: 0, description: '0 = mês e ano atuais (por omissão), 1 = os anteriores, etc.' } }) },
+  { name: 'previsao_saldo', ro: true, title: 'Previsão do saldo',
+    description: 'Saldo previsto de cada conta de dinheiro no fim deste mês ou do próximo: saldo de agora, o que ainda deve entrar e sair (subscrições, ordenado e o que se repete todos os meses, movimentos já registados com data futura) e os gastos habituais. ' +
+      '«fica_curta» diz quando a conta desce abaixo de zero, ou do mínimo que o utilizador escolheu, e quanto falta. É uma estimativa: transferências e compras fora do habitual não entram. Cartões de crédito e contas de investimento ficam de fora.', inputSchema: S.obj({ proximo_mes: S.bool('Prever até ao fim do próximo mês (por omissão, até ao fim deste).') }) },
   { name: 'listar_regras', ro: true, title: 'Listar regras automáticas',
     description: 'Regras automáticas pela ordem em que são testadas (para a categoria ganha a primeira que bate; as etiquetas de todas as que batem juntam-se), com índice, condições, categoria, etiquetas e quantos movimentos apanha.',
     inputSchema: S.obj({}) },
@@ -794,6 +798,15 @@ function create(ctx) {
     const d = await load(u), st = Orc.ensure(d.st), n = a.ha_periodos || 0; if (!Number.isInteger(n) || n < 0 || n > 600) fail('ha_periodos: um número inteiro, a partir de 0'); const movs = R.movements(st, d.batches), hoje = isoToday();
     const per = p => { const sp = Orc.span(p, hoje, n); return { de: sp.from, ate: sp.to, tempo_passado_pct: pc1(sp.at), orcamentos: Orc.all(st, p, movs, allParts, hoje, n).map(outBud) }; };
     return { moeda: R.baseCcy(st), aviso_pct: st.budgets.warn, mensais: per('m'), anuais: per('y') };
+  };
+  const TIPO_PREV = { sub: 'subscricao', fix: 'repete_se', mov: 'ja_registado' };
+  H.previsao_saldo = async (u, a) => {
+    const d = await load(u), st = Subs.ensure(Tags.ensure(d.st)), movs = R.movements(st, d.batches), cash = Widget.accountCash(st, movs), has = new Set(movs.map(t => t.acc));
+    const accs = (st.accounts || []).filter(x => (x.kind || 'cash') === 'cash' && !x.hidden && (has.has(x.id) || +x.open)).map(x => ({ id: x.id, name: x.name, bal: cash[x.id] }));
+    const P = Prev.all(st, accs, movs, ownParts, isoToday(), a.proximo_mes ? 1 : 0), ev = e => ({ data: e.date, descricao: e.pay ? 'Ordenado' : e.name, valor: e.amount, origem: TIPO_PREV[e.type], ...(e.late ? { atrasado_desde: e.was } : {}) });
+    return { moeda: R.baseCcy(st), ate: P.to, saldo_agora: P.now, deve_entrar: P.in, deve_sair: P.out, gastos_habituais: -P.use, saldo_previsto: P.end,
+      contas: P.accs.map(x => ({ id: x.id, nome: x.name, saldo_agora: x.now, saldo_previsto: x.end, ...(x.dead ? { nota: `sem movimentos desde ${x.lastD}: não dá para prever` } : { mais_baixo: { data: x.min.d, saldo: x.min.v }, gastos_habituais_por_mes: x.rate, gastos_habituais_ate_la: -x.use }), ...(x.stale ? { extrato_ate: x.known } : {}),
+        ...(x.floor ? { minimo_escolhido: x.floor } : {}), fica_curta: x.short ? { data: x.short.d, falta: x.short.need } : null, ...(x.off ? { avisos_desligados: true } : {}), previstos: x.ev.map(ev), ...(x.skipped.length ? { nao_contam: x.skipped.map(ev) } : {}) })) };
   };
   H.gerir_orcamentos = async (u, a) => {
     const d = await load(u); need(d); const st = Orc.ensure(ensureObjs(d.st)), ac = a.acao; let extra = {};

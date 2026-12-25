@@ -10,6 +10,15 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.66.0 — 2026-12-25
+
+- **Previsão do saldo**, numa aba nova do Resumo. Mostra quanto deves ter em cada conta no fim deste mês ou do próximo, com o que ainda falta entrar e sair:
+  subscrições, ordenado, tudo o que se repete todos os meses e os teus gastos habituais. Um gráfico mostra o saldo dia a dia.
+- **Aviso de conta curta:** se uma conta for ficar sem dinheiro, a app diz em que dia e quanto falta, na aba e na Visão geral. Em cada conta podes escolher outro
+  mínimo ou desligar o aviso.
+- Tocar num pagamento previsto mostra os antigos em que a previsão se baseia, e podes tirá-lo das contas.
+- **MCP:** ferramenta nova `previsao_saldo`.
+
 ## 0.60.0 — 2026-12-25
 
 - **Clicar abre.** Clicar num movimento abre-o em qualquer lista: Despesas, Rendimentos, Maiores despesas, Últimos movimentos, a página de uma conta,

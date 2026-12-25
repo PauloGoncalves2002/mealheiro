@@ -530,6 +530,9 @@ html[data-hide] .fin input,html[data-hide] .fval,html[data-hide] .fmsg b,html[da
 .orm{display:flex;gap:6px;align-items:flex-start;margin-top:6px;font-size:13px}.orm .sv{color:var(--oc);flex:none;margin-top:2px}.orr small{display:block;color:var(--t2);font-size:12px;margin-top:6px}
 .ornav{display:flex;align-items:center;gap:8px;font-size:13px}html[data-hide] .orv,html[data-hide] .orm span,html[data-hide] .orr small{filter:blur(7px)}
 @media (prefers-reduced-motion:reduce){.ort i{transition:none}}
+/* Resumo › Previsão */
+.pvc{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;font-size:14px}.pvc:hover{border-color:var(--t2)}.pvc small{display:block;font-size:13px;margin-top:2px}.pva .sv{width:12px;height:12px;vertical-align:-1px}.pva .mut{font-weight:400}
+html[data-hide] .pvc>span,html[data-hide] .pvm{filter:blur(7px)}
 /* Investimentos: secções da Carteira e a lista dos Ativos (no telemóvel ficam só as colunas principais) */
 .snav,.seg:has(.afilt){max-width:100%;overflow-x:auto;scrollbar-width:none}
 .snav::-webkit-scrollbar,.seg:has(.afilt)::-webkit-scrollbar{display:none}
