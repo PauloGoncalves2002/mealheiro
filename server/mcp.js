@@ -11,6 +11,7 @@ const P = require('../public/parsers.js');
 const R = require('./rules.js');
 const Tags = require('../public/tags.js');
 const Subs = require('../public/subs.js');
+const Orc = require('../public/orc.js');
 const Notas = require('../public/notas.js');
 const Invest = require('../public/invest.js');
 const Fund = require('../public/fund.js');
@@ -20,7 +21,7 @@ const Widget = require('./widget.js');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MANUAL_BATCH = 'b_manual';
-const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'irs', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs', 'invCash', 'ativos', 'notas'];
+const SETTINGS_ROOT_KEYS = ['rules', 'overrides', 'cats', 'splits', 'offsets', 'catAlias', 'subAlias', 'catDel', 'accounts', 'assets', 'trades', 'vals', 'fx', 'formats', 'parsers', 'accNames', 'prices', 'quotes', 'yahoo', 'tickers', 'colors', 'ui', 'baseCcy', 'eurusd', 'watchlist', 'fire', 'irs', 'tagGroups', 'tags', 'tagDefs', 'tagDefsOk', 'subTag', 'subs', 'secMap', 'ir', 'irDocs', 'chart', 'dcf', 'grafs', 'invCash', 'ativos', 'notas', 'budgets'];
 
 class ToolError extends Error {}
 const fail = (msg) => { throw new ToolError(msg); };
@@ -89,6 +90,9 @@ const TOOLS = [
   { name: 'subscricoes', ro: true, title: 'Subscrições',
     description: 'Subscrições do utilizador (despesas com a etiqueta associada, juntas por empresa): custo por mês e por ano, total gasto desde o primeiro pagamento, período, próximo pagamento, subidas de preço e as que parecem terminadas. As anuais vêm divididas por mês. Inclui as sugestões de pagamentos que se repetem e ainda não têm a etiqueta. ' +
       'Se estiverem desligadas ou sem etiqueta, diz o que falta.', inputSchema: S.obj({}) },
+  { name: 'orcamentos', ro: true, title: 'Orçamentos',
+    description: 'Orçamentos mensais e anuais (limite de gastos por categoria, subcategoria ou para todas as despesas): gasto, limite, percentagem, parte do tempo já passada, quanto falta e total previsto no fim do período a este ritmo. ' +
+      'estado: ok, a_este_ritmo_passa, perto_do_limite ou acima_do_limite. ha_periodos vê os meses e anos passados, com os limites de agora.', inputSchema: S.obj({ ha_periodos: { type: 'integer', minimum: 0, description: '0 = mês e ano atuais (por omissão), 1 = os anteriores, etc.' } }) },
   { name: 'listar_regras', ro: true, title: 'Listar regras automáticas',
     description: 'Regras automáticas pela ordem em que são testadas (para a categoria ganha a primeira que bate; as etiquetas de todas as que batem juntam-se), com índice, condições, categoria, etiquetas e quantos movimentos apanha.',
     inputSchema: S.obj({}) },
@@ -184,6 +188,9 @@ const TOOLS = [
       'mudar (id e nome ou periodo), juntar (id, em: id da que fica), separar (id), terminar (id), reativar (id). Os ids vêm de subscricoes.',
     inputSchema: S.obj({ acao: S.str('ligar, desligar, sugestoes, aceitar, ignorar, voltar_a_sugerir, mudar, juntar, separar, terminar ou reativar'), id: S.str('Id da subscrição ou da sugestão.'), etiqueta: S.str('Nome da etiqueta ou «Grupo: Nome» (em ligar).'), nome: S.str(''),
       periodo: S.str('mensal, trimestral, semestral, anual ou automatico'), em: S.str('Id da subscrição que fica (em juntar).'), valor: S.bool('Em sugestoes.') }, ['acao']) },
+  { name: 'gerir_orcamentos', title: 'Gerir orçamentos',
+    description: 'Ações: definir (periodo, limite e, se não for para todas as despesas, categoria e subcategoria; se já existir um igual, muda o limite), apagar (id, de orcamentos), aviso (percentagem a partir da qual a app avisa).',
+    inputSchema: S.obj({ acao: S.str('definir, apagar ou aviso'), periodo: S.str('mensal ou anual'), categoria: S.str('Vazia = todas as despesas.'), subcategoria: S.str('Vazia = a categoria toda.'), limite: { type: 'number', description: 'Na moeda base.' }, id: S.str('Id do orçamento (em apagar).'), percentagem: { type: 'number', description: 'De 1 a 100 (em aviso).' } }, ['acao']) },
   { name: 'dividir_movimento', title: 'Dividir um movimento por categorias',
     description: 'Divide uma despesa ou rendimento por várias categorias (ex.: compra no supermercado com comida e casa). Os valores das partes são positivos e somam o valor do movimento. Lista vazia desfaz a divisão.',
     inputSchema: S.obj({ id: S.str('Id do movimento.'), partes: S.arr(S.obj({ categoria: S.str(''), subcategoria: S.str(''), valor: S.num('Valor positivo') }, ['categoria', 'valor']), 'Partes.') }, ['id', 'partes']) },
@@ -780,6 +787,24 @@ function create(ctx) {
     else fail('Ação desconhecida: ' + ac);
     await saveSettings(u, st); return { ok: true, ...extra };
   };
+  const BST = { ok: 'ok', pace: 'a_este_ritmo_passa', near: 'perto_do_limite', over: 'acima_do_limite' }, allParts = t => t.parts || [t], pc1 = v => Math.round(v * 1000) / 10;
+  const outBud = x => ({ id: x.b.id, categoria: x.b.c || 'Todas as despesas', ...(x.b.s ? { subcategoria: x.b.s } : {}), limite: x.limit, gasto: x.spent, percentagem: pc1(x.pct), falta: x.left, estado: BST[x.state], ...(x.span.past ? {} : { por_dia_ate_ao_fim: x.perDay, ...(x.proj == null ? {} : { previsto_no_fim: x.proj }) }) });
+  H.orcamentos = async (u, a) => {
+    const d = await load(u), st = Orc.ensure(d.st), n = a.ha_periodos || 0; if (!Number.isInteger(n) || n < 0 || n > 600) fail('ha_periodos: um número inteiro, a partir de 0'); const movs = R.movements(st, d.batches), hoje = isoToday();
+    const per = p => { const sp = Orc.span(p, hoje, n); return { de: sp.from, ate: sp.to, tempo_passado_pct: pc1(sp.at), orcamentos: Orc.all(st, p, movs, allParts, hoje, n).map(outBud) }; };
+    return { moeda: R.baseCcy(st), aviso_pct: st.budgets.warn, mensais: per('m'), anuais: per('y') };
+  };
+  H.gerir_orcamentos = async (u, a) => {
+    const d = await load(u); need(d); const st = Orc.ensure(ensureObjs(d.st)), ac = a.acao; let extra = {};
+    if (ac === 'definir') {
+      const p = { mensal: 'm', anual: 'y' }[R.norm(a.periodo || '')]; if (!p) fail('Período: mensal ou anual'); if (!(a.limite >= 0.01)) fail('Indica um limite maior do que zero'); if (a.subcategoria && !a.categoria) fail('Falta a categoria');
+      const [c, s, x] = a.categoria ? resolveCat(st, a.categoria, a.subcategoria) : ['', '']; if (x && x.kind !== 'expense' && c !== R.OUT) fail(`«${c}» não é uma categoria de despesa`);
+      const old = Orc.find(st, p, c, s); extra = { id: Orc.set(st, { p, c, s, v: a.limite }, old && old.id).id };
+    } else if (ac === 'apagar') { if (!Orc.list(st).some(b => b.id === a.id)) fail(`Não encontrei o orçamento «${a.id}»`); Orc.remove(st, a.id); }
+    else if (ac === 'aviso') { if (!(a.percentagem >= 1 && a.percentagem <= 100)) fail('Indica a percentagem, de 1 a 100'); st.budgets.warn = Math.round(a.percentagem); }
+    else fail('Ação desconhecida: ' + ac);
+    await saveSettings(u, st); return { ok: true, ...extra };
+  };
   H.dividir_movimento = async (u, a) => {
     const d = await load(u); need(d); const st = ensureObjs(d.st);
     const t = R.movements(st, d.batches).find(x => x.id === a.id); if (!t) fail('Movimento não encontrado');
@@ -889,12 +914,12 @@ function create(ctx) {
       st.catDel = st.catDel.filter(x => x !== name); st.cats.push({ name, kind: k, subs: a.subcategoria ? [String(a.subcategoria).trim()] : [] });
     } else if (ac === 'renomear') {
       const c = cat(); if (!nn || (taken(nn) && R.norm(nn) !== R.norm(c.name))) fail('Novo nome vazio ou já existe');
-      const old = c.name; R.eachRef(st, r => { if (r.category === old) r.category = nn; }); for (const o of R.origCats(st, old)) st.catAlias[o] = nn; Tags.renameCat(st, old, nn); c.name = nn;
+      const old = c.name; R.eachRef(st, r => { if (r.category === old) r.category = nn; }); for (const o of R.origCats(st, old)) st.catAlias[o] = nn; Tags.renameCat(st, old, nn); Orc.renameCat(st, old, nn); c.name = nn;
     } else if (ac === 'mudar_tipo') {
       const c = cat(); if (!['expense', 'income', 'other'].includes(a.tipo)) fail('Tipo de categoria: expense, income ou other'); if (c.sys) fail('Esta categoria é do sistema'); c.kind = a.tipo;
     } else if (ac === 'apagar') {
       const c = cat(); if (c.sys || c.name === R.OUT) fail('Esta categoria é do sistema e não se apaga');
-      R.eachRef(st, r => { if (r.category === c.name) { r.category = R.OUT; r.sub = R.NOCAT; } }); for (const o of R.origCats(st, c.name)) if (!st.catDel.includes(o)) st.catDel.push(o); Tags.renameCat(st, c.name, null); st.cats.splice(st.cats.indexOf(c), 1);
+      R.eachRef(st, r => { if (r.category === c.name) { r.category = R.OUT; r.sub = R.NOCAT; } }); for (const o of R.origCats(st, c.name)) if (!st.catDel.includes(o)) st.catDel.push(o); Tags.renameCat(st, c.name, null); Orc.renameCat(st, c.name, null); st.cats.splice(st.cats.indexOf(c), 1);
     } else if (ac === 'criar_sub') {
       const c = cat(), s = String(a.subcategoria || '').trim(); if (!s || c.subs.includes(s)) fail('Subcategoria vazia ou já existe'); c.subs.push(s);
     } else if (ac === 'renomear_sub' || ac === 'apagar_sub') {
@@ -902,7 +927,7 @@ function create(ctx) {
       const old = c.subs[k], to = ac === 'apagar_sub' ? '' : nn; if (ac === 'renomear_sub' && (!nn || c.subs.includes(nn))) fail('Novo nome vazio ou já existe');
       R.eachRef(st, r => { if (r.category === c.name && r.sub === old) r.sub = to; });
       for (const oc of R.origCats(st, c.name)) { let hit = false; for (const key of Object.keys(st.subAlias)) if (key.startsWith(oc + R.SEP) && st.subAlias[key] === old) { st.subAlias[key] = to; hit = true; } if (!hit) st.subAlias[oc + R.SEP + old] = to; }
-      Tags.renameSub(st, c.name, old, to); if (to) c.subs[k] = to; else c.subs.splice(k, 1);
+      Tags.renameSub(st, c.name, old, to); Orc.renameSub(st, c.name, old, to); if (to) c.subs[k] = to; else c.subs.splice(k, 1);
     } else if (ac === 'mover' || ac === 'mover_sub') {
       const c = cat(); if (!Number.isInteger(a.posicao)) fail('Indica a posicao');
       const put = (L, x) => { L.splice(L.indexOf(x), 1); L.splice(Math.max(0, Math.min(L.length, a.posicao)), 0, x); };

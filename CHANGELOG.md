@@ -10,6 +10,15 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.57.0 — 2026-12-25
+
+- **Orçamentos mensais e anuais**, numa aba nova do Resumo. Escolhes uma categoria, uma subcategoria ou todas as despesas, e um limite por mês ou por ano. Uma barra
+  enche com o que gastas e um traço marca o dia de hoje.
+- **Avisos:** se a barra passar o traço, a app diz a quanto chegas no fim do mês ou do ano a este ritmo. Também avisa quando chegas a 80% do limite (podes mudar a
+  percentagem) e quando o passas. Os avisos aparecem na aba e na Visão geral. Um pagamento grande, como a renda, conta uma só vez na previsão.
+- Tocar num orçamento mostra os movimentos que contam, e as setas mostram os meses e anos passados.
+- **MCP:** ferramentas novas `orcamentos` e `gerir_orcamentos`.
+
 ## 0.56.0 — 2026-12-24
 
 - **Margem como dívida.** Quando o saldo de uma conta de investimento fica negativo, é dinheiro emprestado pela corretora e passa a aparecer em «Dívidas»,
