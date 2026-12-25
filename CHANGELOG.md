@@ -10,6 +10,13 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.63.0 — 2026-12-25
+
+- **Abates sugeridos.** Quando recebes dinheiro que parece pagar uma despesa (um amigo que te devolve a parte dele, uma loja que devolve uma compra), a app
+  mostra o par em Movimentos › Por rever, com um aviso na Visão geral. Carregas em «Abater» para confirmar, escolhes outra despesa ou ignoras. Nada é abatido sozinho.
+- A sugestão olha para o valor (igual, metade ou uma parte igual), para as datas, para a loja e para as tuas notas. Só aparece quando o par é bastante certo, e só
+  para o dinheiro recebido no último ano. Também aparece no detalhe do movimento, e a despesa sugerida vem primeiro na lista de «Abater numa despesa».
+
 ## 0.62.0 — 2026-12-25
 
 - **Regras sugeridas.** Quando mudas a categoria de um movimento à mão e há outros parecidos, a app propõe fazer o mesmo a esses. Mostra o texto que
