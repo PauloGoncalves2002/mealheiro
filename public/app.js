@@ -219,7 +219,7 @@ function migrateTransfers(st){
 }
 // i18n:on
 function migrate(){
-  const st=S.settings; TG.ensure(st); SB.ensure(st);
+  const st=S.settings; TG.ensure(st); SB.ensure(st); Sugerir.ensure(st);
   st.rules=st.rules||[]; st.overrides=st.overrides||{}; st.prices=st.prices||{}; st.splits=st.splits||{}; st.offsets=st.offsets||{}; st.catAlias=st.catAlias||{}; st.subAlias=st.subAlias||{}; st.catDel=st.catDel||[]; st.tickers=st.tickers||{}; st.yahoo=st.yahoo||{}; st.quotes=st.quotes||{}; st.colors=st.colors||{}; st.formats=st.formats||[]; st.parsers=Object.assign({degiro:true,ca:true,moey:true,cgd:true},st.parsers||{}); st.accNames=Object.assign({},DEF_ACC,st.accNames||{}); migrateAccounts(st);
   if(!st.cats||!st.cats.length){ st.cats=JSON.parse(JSON.stringify(DEFAULT_CATS)); st.catsV=CATS_V; }
   if(!st.catsV) migrateIncomeCats(st);
@@ -638,7 +638,7 @@ async function apiCall(path,opt={}){
   if(!r.ok) throw new Error((data&&data.error)||('HTTP '+r.status));
   return data;
 }
-const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','irs','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs','invCash','ativos','notas','budgets'];
+const SETTINGS_KEYS=['rules','overrides','prices','eurusd','cats','splits','catAlias','subAlias','catDel','tickers','yahoo','quotes','rulesV','catsV','colors','formats','parsers','accNames','accounts','assets','trades','vals','fx','baseCcy','avKey','ui','offsets','watchlist','fire','irs','tagGroups','tags','tagDefs','tagDefsOk','subTag','subs','secMap','ir','irDocs','chart','dcf','grafs','invCash','ativos','notas','budgets','ruleSug'];
 async function initDb(){
   try{
     const st=await api('state');
@@ -1293,7 +1293,7 @@ function openMov(D,id){ const t=D.bank.find(x=>x.id===id); if(!t) return; const 
    ${t.offA?kv('Abate',abCells(D,t).replace(/^<td[^>]*>|<\/td>$/g,'')):`<label class="fl">Categoria${t.nparts&&partsOf(t).length>1?`<div><button class="b spl">${ico('scissors')} Dividida em ${t.nparts}: editar</button></div>`:catSelect(t.category+SEP+t.sub,'ic')}</label>
    <label class="fl">Tipo<select class="ik">${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${t.kind===k?'selected':''}>${v}</option>`).join('')}</select></label>${t.offAmt?abNote(D,t):''}${tagFields(t)}`}
    <div class="row" style="margin-top:14px">${can&&!t.nparts?`<button class="b spl">${ico('scissors')} Dividir por categorias</button>`:''}${t.amount>0&&!t.offA&&(t.kind==='income'||t.kind==='pass')?`<button class="b abat" title="Este dinheiro é um reembolso de terceiros: desconta-o de uma despesa">Abater numa despesa</button>`:''}${t.src==='manual'?`<button class="b dng mrow">${ico('trash')} Apagar</button>`:''}</div></div>`);
-  const q=s=>pb.querySelector(s), save=async()=>{ const ic=q('.ic'), ik=q('.ik'); let c=t.category,s=t.sub; if(ic) [c,s]=splitKey(ic.value); S.settings.overrides[id]={category:c,sub:s,kind:ik?ik.value:t.kind}; await saveSettings(); closePanel(); render(); toast('Movimento atualizado'); };
+  const q=s=>pb.querySelector(s), save=async()=>{ const ic=q('.ic'), ik=q('.ik'); let c=t.category,s=t.sub; if(ic) [c,s]=splitKey(ic.value); S.settings.overrides[id]={category:c,sub:s,kind:ik?ik.value:t.kind}; await saveSettings(); closePanel(); render(); if(!sugBar([id],[t])) toast('Movimento atualizado'); };
   bindTagFields(pb,t); bindNotas(pb,t); if(q('.ic')) q('.ic').addEventListener('change',save); if(q('.ik')) q('.ik').addEventListener('change',save);
   pb.querySelectorAll('.spl').forEach(b=>b.addEventListener('click',()=>{ closePanel(); openSplit(D,id); }));
   if(q('.abat')) q('.abat').addEventListener('click',()=>{ closePanel(); openAbate(D,id); });
@@ -2864,7 +2864,7 @@ function renderFmt(){
 function vDef(D){
   const admin=!!(S.me&&S.me.admin), groups=DEF_GROUPS.filter(g=>!g[2]||admin);
   let sec=S.sec.def; const menuOnly=!sec; if(!groups.some(g=>g[1].some(([k])=>k===sec))) sec='look';
-  const P={perfil:[vAccount,'Nome, palavra-passe e sessão'],look:[vLook,'Língua, estilo, modo, cores e largura. Fica guardado na tua conta.'],invc:[vInvCfg,'Como contam o dinheiro e os ETF monetários das contas de investimento'],moeda:[vMoeda,'A moeda em que vês os totais e os câmbios das outras'],subs:[vSubsCfg,'Os pagamentos que se repetem, mensais e anuais, juntos no Resumo'],avisos:[vAlertsCfg,'Quando o preço de um ativo entra ou sai de um preço-alvo'],
+  const P={perfil:[vAccount,'Nome, palavra-passe e sessão'],look:[vLook,'Língua, estilo, modo, cores e largura. Fica guardado na tua conta.'],invc:[vInvCfg,'Como contam o dinheiro e os ETF monetários das contas de investimento'],moeda:[vMoeda,'A moeda em que vês os totais e os câmbios das outras'],subs:[vSubsCfg,'Os pagamentos que se repetem, mensais e anuais, juntos no Resumo'],rsug:[vSugCfg,'Propostas de regras quando mudas uma categoria à mão'],avisos:[vAlertsCfg,'Quando o preço de um ativo entra ou sai de um preço-alvo'],
     cot:[vQuotesCfg,'De onde vêm os preços dos títulos e das outras moedas'],disp:[vDevices,'Telemóveis com a app do Mealheiro ligados à tua conta'],ebcfg:[vBankCfg,'Ligação direta aos bancos para ir buscar os movimentos'],mcp:[vMcp,'Chaves para um assistente como o Claude ler e mudar os teus dados'],
     data:[()=>vData(D),'Descarregar e restaurar tudo o que é teu'],wipe:[()=>vWipe(D),'Apagar todos os teus dados'],users:[vUsers,'Contas de quem usa este servidor'],mkt:[vMkt,'Registo dos pedidos ao Yahoo Finance e teste de ligação'],about:[vAbout,'Versão, código e licença']}[sec];
   const title=SUBS.def.find(([k])=>k===sec)[1];
@@ -3155,11 +3155,11 @@ function tagBars(L,g){
 // regras; as etiquetas só mudam nas que vieram de regras. O que foi posto à mão nunca muda, nem os abates.
 const byRules=(L,t)=>{ const r=L.find(x=>x.category&&x.test(t)); return r?ruleRes(r,t):P.marginClass(t,{category:OUT,sub:NOCAT,kind:t.amount>0?'income':'expense',none:true}); };
 const sameCls=(a,b)=>a.category===b.category&&(a.sub||'')===(b.sub||'')&&a.kind===b.kind;
-function ruleDiff(old){
+function ruleDiff(old,now=RULES){
   const st=S.settings, out=[];
   for(const t of derive().bank){ if(st.offsets[t.id]) continue; const ov=st.overrides[t.id], c={t};
-    if(ov&&ov.auto&&!t.hint){ const a=byRules(old,t), b=byRules(RULES,t); if(!sameCls(a,b)&&!sameCls(b,ov)) c.cat=b; }
-    const ta=TG.fromRules(st,old,t), tb=TG.fromRules(st,RULES,t); if(!TG.same(ta,tb)&&!TG.same(TG.stored(st,t.id),tb)){ c.tags=tb; c.seen=TG.changes(st,t,tb); }
+    if(ov&&ov.auto&&!t.hint){ const a=byRules(old,t), b=byRules(now,t); if(!sameCls(a,b)&&!sameCls(b,ov)) c.cat=b; }
+    const ta=TG.fromRules(st,old,t), tb=TG.fromRules(st,now,t); if(!TG.same(ta,tb)&&!TG.same(TG.stored(st,t.id),tb)){ c.tags=tb; c.seen=TG.changes(st,t,tb); }
     if(c.cat||c.tags) out.push(c); }
   return out;
 }
@@ -3184,6 +3184,41 @@ function askRules(ch,n){
     await saveSettings(); render(); toast(n+(n===1?' movimento atualizado':' movimentos atualizados')); };
   m.querySelector('#rqy').focus();
 }
+// ---------- regras sugeridas ao mudar uma categoria à mão (contas em sugerir.js) ----------
+const closeSug=()=>{ const b=$('#rsug'); if(b) b.remove(); };
+function sugFor(ids){ const D=derive().bank, s=new Set(ids); return Sugerir.find(S.settings,D,D.filter(t=>s.has(t.id)),{compile,rules:RULES,by:byRules}); }
+const nSim=n=>n===1?'1 movimento parecido':n+' movimentos parecidos';
+// Barra no fundo, que não interrompe quem está a classificar vários seguidos. before = os movimentos como estavam: só mudar o tipo
+// não faz sugestão. Devolve se mostrou alguma coisa
+function sugBar(ids,before){
+  closeSug(); const by=new Map(derive().bank.map(t=>[t.id,t])); if(!before.some(t=>{ const x=by.get(t.id); return x&&(x.category!==t.category||(x.sub||'')!==(t.sub||'')); })) return false;
+  const x=sugFor(ids); if(!x) return false; const d=document.createElement('div'); d.id='rsug'; d.className='bulkbar'; d.dataset.tab=S.tab; d.setAttribute('role','status');
+  d.innerHTML=`<span class="rst">Categoria alterada. Há <b>${nSim(x.opts[0].rows.length)}</b>.</span><button type="button" class="b pri" id="rsgo">Fazer o mesmo</button><button type="button" class="b" id="rsno">Agora não</button>`;
+  document.body.appendChild(d); d.querySelector('#rsno').onclick=closeSug; d.querySelector('#rsgo').onclick=()=>{ closeSug(); openSug(ids); }; return true;
+}
+function openSug(ids,k=0){
+  const x=sugFor(ids); if(!x) return toast('Já não há movimentos parecidos para mudar'); const st=S.settings, o=x.opts[k]||x.opts[0], old=RULES.slice(), now=[compile(o.rule),...old];
+  const mine=new Set(o.rows.map(t=>t.id)), ch=ruleDiff(old,now).filter(c=>c.cat&&mine.has(c.t.id)), n=ch.length, to=esc(label(x.category,x.sub)), here=o.rows.filter(t=>t.category===x.category&&(t.sub||'')===x.sub).length;
+  const {m}=modal(`<h2>Fazer o mesmo aos parecidos?</h2><p style="margin:0 0 10px">Cria uma regra que põe em <b>${to}</b> os movimentos com este texto, os que já tens e os que vierem:</p>
+   ${x.opts.length>1?`<div class="rsopts" role="radiogroup" aria-label="Texto a procurar">${x.opts.map(y=>`<label><input type="radio" name="rstx" value="${x.opts.indexOf(y)}" ${y===o?'checked':''}><b>${esc(y.text)}</b><span class="mut">${nSim(y.rows.length)}</span></label>`).join('')}</div>`:`<div class="rsopts"><div><b>${esc(o.text)}</b><span class="mut">${nSim(o.rows.length)}</span></div></div>`}
+   ${n?`<h3 class="rsh">${n===1?'1 movimento muda':n+' movimentos mudam'}</h3><div class="rex">${ch.slice(0,6).map(c=>`<div class="rx"><div class="mut">${fdate(c.t.date)} · ${esc(c.t.desc.slice(0,44))} · ${eur(c.t.amount)}</div><div>${esc(label(c.t.category,c.t.sub))} ${ico('right')} <b>${to}</b></div></div>`).join('')}${n>6?`<div class="mut">e mais ${n-6}…</div>`:''}</div>`:'<div class="mut">Nenhum movimento antigo muda. A regra fica para os próximos.</div>'}
+   <div class="mut" style="font-size:13px;margin-top:10px">${here?(here===1?'1 já está nesta categoria. ':here+' já estão nesta categoria. '):''}${o.other?(o.other===1?'1 fica como está, porque o classificaste à mão. ':o.other+' ficam como estão, porque os classificaste à mão. '):''}Só conta para ${o.rule.conds[1].op==='out'?'dinheiro que sai':'dinheiro que entra'}.</div>
+   <div class="row" style="margin:14px 0 0"><button type="button" class="b pri" id="rsy">${n?'Criar regra e atualizar':'Criar regra'}</button>${n?'<button type="button" class="b" id="rsn">Só nos próximos</button>':''}<button type="button" class="b" id="rse">Mudar a regra</button><button type="button" class="b" id="rsc">Cancelar</button></div>
+   <button type="button" class="lk rsig" id="rsi">Não sugerir para este</button>`);
+  const q=s=>m.querySelector(s), end=async msg=>{ await saveSettings(); render(); toast(msg); };
+  m.querySelectorAll('[name=rstx]').forEach(r=>r.addEventListener('change',()=>{ openSug(ids,+r.value); const c=document.querySelector('[name=rstx]:checked'); if(c) c.focus(); }));
+  const add=async all=>{ closeModal(); st.rules.unshift(o.rule); if(all) for(const c of ch) st.overrides[c.t.id]={category:c.cat.category,sub:c.cat.sub,kind:c.cat.kind,auto:true};
+    await end(!all||!n?'Regra criada. Vale para os próximos movimentos. Está em Movimentos › Regras.':n===1?'Regra criada e 1 movimento atualizado. Está em Movimentos › Regras.':`Regra criada e ${n} movimentos atualizados. Está em Movimentos › Regras.`); };
+  q('#rsy').onclick=()=>add(true); if(q('#rsn')) q('#rsn').onclick=()=>add(false); q('#rsc').onclick=closeModal; q('#rsy').focus();
+  q('#rse').onclick=()=>{ S.redit={i:-1,pos:'top',r:o.rule}; renderRule(); };
+  q('#rsi').onclick=async()=>{ closeModal(); Sugerir.ignore(st,o.text); await end('Ignorada. Podes voltar atrás em Definições › Regras sugeridas.'); };
+}
+// Definições › Regras sugeridas
+function vSugCfg(){ const g=S.settings.ruleSug;
+  return `<div class="card"><div class="tgl"><div><b>Sugerir regras</b><div class="mut">Quando mudas a categoria de um movimento à mão, a app procura outros parecidos e propõe uma regra. Nada muda sem aceitares.</div></div><label class="switch"><input type="checkbox" id="rson" ${g.off?'':'checked'} aria-label="Sugerir regras"><span></span></label></div></div>
+  <div class="card"><h2>Sugestões ignoradas</h2>${g.ignored.map((x,i)=>`<div class="sbs"><span class="sbn"><b>${esc(x)}</b></span><button type="button" class="b rsun" data-i="${i}">Voltar a sugerir</button></div>`).join('')||'<div class="mut">Nenhuma.</div>'}</div>`; }
+function bindSug(on){ const g=S.settings.ruleSug, done=async()=>{ await saveSettings(); render(); }, b=$('#rsug'); if(b&&b.dataset.tab!==S.tab) b.remove();
+  on('#rson','change',e=>{ g.off=!e.target.checked; done(); }); on('.rsun','click',e=>{ g.ignored.splice(+e.currentTarget.dataset.i,1); done(); }); }
 // ---------- Resumo › Subscrições (contas em subs.js, as mesmas do servidor) ----------
 const subsOn=()=>SB.status(S.settings).on;
 const subList=D=>SB.list(S.settings,D.bank,tagParts,today());
@@ -3459,7 +3494,7 @@ const ferrNav=cur=>`<div class="fbar"><nav class="seg snav" aria-label="Ferramen
 const invTab=s=>/^(super|graf|fire|irs)$/.test(s)?'super':/^(ativos$|t:|s:)/.test(s||'')?'ativos':'geral';
 const AF_PATH={open:'posicoes',watch:'watchlist',closed:'vendidos'};
 // Definições: um menu por grupos (o grupo Administração só aparece ao administrador)
-const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios'],['invc','Investimentos'],['subs','Subscrições'],['avisos','Avisos']]],
+const DEF_GROUPS=[['A minha conta',[['perfil','Perfil e segurança'],['look','Aparência'],['moeda','Moeda e câmbios'],['invc','Investimentos'],['subs','Subscrições'],['rsug','Regras sugeridas'],['avisos','Avisos']]],
   ['Ligações',[['disp','Dispositivos'],['cot','Cotações'],['ebcfg','Bancos (Enable Banking)'],['mcp','Assistentes de IA (MCP)']]],
   ['Dados',[['data','Cópias de segurança'],['wipe','Apagar dados']]],
   ['Administração',[['users','Utilizadores'],['mkt','Diagnóstico do Yahoo']],true],
@@ -3482,7 +3517,7 @@ function vAbout(){
     <li>${a(LINKS.license,'Licença MIT')}</li>
    </ul></div>`;
 }
-const SUBPATH={invc:'investimentos',perf:'desempenho',div:'dividendos',ops:'operacoes',fire:'fire',irs:'irs',super:'super-grafico',graf:'graficos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',orc:'orcamentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',rules:'regras',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
+const SUBPATH={invc:'investimentos',perf:'desempenho',div:'dividendos',ops:'operacoes',fire:'fire',irs:'irs',super:'super-grafico',graf:'graficos',hist:'historico',perfil:'perfil',moeda:'moeda',cot:'cotacoes',ebcfg:'ligacao-bancos',mcp:'mcp',disp:'dispositivos',wipe:'apagar',gastos:'despesas',rend:'rendimentos',orc:'orcamentos',bank:'bancos',lista:'lista',rever:'por-rever',contas:'contas',cat:'categorias',tags:'etiquetas',subs:'subscricoes',avisos:'avisos',rules:'regras',rsug:'regras-sugeridas',imp:'ficheiros',fmt:'formatos',look:'aparencia',data:'copias',users:'utilizadores',mkt:'diagnostico',about:'sobre',ativos:'ativos'};
 const TITLE=Object.fromEntries([...NAV,['def','Definições']]);
 const invAccs=()=>(S.settings.accounts||[]).filter(a=>!a.hidden&&accKind(a)==='invest');
 const subsOf=tab=>tab==='inv'?null:SUBS[tab];
@@ -3602,7 +3637,7 @@ function bind(D){
   on('.subsec','click',e=>go(e.currentTarget.dataset.t,e.currentTarget.dataset.s));
   const goKpi=e=>go(e.currentTarget.dataset.go);
   on('.kpi[data-go]','click',goKpi); on('.kpi[data-go]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goKpi(e); } });
-  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindOrc(D,on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindResult(on); bindValor(on); bindGraf(D,on); bindFire(D,on); bindIrs(D,on);
+  bindExtra(D,on); bindTags(D,on); bindSubs(D,on); bindSug(on); bindOrc(D,on); bindWatch(D,on); bindAlerts(on); bindContas(on); bindResult(on); bindValor(on); bindGraf(D,on); bindFire(D,on); bindIrs(D,on);
   on('.kpi[data-gos]','click',e=>go('mov',e.currentTarget.dataset.gos)); on('.kpi[data-gos]','keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go('mov',e.currentTarget.dataset.gos); } });
   on('.gocontas','click',e=>{ e.preventDefault(); go('inv','geral'); });
   on('#accnew','click',()=>openAcc(null)); on('#accq','click',()=>refreshAccQuotes());
@@ -3659,7 +3694,7 @@ function bind(D){
   on('th.srt:not(.psrt),.srtb','click',e=>{ const k=e.currentTarget.dataset.k; S.sort=S.sort.k===k?{k,d:-S.sort.d}:{k,d:(k==='date'||k==='abs')?-1:1}; render(); });
   on('#drmore','click',()=>{ S.drLim+=500; render(); });
   on('#dq','input',e=>{ const q=e.target.value.trim().toLowerCase(); let n=0,i=0,o=0; document.querySelectorAll('#drill tbody tr[data-q]').forEach(tr=>{ const ok=!q||tr.dataset.q.includes(q); tr.style.display=ok?'':'none'; if(ok){ n++; const a=+tr.dataset.a; if(a>0) i+=a; else o+=a; } }); const el=$('#dsum'); if(el) el.textContent=n+' movimentos'+(q?' (com "'+q+'")':'')+' · entradas '+eur(i)+' · saídas '+eur(o); });
-  on('.dcat','change',async e=>{ const id=e.target.closest('tr').dataset.id, t=D.bank.find(x=>x.id===id); if(!t) return; const [c,s]=splitKey(e.target.value); S.settings.overrides[id]={category:c,sub:s,kind:t.kind}; await saveSettings(); render(); toast('Categoria alterada: '+label(c,s)); });
+  on('.dcat','change',async e=>{ const id=e.target.closest('tr').dataset.id, t=D.bank.find(x=>x.id===id); if(!t) return; const [c,s]=splitKey(e.target.value); S.settings.overrides[id]={category:c,sub:s,kind:t.kind}; await saveSettings(); render(); if(!sugBar([id],[t])) toast('Categoria alterada: '+label(c,s)); });
   on('.per','click',e=>{ [S.from,S.to]=presetRange(e.currentTarget.dataset.p,D); render(); });
   on('#pf','change',e=>{S.from=e.target.value||S.from;render();}); on('#pt','change',e=>{S.to=e.target.value||S.to;render();});
   on('.fpick[data-f=invacc]','click',e=>{ S.invAcc=e.currentTarget.dataset.v; if(S.sec.invs.startsWith('t:')) S.sec.invs='geral'; history.replaceState(null,'',hashOf()); render(); });
@@ -3674,7 +3709,7 @@ function bind(D){
   on('#linv','change',e=>{ S.lastInv=e.currentTarget.checked; render(); const x=$('#linv'); if(x) x.focus({preventScroll:true}); });
   on('#fclr','click',()=>{ S.f=noF(); S.limit=150; render(); });
   on('#fq','change',e=>{S.f.q=e.target.value;S.limit=150;render();}); on('#more','click',()=>{S.limit+=300;render();});
-  const saveOv=async tr=>{ const id=tr.dataset.id, ic=tr.querySelector('.ic'), ik=tr.querySelector('.ik'), t=D.bank.find(x=>x.id===id); let c=t.category, s=t.sub; if(ic){ [c,s]=splitKey(ic.value); } const kind=ik?ik.value:t.kind; S.settings.overrides[id]={category:c,sub:s,kind}; await saveSettings(); render(); };
+  const saveOv=async tr=>{ const id=tr.dataset.id, ic=tr.querySelector('.ic'), ik=tr.querySelector('.ik'), t=D.bank.find(x=>x.id===id); let c=t.category, s=t.sub; if(ic){ [c,s]=splitKey(ic.value); } const kind=ik?ik.value:t.kind; S.settings.overrides[id]={category:c,sub:s,kind}; await saveSettings(); render(); sugBar([id],[t]); };
   on('.ic','change',e=>saveOv(e.target.closest('tr'))); on('.ik','change',e=>saveOv(e.target.closest('tr')));
   const bcount=()=>{ const el=$('#bcount'); if(el) el.textContent=S.sel.size+(S.sel.size===1?' selecionado':' selecionados'); const bb=$('#bulk'); if(bb) bb.classList.toggle('hide',!S.sel.size); };
   on('.sel','change',e=>{ const tr=e.target.closest('tr'), id=tr.dataset.id; e.target.checked?S.sel.add(id):S.sel.delete(id); tr.classList.toggle('sel-on',e.target.checked); bcount(); });
@@ -3685,8 +3720,8 @@ function bind(D){
   on('#bok','click',async()=>{ let n=0; for(const t of D.bank) if(S.sel.has(t.id)){ S.settings.overrides[t.id]={category:t.category,sub:t.sub,kind:t.kind}; n++; }
     S.sel.clear(); await saveSettings(); render(); toast(n===1?'1 movimento revisto':n+' movimentos revistos'); });
   on('#bapply','click',async()=>{ if(!S.sel.size) return toast('Seleciona primeiro alguns movimentos'); const v=$('.bc').value, k=$('.bk').value; if(!v&&!k) return toast('Escolhe uma categoria e/ou um tipo');
-    const byId=new Map(D.bank.map(t=>[t.id,t])); let n=0; for(const id of S.sel){ const t=byId.get(id); if(!t) continue; let c=t.category,s=t.sub; if(v) [c,s]=splitKey(v); S.settings.overrides[id]={category:c,sub:s,kind:k||t.kind}; n++; }
-    S.sel.clear(); await saveSettings(); render(); toast(n+' movimentos atualizados'); });
+    const byId=new Map(D.bank.map(t=>[t.id,t])); let n=0; const L=[]; for(const id of S.sel){ const t=byId.get(id); if(!t) continue; L.push(t); let c=t.category,s=t.sub; if(v) [c,s]=splitKey(v); S.settings.overrides[id]={category:c,sub:s,kind:k||t.kind}; n++; }
+    S.sel.clear(); await saveSettings(); render(); if(!sugBar(L.map(t=>t.id),L)) toast(n+' movimentos atualizados'); });
   on('.spl','click',e=>openSplit(D,e.target.closest('tr').dataset.id));
   on('.abat','click',e=>openAbate(D,e.target.closest('tr').dataset.id)); on('.abundo','click',e=>undoAbate(e.target.closest('tr').dataset.id));
   on('#exp','click',()=>exportMov(D,'csv')); on('#expx','click',async()=>{ try{ await exportMov(D,'xlsx'); }catch(e){ toast('Erro: '+e.message); } });
