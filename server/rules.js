@@ -90,7 +90,7 @@ function movements(st, batches) {
     const c = o ? { category: o.category, sub: o.sub || '', kind: o.kind, how: o.auto ? 'auto' : 'manual' } : { ...byRules(rules, r), how: 'pending' };
     const t = { ...r, category: c.category, sub: c.sub, kind: c.kind, how: c.how };
     if (!o) t.ruleTags = Tags.fromRules(st, rules, r);
-    if (sp[r.id] && (t.kind === 'expense' || t.kind === 'income')) { const sg = t.amount < 0 ? -1 : 1; t.parts = sp[r.id].map(x => ({ category: x.category, sub: x.sub || '', amount: Math.round(sg * x.amount * 100) / 100 })); }
+    if (sp[r.id] && (t.kind === 'expense' || t.kind === 'income')) { const sg = t.amount < 0 ? -1 : 1; t.parts = sp[r.id].map(x => ({ category: x.category, sub: x.sub || '', amount: Math.round(sg * x.amount * 100) / 100, ...(x.tags ? { tags: x.tags } : {}) })); }
     return t;
   }).sort((a, b) => b.date.localeCompare(a.date) || (b.order || 0) - (a.order || 0));
 }

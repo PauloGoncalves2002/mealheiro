@@ -254,7 +254,7 @@ function partsOf(t){
   if(t.fparts) return t.fparts;
   const sp=S.settings.splits[t.id];
   if(sp && (t.kind==='expense'||t.kind==='income')){ const sg=t.amount<0?-1:1;
-    return sp.map(x=>({category:x.category,sub:x.sub||'',amount:Math.round(sg*x.amount*100)/100})); }
+    return sp.map(x=>({category:x.category,sub:x.sub||'',amount:Math.round(sg*x.amount*100)/100,...(x.tags?{tags:x.tags}:{})})); }
   return [{category:t.category,sub:t.sub,amount:t.amount}];
 }
 // partes de uma divisão que não são rendimento nem despesa: «Transferências › De terceiros» (e outras
@@ -562,7 +562,7 @@ const isAbPart=p=>p.category===AB_CAT[0]&&p.sub===AB_CAT[1];
 const ownCents=t=>Math.round(-sum(partsOf(t).filter(p=>!neutralKind(p.category,p.sub)),p=>p.amount)*100);
 const offCap=t=>ownCents(t); // cêntimos da despesa que ainda se podem abater
 // partes guardadas de uma despesa (positivas); sem divisão, uma parte com a categoria dela
-const splitOf=a=>S.settings.splits[a.id]&&a.kind==='expense'?S.settings.splits[a.id].map(x=>({category:x.category,sub:x.sub||'',amount:x.amount})):[{category:a.category,sub:a.sub,amount:-a.amount}];
+const splitOf=a=>S.settings.splits[a.id]&&a.kind==='expense'?S.settings.splits[a.id].map(x=>({...x,sub:x.sub||''})):[{category:a.category,sub:a.sub,amount:-a.amount}];
 function abApply(b,a){
   const st=S.settings; let parts=splitOf(a), rem=Math.round(b.amount*100), from=null;
   for(const p of parts.filter(p=>!neutralKind(p.category,p.sub)).sort((x,y)=>y.amount-x.amount)){ if(!rem) break;
@@ -585,7 +585,7 @@ function abRevert(bid,bank){
   if(c){ const f=o.from||[a.category,a.sub], own=parts.find(p=>p.category===f[0]&&(p.sub||'')===(f[1]||''))||parts.find(p=>!neutralKind(p.category,p.sub));
     if(own) own.amount=r2(own.amount+c/100); else parts.unshift({category:f[0],sub:f[1]||'',amount:c/100}); }
   parts=parts.filter(p=>p.amount>0);
-  if(parts.length===1&&!neutralKind(parts[0].category,parts[0].sub)){ delete st.splits[a.id]; const ov=st.overrides[a.id];
+  if(parts.length===1&&!neutralKind(parts[0].category,parts[0].sub)){ delete st.splits[a.id]; const ov=st.overrides[a.id]; for(const [g,L] of Object.entries(parts[0].tags||{})) TG.setHand(st,a.id,g,L);
     if(!ov||ov.category!==parts[0].category||(ov.sub||'')!==(parts[0].sub||'')) st.overrides[a.id]={category:parts[0].category,sub:parts[0].sub,kind:ov?ov.kind:'expense'}; }
   else if(!parts.length) delete st.splits[a.id]; else st.splits[a.id]=parts;
 }
@@ -2935,17 +2935,25 @@ function tagHit(t,v){ if(v[0]==='-'){ const g=TG.group(S.settings,v.slice(1)); r
 const tagFilterOpts=()=>TG.groups(S.settings).flatMap(g=>[...g.tags.map(x=>[x.id,x.name===g.name?x.name:g.name+': '+x.name]),...(g.tags.length?[['-'+g.id,g.name+': sem etiqueta']]:[])]);
 const tagFilterName=v=>(tagFilterOpts().find(o=>o[0]===v)||[0,'Sem etiqueta'])[1];
 const TAG_SRC={hand:'à mão',rule:'da regra',cat:'da categoria'};
-// um seletor por grupo, no detalhe do movimento
+// grupos em que cada parte de um movimento dividido pode ter a sua etiqueta (os de escolha única, como a Prioridade)
+const partGroups=kind=>TG.groups(S.settings).filter(g=>!g.multi&&g.tags.length>1&&TG.applies(g,kind));
+const partAuto=(t,g,p)=>{ const x=TG.of(S.settings,t,g,{category:p.category,sub:p.sub}); return (x.ids.length?TG.name(S.settings,x.ids[0]):'Sem etiqueta')+(x.src?' ('+TAG_SRC[x.src]+')':''); };
+// seletor da etiqueta de uma parte: '' segue o movimento (ou a categoria), '0' é sem etiqueta
+const partSel=(t,g,p,cls,lab)=>{ const L=p.tags&&p.tags[g.id], cur=L?(L[0]||'0'):''; return `<select class="${cls}" data-g="${esc(g.id)}" aria-label="${esc(lab)}"><option value="">${esc(partAuto(t,g,p))}</option>${g.tags.map(o=>`<option value="${esc(o.id)}" ${cur===o.id?'selected':''}>${esc(o.name)}</option>`).join('')}<option value="0" ${cur==='0'?'selected':''}>Sem etiqueta</option></select>`; };
+const partIds=v=>v===''?null:v==='0'?[]:[v];
+// um seletor por grupo, no detalhe do movimento (num movimento dividido, um por parte)
 function tagFields(t){
-  return TG.groups(S.settings).filter(g=>TG.applies(g,t.kind)&&(g.multi||g.tags.length)).map(g=>{ const x=tagsOf(t,g), src=x.mixed?'diferente em cada parte':TAG_SRC[x.src]||'', hand=!!(((S.settings.tags[t.id]||{}).hand||{})[g.id]);
+  return TG.groups(S.settings).filter(g=>TG.applies(g,t.kind)&&(g.multi||g.tags.length)).map(g=>{ const x=tagsOf(t,g), src=x.mixed?'diferente em cada parte':TAG_SRC[x.src]||'', ps=t.nparts?partsOf(t).map((p,i)=>({p,i})).filter(o=>!neutralKind(o.p.category,o.p.sub)):[], hand=!!(((S.settings.tags[t.id]||{}).hand||{})[g.id])||ps.some(o=>o.p.tags&&o.p.tags[g.id]);
     const head=`<div class="tgh"><span>${esc(g.name)}${src||hand?` <em>${src||'à mão'}</em>`:''}</span>${hand?'<button type="button" class="lk tauto">Voltar ao automático</button>':''}</div>`;
+    if(ps.length>1&&partGroups(t.kind).includes(g)) return `<div class="fl tgf" data-g="${esc(g.id)}">${head}${ps.map(({p,i})=>`<div class="tgpt" data-i="${i}"><span>${esc(label(p.category,p.sub))}<small>${eur(p.amount)}</small></span>${partSel(t,g,p,'tpsel',g.name+': '+label(p.category,p.sub))}</div>`).join('')}</div>`;
     if(!g.multi) return `<div class="fl tgf" data-g="${esc(g.id)}">${head}<select class="tsel" aria-label="${esc(g.name)}">${x.mixed?'<option value="*" selected>Várias</option>':''}<option value="" ${!x.mixed&&!x.ids.length?'selected':''}>Sem etiqueta</option>${g.tags.map(o=>`<option value="${esc(o.id)}" ${!x.mixed&&x.ids[0]===o.id?'selected':''}>${esc(o.name)}</option>`).join('')}</select></div>`;
     return `<div class="fl tgf" data-g="${esc(g.id)}">${head}<div class="tagl">${g.tags.filter(o=>x.ids.includes(o.id)).map(o=>`<span class="tagp c-${esc(o.color)}">${esc(o.name)}<button type="button" class="tdel" data-t="${esc(o.id)}" aria-label="Tirar ${esc(o.name)}">${ico('x')}</button></span>`).join('')}</div>
      <div class="row" style="margin:0;flex-wrap:nowrap"><input class="tnew" list="tl-${esc(g.id)}" placeholder="Escolhe ou escreve uma nova" autocomplete="off" aria-label="Nova etiqueta em ${esc(g.name)}" style="flex:1;min-width:0"><button type="button" class="b tadd">Pôr</button></div><datalist id="tl-${esc(g.id)}">${g.tags.filter(o=>!x.ids.includes(o.id)).map(o=>`<option value="${esc(o.name)}">`).join('')}</datalist></div>`; }).join(''); }
 function bindTagFields(pb,t){
   const st=S.settings, G=e=>TG.group(st,e.currentTarget.closest('.tgf').dataset.g), all=(s,ev,fn)=>pb.querySelectorAll(s).forEach(x=>x.addEventListener(ev,fn));
-  const put=async(g,ids)=>{ TG.setHand(st,t.id,g.id,ids); await saveSettings(); const y=pb.scrollTop; render(); openMov(derive(),t.id); const p=document.querySelector('#panel .pb'); if(p) p.scrollTop=y; };
+  const put=async(g,ids,i)=>{ if(i==null) TG.setHand(st,t.id,g.id,ids); else TG.setPart(st,t.id,i,g.id,ids); await saveSettings(); const y=pb.scrollTop; render(); openMov(derive(),t.id); const p=document.querySelector('#panel .pb'); if(p) p.scrollTop=y; };
   all('.tsel','change',e=>{ if(e.target.value!=='*') put(G(e),e.target.value?[e.target.value]:[]); });
+  all('.tpsel','change',e=>put(G(e),partIds(e.target.value),+e.target.closest('.tgpt').dataset.i));
   all('.tauto','click',e=>put(G(e),null));
   all('.tdel','click',e=>{ const g=G(e), id=e.currentTarget.dataset.t; put(g,tagsOf(t,g).ids.filter(x=>x!==id)); });
   const add=(g,inp)=>{ const n=inp.value.trim(); if(!n) return inp.focus(); const x=TG.byName(g,n)||TG.addTag(st,g,n); put(g,[...tagsOf(t,g).ids,x.id]); };
@@ -3266,24 +3274,28 @@ function ruleCounts(){ const c={}, tg=RULES.filter(x=>!x.category); for(const t 
 function openSplit(D,id){
   const t=D.bank.find(x=>x.id===id); if(!t) return;
   const ex=S.settings.splits[id], tot=Math.abs(t.amount);
-  const parts=ex?ex.map(x=>({k:x.category+SEP+(x.sub||''),a:String(x.amount)})):[{k:t.category+SEP+t.sub,a:tot.toFixed(2)},{k:'',a:''}];
-  S.split={id,tot,desc:t.desc,date:t.date,neg:t.amount<0,parts,had:!!ex}; renderSplit();
+  const parts=ex?ex.map(x=>({k:x.category+SEP+(x.sub||''),a:String(x.amount),tags:{...x.tags}})):[{k:t.category+SEP+t.sub,a:tot.toFixed(2)},{k:'',a:''}];
+  S.split={id,t,tot,desc:t.desc,date:t.date,neg:t.amount<0,parts,had:!!ex}; renderSplit();
 }
 function splitState(){ const sp=S.split, c=x=>Math.round((parseFloat(String(x).replace(',','.'))||0)*100);
   const sumc=sp.parts.reduce((s,p)=>s+c(p.a),0), tc=Math.round(sp.tot*100), rem=tc-sumc;
   const ok=sp.parts.length>=2&&rem===0&&sp.parts.every(p=>p.k&&c(p.a)>0); return {rem:rem/100,ok,c}; }
+// a etiqueta de cada parte (Prioridade…), por baixo da categoria e do valor
+function splitTags(p,i){ const [c,s]=p.k?splitKey(p.k):['',''], G=!p.k||neutralKind(c,s)?[]:partGroups(S.split.t.kind);
+  return G.length?`<div class="sptg">${G.map(g=>`<label><span>${esc(g.name)}</span>${partSel(S.split.t,g,{category:c,sub:s,tags:p.tags},'stg',g.name+' '+(i+1))}</label>`).join('')}</div>`:''; }
 function renderSplit(){
   document.querySelectorAll('.modal').forEach(m=>m.remove()); const sp=S.split; if(!sp) return;
   const st=splitState(), m=document.createElement('div'); m.className='modal';
   m.innerHTML=`<div class="card"><h2>Dividir transação</h2><div class="mut" style="margin-bottom:8px">${esc(sp.date)} · ${esc((sp.desc||'').slice(0,50))} · <b>${eur(sp.tot)}</b> ${sp.neg?'(despesa)':'(rendimento)'}</div>
-   ${sp.parts.map((p,i)=>`<div class="row" data-i="${i}">${catSelect(p.k,'sk',true)}<input class="sa" type="number" step="0.01" min="0" inputmode="decimal" value="${esc(p.a)}" style="width:90px" placeholder="€"><button class="b srest" title="Usar o valor que falta">=</button>${sp.parts.length>2?`<button class="b sdelp" title="Apagar parte" aria-label="Apagar parte">${ico('trash')}</button>`:''}</div>`).join('')}
+   ${sp.parts.map((p,i)=>`<div class="row" data-i="${i}">${catSelect(p.k,'sk',true)}<input class="sa" type="number" step="0.01" min="0" inputmode="decimal" value="${esc(p.a)}" style="width:90px" placeholder="€"><button class="b srest" title="Usar o valor que falta">=</button>${sp.parts.length>2?`<button class="b sdelp" title="Apagar parte" aria-label="Apagar parte">${ico('trash')}</button>`:''}${splitTags(p,i)}</div>`).join('')}
    <div class="mut" style="font-size:12px;margin-bottom:6px">Uma parte em <b>${esc(label(AB_CAT[0],AB_CAT[1]))}</b> é fluxo de terceiros (por exemplo, a parte de um amigo que ele te devolve): não conta ${sp.neg?'como despesa':'como rendimento'}. Em <b>${esc(label(TRF,TRF_INT))}</b> é transferência própria.</div>
    <div class="row"><button class="b" id="sadd">+ Parte</button><span id="srem" class="${st.rem===0?'pos':'neg'}">${st.rem===0?'Soma certa '+ico('ok'):'Falta distribuir '+eur(st.rem)}</span></div>
    <div class="row" style="margin-top:12px"><button class="b pri" id="ssave" ${st.ok?'':'disabled'}>Guardar</button><button class="b" id="scancel">Cancelar</button>${sp.had?'<button class="b" id="sdrop">Remover divisão</button>':''}</div></div>`;
   document.body.appendChild(m);
   const q=(s,fn)=>m.querySelectorAll(s).forEach(fn), idx=e=>+e.target.closest('.row').dataset.i;
   const upd=()=>{ const s=splitState(); const r=m.querySelector('#srem'); r.innerHTML=s.rem===0?'Soma certa '+ico('ok'):'Falta distribuir '+eur(s.rem); r.className=s.rem===0?'pos':'neg'; m.querySelector('#ssave').disabled=!s.ok; };
-  q('.sk',e=>e.addEventListener('change',ev=>{ sp.parts[idx(ev)].k=ev.target.value; upd(); }));
+  q('.sk',e=>e.addEventListener('change',ev=>{ const i=idx(ev); sp.parts[i].k=ev.target.value; renderSplit(); document.querySelectorAll('.modal .sk')[i].focus(); }));
+  q('.stg',e=>e.addEventListener('change',ev=>{ const p=sp.parts[idx(ev)], v=partIds(ev.target.value); p.tags={...p.tags}; if(v) p.tags[ev.target.dataset.g]=v; else delete p.tags[ev.target.dataset.g]; }));
   q('.sa',e=>e.addEventListener('input',ev=>{ sp.parts[idx(ev)].a=ev.target.value; upd(); }));
   q('.srest',e=>e.addEventListener('click',ev=>{ const i=idx(ev), o=sp.parts[i]; const s=splitState(); const cur=s.c(o.a); const v=Math.max(0,(cur+Math.round(s.rem*100)))/100; o.a=v?v.toFixed(2):''; renderSplit(); }));
   q('.sdelp',e=>e.addEventListener('click',ev=>{ sp.parts.splice(idx(ev),1); renderSplit(); }));
@@ -3291,7 +3303,7 @@ function renderSplit(){
   m.querySelector('#scancel').onclick=()=>{ S.split=null; renderSplit(); };
   const dr=m.querySelector('#sdrop'); if(dr) dr.onclick=async()=>{ const bank=derive().bank; for(const [bid,o] of Object.entries(S.settings.offsets)) if(o&&o.a===sp.id) abRevert(bid,bank); delete S.settings.splits[sp.id]; S.split=null; renderSplit(); await saveSettings(); render(); };
   m.querySelector('#ssave').onclick=async()=>{ const s=splitState(); if(!s.ok) return;
-    S.settings.splits[sp.id]=sp.parts.map(p=>{ const [c,sub]=splitKey(p.k); return {category:c,sub,amount:s.c(p.a)/100}; }); S.split=null; renderSplit(); await saveSettings(); render(); };
+    S.settings.splits[sp.id]=sp.parts.map(p=>{ const [c,sub]=splitKey(p.k); const tg=!neutralKind(c,sub)&&Object.keys(p.tags||{}).length; return {category:c,sub,amount:s.c(p.a)/100,...(tg?{tags:p.tags}:{})}; }); S.split=null; renderSplit(); await saveSettings(); render(); };
 }
 // ---------- abater um reembolso a uma despesa ----------
 const abShort=t=>`${fdate(t.date)} · ${esc((t.desc||'').slice(0,40))}`;

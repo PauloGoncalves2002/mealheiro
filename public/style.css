@@ -497,6 +497,8 @@ html[data-hide] .fin input,html[data-hide] .fval,html[data-hide] .fmsg b,html[da
 .tagp+.tagp{margin-left:4px}.tagl{display:flex;flex-wrap:wrap;gap:6px}.tagl .tagp,small .tagp,.rtags .tagp{margin-left:0}
 .mdet .tagp,.tgr .tagp,.sgr .tagp,.defr .tagp,.rtags .tagp{font-size:12px;padding:3px 10px}
 .mdet .tgf select,.panel .tgf select,.panel .tgf input{width:100%}.panel .fl{display:flex;flex-direction:column;gap:4px;margin-top:14px;font-size:13px;color:var(--t2)}
+.tgpt{display:flex;align-items:center;gap:10px}.tgpt>span{flex:1;min-width:0;color:var(--t1)}.tgpt small{display:block;color:var(--t2)}.panel .tgpt select{flex:0 0 52%;width:52%}
+.sptg{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13px;color:var(--t2)}.sptg label{display:flex;align-items:center;gap:8px}
 .tgh{display:flex;justify-content:space-between;gap:10px}.tgh em{font-style:normal;opacity:.8}.tgh em::before{content:"· "}
 .tck{display:inline-flex;gap:6px;align-items:center}
 .tgi{font-size:13px;margin:-6px 0 8px}

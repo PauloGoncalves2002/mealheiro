@@ -55,6 +55,22 @@ test('divisões: cada parte leva a etiqueta da sua subcategoria; à mão vale pa
   assert.deepStrictEqual(T.map(x => [x.name, x.total, x.n]), [['Essencial', -10, 1]]);
 });
 
+test('divisões: uma parte pode ter a sua etiqueta, que ganha à do movimento', () => {
+  const st = state({ splits: { m1: [{ category: 'Lazer', sub: 'Streaming', amount: 4 }, { category: 'Lazer', sub: 'Videojogos', amount: 6 }] } }), g = Tags.group(st, PRIO), L = st.splits.m1;
+  const tot = () => Tags.totals(st, g, [{ t: mov(), parts: L.map(p => ({ ...p, amount: -p.amount })) }]).map(x => [x.id, x.total]);
+  Tags.setHand(st, 'm1', PRIO, ['t-ess']); Tags.setPart(st, 'm1', 1, PRIO, ['t-extra']);
+  assert.deepStrictEqual(tot(), [['t-extra', -6], ['t-ess', -4]]);
+  assert.deepStrictEqual(Tags.usage(st, 't-extra').movs, 1);
+  Tags.setPart(st, 'm1', 1, PRIO, []); assert.deepStrictEqual(tot(), [['t-ess', -4], ['', -6]]);
+  Tags.setPart(st, 'm1', 1, PRIO, null); assert.deepStrictEqual(tot(), [['t-ess', -10]]); assert.ok(!('tags' in L[1]));
+  // escolher para o movimento inteiro (também em massa) apaga as escolhas das partes
+  Tags.setPart(st, 'm1', 0, PRIO, ['t-extra']); Tags.setHand(st, 'm1', PRIO, ['t-util']); assert.deepStrictEqual(tot(), [['t-util', -10]]);
+  // juntar e apagar etiquetas ou o grupo chega às partes
+  Tags.setPart(st, 'm1', 0, PRIO, ['t-extra']); Tags.mergeTag(st, 't-extra', 't-ess'); assert.deepStrictEqual(L[0].tags, { [PRIO]: ['t-ess'] });
+  Tags.delTag(st, 't-ess'); assert.ok(!('tags' in L[0]));
+  Tags.setPart(st, 'm1', 0, PRIO, ['t-util']); Tags.delGroup(st, PRIO); assert.ok(!('tags' in L[0]));
+});
+
 test('mudar o nome, juntar e apagar', () => {
   const st = state(), L = Tags.group(st, LIVRE), a = Tags.addTag(st, L, 'A'), b = Tags.addTag(st, L, 'B');
   Tags.setDef(st, 'Lazer', 'Streaming', ['t-extra', a.id]);
@@ -96,6 +112,13 @@ test('MCP: etiquetar, regras, totais, ordem das categorias, cópia e reposição
   await tool('dividir_movimento', { id: add[2], partes: [{ categoria: 'Casa', valor: 15 }, { categoria: 'Transferências', subcategoria: 'De terceiros', valor: 25 }] });
   r = await tool('totais', { agrupar_por: 'etiqueta', grupo_etiquetas: 'Prioridade' });
   assert.deepStrictEqual(r.grupos.map(g => [g.etiqueta, g.total]), [['Extra', -20], ['Útil', -15]]);
+  // prioridade só numa parte; dividir outra vez sem dizer etiquetas mantém a que a parte tinha
+  r = await tool('dividir_movimento', { id: add[2], partes: [{ categoria: 'Casa', valor: 5, etiquetas: ['Essencial'] }, { categoria: 'Lazer', valor: 10 }, { categoria: 'Transferências', subcategoria: 'De terceiros', valor: 25 }] }); assert.strictEqual(r.partes, 3, JSON.stringify(r));
+  assert.match((await tool('dividir_movimento', { id: add[2], partes: [{ categoria: 'Casa', valor: 15, etiquetas: ['Útil', 'Extra'] }, { categoria: 'Lazer', valor: 25 }] })).error, /só leva uma/);
+  await tool('dividir_movimento', { id: add[2], partes: [{ categoria: 'Casa', valor: 6 }, { categoria: 'Lazer', valor: 9 }, { categoria: 'Transferências', subcategoria: 'De terceiros', valor: 25 }] });
+  r = await tool('listar_movimentos', { ids: [add[2]] }); assert.deepStrictEqual(r.movimentos[0].divisao.map(p => (p.etiquetas || []).filter(x => x.startsWith('Prio'))), [['Prioridade: Essencial'], ['Prioridade: Útil'], []]);
+  r = await tool('totais', { agrupar_por: 'etiqueta', grupo_etiquetas: 'Prioridade' });
+  assert.deepStrictEqual(r.grupos.map(g => [g.etiqueta, g.total]), [['Extra', -20], ['Útil', -9], ['Essencial', -6]]);
   // as mesmas contas da página
   const st = (await api('GET', 'api/state')), rows = R.movements(st.settings, st.batches).map(t => ({ t, parts: (t.parts || [t]).filter(p => p.category !== 'Transferências') }));
   assert.deepStrictEqual(Tags.totals(st.settings, Tags.group(st.settings, PRIO), rows).map(x => [x.name, x.total]), r.grupos.map(g => [g.etiqueta, g.total]));
