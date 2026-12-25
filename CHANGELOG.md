@@ -19,6 +19,47 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 - Tocar num pagamento previsto mostra os antigos em que a previsão se baseia, e podes tirá-lo das contas.
 - **MCP:** ferramenta nova `previsao_saldo`.
 
+## 0.65.0 — 2026-12-25
+
+- **Calendário de investimentos**, numa secção nova da Carteira: os próximos dividendos (o dia do pagamento e o dia a partir do qual já não há direito) e as
+  próximas apresentações de resultados do que tens e do que segues. Mostra também quanto deves receber em cada um dos próximos 12 meses, antes de impostos.
+- As datas anunciadas vêm da Alpha Vantage, com a tua chave grátis. O resto são previsões, marcadas como tal, a partir do que cada empresa fez no último ano.
+  Tudo o que vem da Alpha Vantage fica guardado no servidor, e a app gasta no máximo 9 dos 25 pedidos diários.
+- **MCP:** ferramenta nova `calendario_investimentos`.
+
+## 0.64.0 — 2026-12-25
+
+- **Objetivos de poupança**, numa aba nova do Resumo. Dás um nome, um valor e uma data, e uma barra enche com o que juntas. O traço marca quanto devias ter hoje para
+  chegares a tempo, e a app diz quanto falta por mês e quando lá chegas a este ritmo.
+- **De onde vem o progresso:** do saldo de uma ou mais contas (podes deixar uma parte de fora) ou dos valores que registas à mão.
+- **Avisos:** a app avisa na aba e na Visão geral quando ficas para trás, quando a data passa e quando chegas ao valor. Um objetivo atingido pode ser marcado como concluído.
+- **MCP:** ferramentas novas `objetivos` e `gerir_objetivos`.
+- No telemóvel, a aba aberta fica sempre à vista, mesmo quando as abas não cabem todas no ecrã.
+
+## 0.63.0 — 2026-12-25
+
+- **Abates sugeridos.** Quando recebes dinheiro que parece pagar uma despesa (um amigo que te devolve a parte dele, uma loja que devolve uma compra), a app
+  mostra o par em Movimentos › Por rever, com um aviso na Visão geral. Carregas em «Abater» para confirmar, escolhes outra despesa ou ignoras. Nada é abatido sozinho.
+- A sugestão olha para o valor (igual, metade ou uma parte igual), para as datas, para a loja e para as tuas notas. Só aparece quando o par é bastante certo, e só
+  para o dinheiro recebido no último ano. Também aparece no detalhe do movimento, e a despesa sugerida vem primeiro na lista de «Abater numa despesa».
+
+## 0.62.0 — 2026-12-25
+
+- **Regras sugeridas.** Quando mudas a categoria de um movimento à mão e há outros parecidos, a app propõe fazer o mesmo a esses. Mostra o texto que
+  vai procurar e os movimentos que mudam, e só cria a regra se aceitares. Também funciona ao mudar vários de uma vez.
+- Podes aplicar a regra aos antigos ou só aos próximos, e mudá-la antes de a guardar. O que classificaste à mão nunca muda.
+- Para não voltar a ver uma sugestão, escolhe «Não sugerir para este». Em Definições › Regras sugeridas vês as ignoradas e podes desligar tudo.
+
+## 0.61.0 — 2026-12-25
+
+- **Insiders.** Cada empresa cotada nos EUA tem uma aba nova, **Acionistas**, com as compras e vendas de ações por administradores, diretores e donos
+  de mais de 10%, no último ano: quanto compraram e venderam em bolsa, quanto venderam sem plano marcado com antecedência, um gráfico com cada transação e a
+  lista. Clicar numa transação mostra o preço, com quantas ações a pessoa ficou e a declaração na SEC. «Tudo» junta ações atribuídas, opções, impostos e ofertas.
+- A primeira leitura de uma empresa pode demorar cerca de um minuto, ou mais, e vai mostrando o que já leu. Depois fica guardada no servidor.
+- **Gráfico do preço:** indicador novo «Insiders» (em Empresa), que marca os dias com compras e vendas.
+- **MCP:** ferramenta nova `insiders_empresa`.
+- Correção: em inglês, a aba Avaliação de uma empresa não abria.
+
 ## 0.60.0 — 2026-12-25
 
 - **Clicar abre.** Clicar num movimento abre-o em qualquer lista: Despesas, Rendimentos, Maiores despesas, Últimos movimentos, a página de uma conta,

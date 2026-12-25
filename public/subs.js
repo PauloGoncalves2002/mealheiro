@@ -26,6 +26,7 @@
   // ---------- nome da empresa ----------
   // tira o que os bancos juntam à volta do nome: tipo de operação, cartão, datas, referências, «PAYPAL *», «www», «.com»
   const NOISE = new Set('compra compras pagamento pag pagto pgto debito direto directo dd deb cartao card visa mastercard pos online ref referencia payment purchase recorrente subscricao subscription www http https com pt net org inc ltd lda sa gmbh bv eur usd gbp de da do e em no na contactless paypal pp'.split(' '));
+  S.noise = w => NOISE.has(w);
   const words = s => norm(s).replace(/^.*\bpaypal\s*\*\s*/, '').split(/[^a-z0-9]+/).filter(w => w && !NOISE.has(w) && !/\d{3,}|^\d+$|^x{2,}/.test(w));
   S.keyOf = function (t) { let w = words(t.desc); if (!w.length) w = words(t.counterparty); if (!w.length) w = words(t.memo); return w.slice(0, 3).join(' ') || norm(t.desc).slice(0, 24); };
   // nomes cortados pelo banco: «netflix amst» e «netflix amsterdam» são o mesmo. Um nome curto só junta os compridos se

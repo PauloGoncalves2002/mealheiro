@@ -15,9 +15,13 @@ const I18n = require('./i18n.js');
 const Alerts = require('./alerts.js');
 const Sec = require('./sec.js');
 const Calls = require('./calls.js');
+const Calendar = require('./calendar.js');
 const Docs = require('./docs.js');
 const Anexos = require('./anexos.js');
 const Notas = require('../public/notas.js');
+const Invest = require('../public/invest.js');
+const Cal = require('../public/calendario.js');
+const R = require('./rules.js');
 
 const ROOT = path.resolve(__dirname, '..');
 // versão da app (fonte única: package.json; antes da 1.0 é 0.MENOR.CORREÇÃO)
@@ -303,7 +307,7 @@ async function restoreUser(u, b) {
   for (const x of b.batches) { const bt = checkBatch(x, String(x && x.id || '')); if (!seen.has(bt.id)) { seen.add(bt.id); batches.push(bt); } }
   const settings = { ...(b.settings || {}) }; delete settings.id;
   const old = await readJson(path.join(userDir(u.id), 'settings.json'), {}) || {};
-  const keepCalls = await calls().keep(u.id); await wipeUser(u.id, true); await keepCalls();
+  const keepCalls = await calls().keep(u.id), keepCal = await calendar().keep(u.id); await wipeUser(u.id, true); await keepCalls(); await keepCal();
   if (b.settings) await writeJson(path.join(userDir(u.id), 'settings.json'), { ...settings, avKey: old.avKey || settings.avKey || '' });
   for (const x of batches) await writeJson(path.join(userDir(u.id), 'batches', x.id + '.json'), x);
   await anexos().only(u.id, Notas.files(settings).map(f => f.id));
@@ -332,7 +336,7 @@ function mcpUser(tok) {
 }
 let MCPS = null;
 const loadXlsx = () => { try { return require('xlsx'); } catch (_) { try { return require(path.join(CFG.vendorDirs.xlsx, 'xlsx.full.min.js')); } catch (__) { return null; } } };
-const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx, market: () => (CFG.yahoo ? market() : null), sec: () => (CFG.sec ? sec() : null), calls, avKeyOf, docs, anexos }));
+const mcp = () => MCPS || (MCPS = MCP.create({ version: VERSION, readJson, writeJson, userDir, loadState, checkBatch, touched, restore: restoreUser, xlsx: loadXlsx, market: () => (CFG.yahoo ? market() : null), sec: () => (CFG.sec ? sec() : null), calls, avKeyOf, calendar: calendarOf, docs, anexos }));
 // POST /mcp (chave em «Authorization: Bearer …») ou POST /mcp/<chave> (para clientes que só aceitam um URL)
 async function handleMcp(req, res, pth) {
   const mh = { 'Cache-Control': 'no-store' };
@@ -459,6 +463,13 @@ let SEC = null;
 const sec = () => SEC || (SEC = Sec.create({ readJson, writeJson, dataDir: CFG.dataDir, version: VERSION, contact: CFG.secContact, base: CFG.secBase }));
 let CALLS = null;
 const calls = () => CALLS || (CALLS = Calls.create({ readJson, writeJson, userDir, base: CFG.avBase }));
+let CALENDAR = null;
+const calendar = () => CALENDAR || (CALENDAR = Calendar.create({ readJson, writeJson, userDir, base: CFG.avBase, market: () => (CFG.yahoo ? market() : null), sec: () => (CFG.sec ? sec() : null) }));
+// próximos dividendos e resultados do que o utilizador tem e segue: só os dados, as contas fazem-se em public/calendario.js
+async function calendarOf(u) {
+  const { settings, batches } = await loadState(u), st = settings || {}, P = Invest.portfolio(st, R.mergedRows(batches).filter(x => x.src === 'degiro'));
+  return calendar().get(u, st, await avKeyOf(u), Cal.titles(st, P.positions));
+}
 const avKeyOf = async u => (((await readJson(path.join(userDir(u.id), 'settings.json'), {})) || {}).avKey || '').trim() || CFG.avKey;
 // Documento entregue à SEC, dentro da app. É HTML de fora: vai sem scripts, sem formulários e só com imagens deste servidor.
 // As imagens do documento têm endereços relativos, por isso o endereço acaba no nome do ficheiro.
@@ -514,10 +525,11 @@ async function handleCompany(req, res, u, p, m, url) {
     res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': 'application/pdf', 'Content-Length': b.length, 'Cache-Control': 'private, max-age=31536000, immutable' }); return res.end(b); }
   if (p.startsWith('company/file/') && m === 'GET') return sendFiling(res, p.slice(13).split('/'));
   const G = k => url.searchParams.get(k) || '';
-  if (!['company', 'company/results', 'company/documents', 'company/transcript', 'company/segments'].includes(p) || m !== 'GET') throw httpErr(404, 'Rota desconhecida');
+  if (!['company', 'company/results', 'company/documents', 'company/transcript', 'company/segments', 'company/insiders'].includes(p) || m !== 'GET') throw httpErr(404, 'Rota desconhecida');
   try {
     if (p === 'company/results') { const R = await sec().results(G('symbol')); return send(res, 200, { ...R, saved: await calls().saved(u.id, R.ticker), key: !!(await avKeyOf(u)) }); }
     if (p === 'company/segments') return send(res, 200, await sec().segments(G('symbol')));
+    if (p === 'company/insiders') return send(res, 200, await sec().insiders(G('symbol')));
     if (p === 'company/documents') return send(res, 200, { docs: await sec().documents(G('symbol'), G('acc')) });
     if (p === 'company/transcript') return send(res, 200, await calls().transcript(u.id, await avKeyOf(u), G('symbol'), G('quarter')));
     return send(res, 200, await sec().company(G('symbol')));
@@ -637,6 +649,7 @@ async function handleApi(req, res, url) {
   if (p === 'market/test' && m === 'POST') { if (!u.admin) throw httpErr(403, 'Só um administrador pode testar'); return send(res, 200, await market().diagnose()); }
   mm = p.match(/^anexos(?:\/([a-f0-9]{32}))?$/);
   if (mm) return handleAnexos(req, res, u, mm[1], m, url);
+  if (p === 'calendar' && m === 'GET') return send(res, 200, await calendarOf(u));
   if (p === 'company' || p.startsWith('company/')) return handleCompany(req, res, u, p, m, url);
   if (p === 'alerts' || p.startsWith('alerts/')) return handleAlerts(req, res, u, p, m);
   if (p === 'banks' || p.startsWith('banks/')) return handleBanks(req, res, u, p, m);
