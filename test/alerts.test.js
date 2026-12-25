@@ -117,6 +117,40 @@ test('segredos: não voltam para a página, ficam se não vierem e não passam p
   const raw = () => JSON.parse(Object.values(C.files)[0]).cfg; await C.set({ ntfy: { topic: 'abc' }, hide: { ntfy: false } }); assert.strictEqual(raw().ntfy.token, 'segredo1'); assert.strictEqual(raw().discord.url, C.D);
   await C.set({ ntfy: { url: 'https://outro.exemplo' } }); assert.strictEqual(raw().ntfy.token, ''); await C.set({ discord: { on: false, url: null } }); assert.strictEqual(raw().discord.url, '');
 });
+// canais falsos: guarda [tipo, destino, mensagem]
+const canais = got => ({ mail: async () => ({ host: 'smtp.exemplo.pt' }), send: async (type, c, m) => { got.push([type, c.to || c.topic || c.url, m]); } });
+test('outros destinos: cada um com o seu nome, os seus segredos e os tipos que se escolhem', async () => {
+  const got = [], C = central(ST(), { envio: canais(got) }), D2 = 'https://discord.com/api/webhooks/2/segredo2'; C.spend(10); await C.go();
+  await assert.rejects(C.set({ extra: [{ type: 'discord' }] }), /nome/); await assert.rejects(C.set({ extra: [{ type: 'phone', name: 'x' }] }), /desconhecido/); await assert.rejects(C.set({ extra: [{ type: 'email', name: 'x', on: true }] }), /email/);
+  let s = await C.set({ email: { on: true, to: 'ana@exemplo.pt' }, extra: [{ type: 'discord', name: 'Casa', url: D2, on: true }, { type: 'email', name: 'Rui', to: 'rui@exemplo.pt', on: true }] });
+  assert.strictEqual(s.mail, true); assert.doesNotMatch(JSON.stringify(s), /segredo2/); const [a, b] = s.cfg.extra; assert.strictEqual(a.hasUrl, true); assert.strictEqual(a.hide, true); assert.strictEqual(b.hide, false); assert.strictEqual(s.cfg.kinds.orc_over.ch[a.id], false);
+  await C.set({ kinds: { orc_over: { ch: { [a.id]: true, naoexiste: true } } }, extra: [{ id: a.id }, { id: b.id, on: false }] }); s = await C.A.status(C.u); assert.strictEqual(s.cfg.extra[0].on, true); assert.strictEqual(s.cfg.extra[1].on, false); assert.ok(!('naoexiste' in s.cfg.kinds.orc_over.ch));
+  C.spend(195); const L = await C.go(); assert.deepStrictEqual(L[0].sent, ['email', a.id]); assert.deepStrictEqual(got.map(x => x.slice(0, 2)), [['email', 'ana@exemplo.pt'], ['discord', D2]]); assert.match(got[0][2].body, /205,00/); assert.doesNotMatch(got[1][2].body, /205/);
+  s = await C.set({ extra: [{ id: b.id }] }); assert.strictEqual(s.cfg.extra.length, 1); assert.ok(!(a.id in s.cfg.kinds.orc_over.ch)); await C.A.test(C.u, { channel: b.id }); assert.strictEqual(got.at(-1)[1], 'rui@exemplo.pt');
+});
+test('um destino apagado não deixa avisos presos, e um webhook apagado desliga só o seu', async () => {
+  const C = central(ST()); C.spend(10); await C.go(); const s = await C.set({ extra: [{ type: 'discord', name: 'Casa', url: C.D, on: true }] }), id = s.cfg.extra[0].id; await C.set({ kinds: { orc_over: { ch: { [id]: true } } } });
+  C.status = 500; C.spend(195); let L = await C.go(); assert.deepStrictEqual(L[0].failed, [id]); C.status = 404; L = await C.go(); assert.match(L[0].title, /«Casa» deixou/); assert.strictEqual((await C.A.status(C.u)).cfg.extra[0].on, false);
+  await C.set({ extra: [] }); await C.go(1); assert.ok(JSON.parse(C.files['/u1/alerts.json']).log.every(e => !(e.pending || []).length));
+});
+test('resumo: junta os discretos à hora marcada, uma vez, e não sai vazio', async () => {
+  const at = (d, h, m = 0) => new Date(2026, 11, d, h, m).getTime(), k = { every: 'day', at: '08:30', wd: 1 };
+  assert.strictEqual(Alerts.digestSlot(k, at(15, 8, 29)), at(14, 8, 30)); assert.strictEqual(Alerts.digestSlot(k, at(15, 8, 30)), at(15, 8, 30)); assert.strictEqual(Alerts.digestSlot({ ...k, every: 'week' }, at(16, 12)), at(14, 8, 30)); assert.strictEqual(Alerts.digestSlot({ ...k, every: 'week' }, at(14, 8)), at(7, 8, 30));
+  const got = [], C = central(ST(), { envio: canais(got) }), ligar = L => { C.links = L.map(aspsp => ({ aspsp, daysLeft: 1, status: 'ok' })); }; await C.go();
+  await C.set({ email: { on: true, to: 'ana@exemplo.pt' }, quiet: { from: '20:00', to: '12:00' }, kinds: { banco: { level: 'quiet' }, resumo: { on: true } } });
+  ligar(['A', 'B']); await C.go(1); assert.strictEqual(got.length, 0); C.T = at(16, 8, 0); await C.A.tick(() => [C.u]); assert.strictEqual(got.length, 0);
+  C.T = at(16, 8, 40); await C.A.tick(() => [C.u]); assert.strictEqual(got.length, 1); assert.strictEqual(got[0][2].title, 'Resumo do dia: 2 avisos'); assert.match(got[0][2].body, /^• A ligação ao [AB] .*\n• A ligação ao [AB] /);
+  const e = (await C.A.status(C.u)).log[0]; assert.strictEqual(e.kind, 'resumo'); assert.strictEqual(e.seen, true); assert.strictEqual(e.items.length, 2); assert.deepStrictEqual(await C.A.forPhone(C.u, C.st), []);
+  C.T = at(16, 9); await C.A.tick(() => [C.u]); C.T = at(17, 9); await C.A.tick(() => [C.u]); assert.strictEqual(got.length, 1);
+  C.st = { ...C.st, ui: { lang: 'en' } }; ligar(['A', 'B', 'C']); await C.go(1); C.T = at(18, 9); await C.A.tick(() => [C.u]); assert.strictEqual(got[1][2].title, 'Daily summary: 1 alert'); assert.match(got[1][2].body, /The connection to C expires tomorrow/);
+});
+test('lembrar amanhã: o aviso volta às 9h, e pode-se desistir', async () => {
+  const got = [], C = central(ST(), { envio: canais(got) }); C.spend(10); await C.go(); await C.set({ ntfy: { on: true, topic: 'abc' } }); C.spend(195); let L = await C.go(); const id = L[0].id; assert.strictEqual(got.length, 1);
+  await assert.rejects(C.A.remind(C.u, { id: 'x' }), Alerts.AlertError); L = (await C.A.remind(C.u, { id })).log; assert.strictEqual(L[0].remind, new Date(2026, 11, 16, 9).getTime()); assert.strictEqual(L[0].seen, true);
+  assert.strictEqual((await C.A.remind(C.u, { id, off: true })).log[0].remind, null); await C.A.remind(C.u, { id });
+  C.T = new Date(2026, 11, 16, 9, 5).getTime(); await C.A.tick(() => [C.u]); assert.strictEqual(got.length, 2); assert.strictEqual(got[1][2].title, 'Lembrete: Todas as despesas: passaste o limite do mês'); L = (await C.A.status(C.u)).log; assert.strictEqual(L[0].seen, false); assert.strictEqual(L[1].remind, null);
+  await C.go(1); assert.strictEqual(got.length, 2);
+});
 test('definições antigas continuam a servir', async () => {
   const C = central({ watchlist: W }); C.files['/u1/alerts.json'] = JSON.stringify({ cfg: { on: true, every: 3, buy: true, sell: false, enter: true, leave: true, gap: 2, phone: true, ntfy: { on: true, url: 'https://ntfy.sh', topic: 't', token: '' }, discord: { on: false, url: '' } }, state: {}, last: null, log: [{ id: 'x', at: new Date(C.T).toISOString(), sym: 'ACME', name: 'Acme', side: 'buy', type: 'enter', px: 90, target: 100, ccy: 'USD', pending: [] }] });
   const s = await C.A.status(C.u); assert.strictEqual(s.cfg.on, true); assert.strictEqual(s.cfg.sell, false); assert.strictEqual(s.cfg.every, 3); assert.strictEqual(s.log[0].kind, 'alvo'); assert.strictEqual((await C.A.forPhone(C.u, {}, 'alvo')).length, 1);

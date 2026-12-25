@@ -457,6 +457,7 @@ async function handleAlerts(req, res, u, p, m) {
   if (p === 'alerts' && m === 'PUT') return send(res, 200, await A.setConfig(u, await readBody(req, 8192)));
   if (p === 'alerts/check' && m === 'POST') return send(res, 200, await A.check(u));
   if (p === 'alerts/seen' && m === 'POST') return send(res, 200, await A.seen(u, await readBody(req, 1024)));
+  if (p === 'alerts/remind' && m === 'POST') return send(res, 200, await A.remind(u, await readBody(req, 1024)));
   if (p === 'alerts/test' && m === 'POST') return send(res, 200, await A.test(u, await readBody(req, 1024)));
   throw httpErr(404, 'Rota desconhecida');
 }
