@@ -10,6 +10,16 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.67.0 — 2026-12-25
+
+- **Relatório mensal.** Todos os meses, no dia e hora que escolheres, o servidor envia-te o resumo do mês que acabou por email, Discord ou os dois: rendimento,
+  despesas e poupança (comparados com os meses antes), despesas por categoria, maiores despesas, orçamentos e a evolução do património. Escolhes as secções,
+  vês como fica e podes enviar logo, em Definições › Relatório mensal. Vem desligado. Se o envio falhar, o servidor volta a tentar durante três dias.
+- **Servidor de email** (Definições › Administração): por onde saem os emails da app. Serve o Gmail, com uma palavra-passe de aplicação, ou qualquer SMTP.
+  A palavra-passe fica no servidor da app e não volta a aparecer na página.
+- **MCP:** ferramenta nova `relatorio_mensal`.
+- Os títulos dos grupos no menu das Definições voltam a caber numa linha.
+
 ## 0.66.0 — 2026-12-25
 
 - **Previsão do saldo**, numa aba nova do Resumo. Mostra quanto deves ter em cada conta no fim deste mês ou do próximo, com o que ainda falta entrar e sair:

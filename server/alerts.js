@@ -6,10 +6,10 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const Invest = require('../public/invest.js');
 const I18n = require('./i18n.js');
+const Envio = require('./envio.js');
 
 const HOURS = [1, 3, 6, 12, 24], MAX_LOG = 50, RETRY_MS = 24 * 3600e3;
 const DEF = { on: false, every: 1, buy: true, sell: true, enter: true, leave: true, gap: 1, phone: true, ntfy: { on: false, url: 'https://ntfy.sh', topic: '', token: '' }, discord: { on: false, url: '' } };
-const DISCORD_RE = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w-]+$/;
 class AlertError extends Error { constructor(msg, status = 400) { super(msg); this.status = status; } }
 
 // valida o que a página envia; o que falta fica como estava
@@ -26,7 +26,7 @@ function clean(b, old = DEF) {
   if (c.ntfy.topic && !/^[\w-]{1,64}$/.test(c.ntfy.topic)) throw new AlertError('O tópico do ntfy só pode ter letras, números, - e _');
   if (/[^\x21-\x7e]/.test(c.ntfy.token)) throw new AlertError('A chave do ntfy não é válida');
   if (c.ntfy.on && !c.ntfy.topic) throw new AlertError('Falta o tópico do ntfy');
-  if (c.discord.url && !DISCORD_RE.test(c.discord.url)) throw new AlertError('O endereço do Discord tem de ser um webhook (https://discord.com/api/webhooks/…)');
+  if (c.discord.url && !Envio.DISCORD_RE.test(c.discord.url)) throw new AlertError('O endereço do Discord tem de ser um webhook (https://discord.com/api/webhooks/…)');
   if (c.discord.on && !c.discord.url) throw new AlertError('Falta o endereço do webhook do Discord');
   return c;
 }
@@ -61,24 +61,15 @@ function create({ readJson, writeJson, userDir, loadState, watch, facts = async 
   const lock = (uid, fn) => { const p = (busy.get(uid) || Promise.resolve()).then(fn, fn), t = p.catch(() => {}); busy.set(uid, t); t.then(() => { if (busy.get(uid) === t) busy.delete(uid); }); return p; };
   const pub = x => ({ cfg: x.cfg, last: x.last, error: x.error, log: x.log.map(e => ({ id: e.id, at: e.at, sym: e.sym, seen: !!e.seen, failed: e.failed || [], ...texts(e) })) });
 
-  async function post(url, body, headers = {}) {
-    let r; try { r = await fetchFn(url, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(10e3) }); }
-    catch (e) { throw new Error(e.name === 'TimeoutError' ? 'não respondeu a tempo' : 'não consegui ligar'); }
-    if (r.body && r.body.cancel) r.body.cancel().catch(() => {});
-    if (!r.ok) throw new Error('respondeu com o erro ' + r.status);
-  }
-  const SEND = {
-    ntfy: (c, m) => post(c.ntfy.url, { topic: c.ntfy.topic, title: m.title, message: m.body }, c.ntfy.token ? { authorization: 'Bearer ' + c.ntfy.token } : {}),
-    discord: (c, m) => post(c.discord.url, { content: `**${m.title}**\n${m.body}`, allowed_mentions: { parse: [] } }),
-  };
+  const out = Envio.create({ fetchFn });
   // envia o que falta; o que falhar tenta-se outra vez nas verificações seguintes, durante um dia
   // l: a língua escolhida na conta
   const langOf = settings => I18n.pick(((settings || {}).ui || {}).lang), said = (m, l) => ({ title: I18n.msg(l, m.title), body: I18n.msg(l, m.body) });
   async function deliver(x, l) {
     for (const e of x.log.slice().reverse()) for (const ch of (e.pending || []).slice()) {
       if (!x.cfg[ch].on || now() - Date.parse(e.at) > RETRY_MS) { e.pending = e.pending.filter(c => c !== ch); continue; }
-      try { await SEND[ch](x.cfg, said(texts(e), l)); e.pending = e.pending.filter(c => c !== ch); e.failed = (e.failed || []).filter(c => c !== ch); }
-      catch (err) { e.failed = [...new Set([...(e.failed || []), ch])]; x.error = `${ch === 'ntfy' ? 'O ntfy' : 'O Discord'} ${err.message}. Tento outra vez na próxima verificação.`; }
+      try { await out.send(ch, x.cfg[ch], said(texts(e), l)); e.pending = e.pending.filter(c => c !== ch); e.failed = (e.failed || []).filter(c => c !== ch); }
+      catch (err) { e.failed = [...new Set([...(e.failed || []), ch])]; x.error = `${Envio.NAMES[ch]} ${err.message}. Tento outra vez na próxima verificação.`; }
     }
   }
   const check = u => lock(u.id, async () => {
@@ -106,9 +97,9 @@ function create({ readJson, writeJson, userDir, loadState, watch, facts = async 
   });
   const seen = u => lock(u.id, async () => { const x = await load(u.id); if (x.log.some(e => !e.seen)) { x.log.forEach(e => { e.seen = true; }); await writeJson(file(u.id), x); } return pub(x); });
   async function test(u, b) {
-    const ch = b && b.channel; if (!Object.hasOwn(SEND, ch)) throw new AlertError('Canal desconhecido');
+    const ch = b && b.channel; if (ch !== 'ntfy' && ch !== 'discord') throw new AlertError('Canal desconhecido');
     const { cfg } = await load(u.id); if (!(ch === 'ntfy' ? cfg.ntfy.topic : cfg.discord.url)) throw new AlertError('Falta configurar este canal');
-    try { await SEND[ch](cfg, said({ title: 'Aviso de teste do Mealheiro', body: 'Os avisos dos preços-alvo chegam aqui.' }, langOf((await loadState(u)).settings))); } catch (e) { throw new AlertError((ch === 'ntfy' ? 'O ntfy ' : 'O Discord ') + e.message, 502); }
+    try { await out.send(ch, cfg[ch], said({ title: 'Aviso de teste do Mealheiro', body: 'Os avisos dos preços-alvo chegam aqui.' }, langOf((await loadState(u)).settings))); } catch (e) { throw new AlertError(Envio.NAMES[ch] + ' ' + e.message, 502); }
     return { ok: true };
   }
   // para a app de telemóvel: os avisos dos últimos 3 dias (ela sabe quais já mostrou)
@@ -126,6 +117,8 @@ function create({ readJson, writeJson, userDir, loadState, watch, facts = async 
     finally { running = false; }
   }
   function start(users) { if (timer) return; setTimeout(() => tick(users), 90e3).unref(); timer = setInterval(() => tick(users), 10 * 60e3); timer.unref(); }
-  return { status: async u => pub(await load(u.id)), setConfig, check, seen, test, forPhone, keep, tick, start };
+  // webhook do Discord dos avisos, para o relatório mensal o poder usar
+  const discord = async uid => (await load(uid)).cfg.discord.url;
+  return { discord, status: async u => pub(await load(u.id)), setConfig, check, seen, test, forPhone, keep, tick, start };
 }
 module.exports = { create, clean, compare, texts, DEF, AlertError };
