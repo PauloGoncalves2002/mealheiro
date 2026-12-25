@@ -192,8 +192,9 @@ const TOOLS = [
     description: 'Ações: definir (periodo, limite e, se não for para todas as despesas, categoria e subcategoria; se já existir um igual, muda o limite), apagar (id, de orcamentos), aviso (percentagem a partir da qual a app avisa).',
     inputSchema: S.obj({ acao: S.str('definir, apagar ou aviso'), periodo: S.str('mensal ou anual'), categoria: S.str('Vazia = todas as despesas.'), subcategoria: S.str('Vazia = a categoria toda.'), limite: { type: 'number', description: 'Na moeda base.' }, id: S.str('Id do orçamento (em apagar).'), percentagem: { type: 'number', description: 'De 1 a 100 (em aviso).' } }, ['acao']) },
   { name: 'dividir_movimento', title: 'Dividir um movimento por categorias',
-    description: 'Divide uma despesa ou rendimento por várias categorias (ex.: compra no supermercado com comida e casa). Os valores das partes são positivos e somam o valor do movimento. Lista vazia desfaz a divisão.',
-    inputSchema: S.obj({ id: S.str('Id do movimento.'), partes: S.arr(S.obj({ categoria: S.str(''), subcategoria: S.str(''), valor: S.num('Valor positivo') }, ['categoria', 'valor']), 'Partes.') }, ['id', 'partes']) },
+    description: 'Divide uma despesa ou rendimento por várias categorias (ex.: compra no supermercado com comida e casa). Os valores das partes são positivos e somam o valor do movimento. Lista vazia desfaz a divisão. ' +
+      'Cada parte pode ter as suas etiquetas (ex.: a Prioridade), que ganham às do movimento; sem elas, uma parte que já existia mantém as que tinha.',
+    inputSchema: S.obj({ id: S.str('Id do movimento.'), partes: S.arr(S.obj({ categoria: S.str(''), subcategoria: S.str(''), valor: S.num('Valor positivo'), etiquetas: S.arr({ type: 'string' }, 'Etiquetas só desta parte (nome ou «Grupo: Nome»). Lista vazia: segue o movimento.') }, ['categoria', 'valor']), 'Partes.') }, ['id', 'partes']) },
   { name: 'adicionar_movimentos', title: 'Adicionar movimentos à mão',
     description: 'Regista movimentos escritos à mão numa conta (como «+ Movimento» na app). Valor negativo = saída. Categoria opcional: sem ela, as regras decidem.',
     inputSchema: S.obj({ conta: S.str('Id ou nome da conta (tem de existir: ver listar_contas).'),
@@ -317,7 +318,7 @@ function create(ctx) {
     if (t.balance != null) o.saldo = t.balance;
     if (t.counterparty) o.contraparte = t.counterparty; if (t.memo) o.nota = t.memo;
     const n = Notas.of(st, t.id); if (n.text) o.nota_pessoal = n.text; if (n.files.length) o.anexos = n.files.map(f => ({ id: f.id, nome: f.name, tipo: f.type, bytes: f.size }));
-    if (t.parts) o.divisao = t.parts.map(p => ({ categoria: p.category, subcategoria: p.sub, valor: p.amount }));
+    if (t.parts) o.divisao = t.parts.map(p => ({ categoria: p.category, subcategoria: p.sub, valor: p.amount, ...(L => (L.length ? { etiquetas: L } : {}))(p.category === 'Transferências' ? [] : Tags.groups(st).flatMap(g => Tags.of(st, t, g, p).ids.map(id => g.name + ': ' + Tags.name(st, id)))) }));
     const tg = outTags(st, t); if (tg.length) o.etiquetas = tg;
     if (t.src === 'manual') o.a_mao = true; o.importacao = t.batch;
     return o;
@@ -813,6 +814,13 @@ function create(ctx) {
     if (t.kind !== 'expense' && t.kind !== 'income') fail('Só se dividem despesas e rendimentos (este movimento é ' + t.kind + ')');
     if (parts.length < 2) fail('Uma divisão precisa de pelo menos duas partes');
     const out = parts.map(p => { const [c, s] = resolveCat(st, p.categoria, p.subcategoria, false); const v = round2(Math.abs(+p.valor)); if (!(v > 0)) fail('Valores das partes têm de ser positivos'); return { category: c, sub: s, amount: v }; });
+    const old = (st.splits[t.id] || []).slice();
+    out.forEach((o, i) => {
+      if (o.category === 'Transferências') return; // partes neutras não têm etiqueta
+      const E = parts[i].etiquetas, k = old.findIndex(x => x.category === o.category && (x.sub || '') === (o.sub || '')), was = k < 0 ? null : old.splice(k, 1)[0];
+      if (E === undefined) { if (was && was.tags) o.tags = was.tags; return; }
+      const by = {}; for (const q of E) { const { g, t: x } = findTag(st, q); if (!Tags.applies(g, t.kind)) fail(`O grupo «${g.name}» só se aplica a despesas`); const L = by[g.id] || (by[g.id] = []); if (!g.multi && L.length) fail(`O grupo «${g.name}» só leva uma etiqueta por parte`); L.push(x.id); }
+      if (Object.keys(by).length) o.tags = by; });
     const tot = round2(out.reduce((s, p) => s + p.amount, 0)), want = round2(Math.abs(t.amount));
     if (Math.abs(tot - want) > 0.011) fail(`As partes somam ${tot}, mas o movimento é de ${want}`);
     st.splits[t.id] = out; await saveSettings(u, st); return { ok: true, partes: out.length };

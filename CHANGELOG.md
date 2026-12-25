@@ -10,6 +10,13 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.59.0 — 2026-12-25
+
+- **Prioridade em cada parte de um movimento dividido.** Ao dividir um movimento por categorias, cada parte pode ter a sua Prioridade (ou outra etiqueta
+  de um grupo de escolha única com mais do que uma etiqueta). Escolhe-se ao dividir ou no detalhe do movimento. Sem escolha, a parte segue o que o
+  movimento já tinha: o que foi posto à mão, a regra ou a categoria. Os totais e as listas por etiqueta contam só o valor de cada parte.
+- **MCP:** `dividir_movimento` aceita `etiquetas` em cada parte, e `listar_movimentos` mostra as de cada uma.
+
 ## 0.58.0 — 2026-12-25
 
 - **Filtros dos movimentos com várias escolhas.** Em Movimentos podes escolher várias contas ao mesmo tempo, e também vários tipos, categorias,

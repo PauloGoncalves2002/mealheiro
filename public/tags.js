@@ -5,6 +5,8 @@
 //   st.tagGroups = [{ id, name, multi, inList, kinds: 'expense' | 'all', tags: [{ id, name, color }] }]
 //   st.tags      = { idDoMovimento: { hand: { grupo: [etiquetas] }, rule: { grupo: [etiquetas] } } }
 //                  (hand com lista vazia: o utilizador disse que não leva etiqueta desse grupo)
+//   st.splits[id][i].tags = { grupo: [etiquetas] }: o que foi posto à mão só numa parte de um movimento dividido. Ganha a
+//                  st.tags[id], que vale para o movimento inteiro
 //   st.tagDefs   = { 'Categoria\tSubcategoria': [etiquetas] }, lido na hora e nunca copiado para os movimentos
 //   st.tagDefsOk = as sugestões por omissão já foram aceites ou recusadas
 //   regra.tags   = [etiquetas] que a regra põe
@@ -44,9 +46,10 @@
   const realId = t => t.virt ? t.id.slice(0, t.id.lastIndexOf('~')) : t.id;
 
   // etiquetas de um movimento num grupo: { ids, src } com src 'hand', 'rule', 'cat' ou '' (nenhuma).
-  // part = { category, sub }: a parte de um movimento dividido (sem ela, a classificação do próprio movimento)
+  // part = { category, sub, tags }: a parte de um movimento dividido (sem ela, a classificação do próprio movimento)
   T.of = function (st, t, g, part) {
     if (!T.applies(g, t.kind)) return { ids: [], src: '' };
+    if (part && part.tags && part.tags[g.id]) return { ids: pick(g, part.tags[g.id]), src: 'hand' };
     const e = (st.tags || {})[realId(t)] || {}, rule = t.ruleTags || e.rule || {};
     if (e.hand && e.hand[g.id]) return { ids: pick(g, e.hand[g.id]), src: 'hand' };
     const r = pick(g, rule[g.id]); if (r.length) return { ids: r, src: 'rule' };
@@ -62,10 +65,20 @@
 
   // ---------- movimentos ----------
   const tidy = (st, id) => { const e = st.tags[id]; if (!e) return; for (const k of ['hand', 'rule']) if (e[k] && !Object.keys(e[k]).length) delete e[k]; if (!e.hand && !e.rule) delete st.tags[id]; };
+  // o que está posto à mão em cada parte das divisões: fn(parte, idDoMovimento)
+  const eachPart = (st, fn) => { for (const [id, L] of Object.entries(st.splits || {})) for (const p of L) if (p.tags) fn(p, id); };
+  const tidyPart = p => { if (p.tags && !Object.keys(p.tags).length) delete p.tags; };
+  // só numa parte (a de índice i em st.splits[id]); ids = lista (vazia: sem etiqueta) ou null para seguir o movimento
+  T.setPart = function (st, id, i, gid, ids) {
+    const g = T.group(st, gid), p = ((st.splits || {})[id] || [])[i]; if (!g || !p) return;
+    if (ids == null) { if (p.tags) delete p.tags[gid]; } else (p.tags || (p.tags = {}))[gid] = pick(g, ids); tidyPart(p);
+  };
+  // no movimento inteiro (as partes deixam de ter escolha própria nesse grupo).
   // ids = lista (vazia: sem etiqueta) ou null para voltar ao automático
   T.setHand = function (st, id, gid, ids) {
     const g = T.group(st, gid); if (!g) return; const e = st.tags[id] || (st.tags[id] = {}), h = e.hand || (e.hand = {});
     if (ids == null) delete h[gid]; else h[gid] = pick(g, ids); tidy(st, id);
+    ((st.splits || {})[id] || []).forEach((p, i) => T.setPart(st, id, i, gid, null));
   };
   T.setRule = function (st, id, byGroup) { const e = st.tags[id] || (st.tags[id] = {}); e.rule = byGroup || {}; tidy(st, id); };
   T.forget = (st, id) => { if (st.tags) delete st.tags[id]; };
@@ -99,6 +112,7 @@
       // tirada a última etiqueta posta à mão, o grupo volta ao automático
       for (const k of ['hand', 'rule']) if (e[k] && e[k][gid] && e[k][gid].includes(from)) { e[k][gid] = f(e[k][gid]); if (!e[k][gid].length) delete e[k][gid]; }
       tidy(st, id); }
+    eachPart(st, p => { if (p.tags[gid] && p.tags[gid].includes(from)) { p.tags[gid] = f(p.tags[gid]); if (!p.tags[gid].length) delete p.tags[gid]; tidyPart(p); } });
     for (const k of Object.keys(st.tagDefs)) if (st.tagDefs[k].includes(from)) { st.tagDefs[k] = f(st.tagDefs[k]); if (!st.tagDefs[k].length) delete st.tagDefs[k]; }
     for (const r of st.rules || []) if (r.tags && r.tags.includes(from)) r.tags = f(r.tags);
     // etiqueta associada às subscrições (ver subs.js)
@@ -109,11 +123,13 @@
   T.delTag = function (st, tid) { const x = T.find(st, tid); if (!x) return; swap(st, x.g.id, tid, null); x.g.tags.splice(x.g.tags.indexOf(x.t), 1); };
   T.mergeTag = function (st, from, to) { const a = T.find(st, from), b = T.find(st, to); if (!a || !b || a.g !== b.g || from === to) return false; swap(st, a.g.id, from, to); a.g.tags.splice(a.g.tags.indexOf(a.t), 1); return true; };
   T.delGroup = function (st, gid) { const g = T.group(st, gid); if (!g) return; for (const t of g.tags.slice()) T.delTag(st, t.id);
-    for (const id of Object.keys(st.tags)) { for (const k of ['hand', 'rule']) if (st.tags[id][k]) delete st.tags[id][k][gid]; tidy(st, id); } st.tagGroups.splice(st.tagGroups.indexOf(g), 1); };
+    for (const id of Object.keys(st.tags)) { for (const k of ['hand', 'rule']) if (st.tags[id][k]) delete st.tags[id][k][gid]; tidy(st, id); }
+    eachPart(st, p => { delete p.tags[gid]; tidyPart(p); }); st.tagGroups.splice(st.tagGroups.indexOf(g), 1); };
   // onde uma etiqueta está em uso: à mão ou por regra em movimentos, em regras e em subcategorias
   T.usage = function (st, tid) {
-    const o = { movs: 0, rules: 0, defs: 0 };
-    for (const e of Object.values(st.tags || {})) if (['hand', 'rule'].some(k => e[k] && Object.values(e[k]).some(L => L.includes(tid)))) o.movs++;
+    const o = { movs: 0, rules: 0, defs: 0 }, ids = new Set(), has = x => !!x && Object.values(x).some(L => L.includes(tid));
+    for (const [id, e] of Object.entries(st.tags || {})) if (has(e.hand) || has(e.rule)) ids.add(id);
+    eachPart(st, (p, id) => { if (has(p.tags)) ids.add(id); }); o.movs = ids.size;
     o.rules = (st.rules || []).filter(r => (r.tags || []).includes(tid)).length;
     o.defs = Object.values(st.tagDefs || {}).filter(L => L.includes(tid)).length;
     return o;
