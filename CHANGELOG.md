@@ -10,6 +10,16 @@ chega a `main`, a etiqueta `vX.Y.Z`, a release e a imagem Docker com essa versã
 
 ## Por lançar
 
+## 0.72.0 — 2026-12-25
+
+- **Grandes investidores.** Em Investimentos › Ferramentas › **Insiders e fundos** escolhes investidores para seguir (há sugestões, como a Berkshire Hathaway ou a
+  Pershing Square, e podes procurar qualquer gestora que entregue a carteira à SEC). A página de cada um mostra o que comprou, reforçou, reduziu e vendeu no
+  último trimestre, as maiores posições e as empresas em comum contigo.
+- A aba **Acionistas** de cada empresa tem agora duas partes: Insiders e **Grandes investidores**. Nesta vês quais dos investidores que segues têm a empresa, quem
+  declarou ter mais de 5% e, com a tua chave da Alpha Vantage, quem tem mais ações. Essa última lista gasta um pedido por empresa e por trimestre, e só quando a pedes.
+- As carteiras são uma fotografia do fim do trimestre, conhecida até 45 dias depois. Ficam guardadas no servidor.
+- **MCP:** ferramentas novas `carteira_investidor` e `investidores_empresa`.
+
 ## 0.62.0 — 2026-12-25
 
 - **Regras sugeridas.** Quando mudas a categoria de um movimento à mão e há outros parecidos, a app propõe fazer o mesmo a esses. Mostra o texto que
