@@ -1,5 +1,5 @@
 'use strict';
-// Avisos dos preços-alvo: entradas e saídas, canais (com um ntfy falso), definições e o que chega à app de telemóvel.
+// Central de avisos: preços-alvo, orçamentos, bancos, silêncio e pausa, canais (com um ntfy falso), definições e o que chega à app de telemóvel.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -52,13 +52,74 @@ test('envia para os canais, volta a tentar o que falhou e respeita o intervalo',
   let s = await A.status(u); assert.strictEqual(s.log.length, 1); assert.deepStrictEqual(s.log[0].failed, ['ntfy', 'discord']); assert.match(s.error, /erro 500/);
   fail = false; T += 3600e3; await A.tick(() => [u]); s = await A.status(u);
   assert.strictEqual(s.log.length, 1); assert.deepStrictEqual(s.log[0].failed, []); assert.strictEqual(s.error, ''); assert.strictEqual(sent.length, 2);
-  assert.deepStrictEqual(sent[0], ['https://ntfy.sh', { topic: 'segredo', title: 'Acme entrou na zona de compra', message: 'Preço 90,00 USD, alvo 100,00 USD' }, 'Bearer tk']);
+  assert.deepStrictEqual(sent[0], ['https://ntfy.sh', { topic: 'segredo', title: 'Acme entrou na zona de compra', message: 'Preço 90,00 USD, alvo 100,00 USD', priority: 4 }, 'Bearer tk']);
   assert.match(sent[1][1].content, /Acme entrou/); assert.deepStrictEqual(sent[1][1].allowed_mentions, { parse: [] });
   T += 3600e3; await A.tick(() => [u]); assert.strictEqual(sent.length, 2);
   // telemóvel: enquanto forem recentes e o canal estiver ligado
   assert.strictEqual((await A.forPhone(u))[0].titulo, 'Acme entrou na zona de compra');
   await A.setConfig(u, { phone: false }); assert.deepStrictEqual(await A.forPhone(u), []);
   assert.strictEqual((await A.seen(u)).log[0].seen, true);
+});
+
+// central com ficheiros em memória; o relógio e as falhas mudam-se de fora
+function central(st, extra = {}) {
+  const files = {}, C = { files, sent: [], T: new Date(2026, 11, 15, 12, 0).getTime(), status: 200, st, rows: [], links: [] }, u = { id: 'u1', username: 'ana' }, D = 'https://discord.com/api/webhooks/1/abc';
+  C.A = Alerts.create({ readJson: async (f, d) => files[f] ? JSON.parse(files[f]) : d, writeJson: async (f, d) => { files[f] = JSON.stringify(d); }, userDir: id => '/' + id, now: () => C.T, prices: () => false, banks: async () => C.links, url: 'https://casa.exemplo',
+    loadState: async () => ({ settings: C.st, batches: [{ id: 'b_1', rows: C.rows }] }), watch: async () => ({ items: {} }), fetchFn: async (url, o) => { const ok = C.status === 200; if (ok) C.sent.push(JSON.parse(o.body)); return { ok, status: C.status }; }, ...extra });
+  C.u = u; C.set = b => C.A.setConfig(u, b); C.go = async (h = 0) => { C.T += h * 3600e3; await C.A.check(u); return (await C.A.status(u)).log; };
+  C.spend = (v, day = '2026-12-10') => C.rows.push({ id: 'r' + C.rows.length, src: 'ca', acc: 'a1', date: day, desc: 'LOJA', amount: -v }); C.D = D; return C;
+}
+const ST = () => ({ cats: [{ name: 'Outros', kind: 'expense', subs: [] }], rules: [], accounts: [{ id: 'a1', name: 'Conta', kind: 'cash' }], budgets: { warn: 80, list: [{ id: 'b1', p: 'm', c: '', s: '', v: 200 }] } });
+
+test('orçamentos: um aviso por estado e por período, e nada quando o limite muda', () => {
+  const st = ST(), m = v => [{ kind: 'expense', date: '2026-12-10', category: 'Outros', sub: '', amount: -v }], go = (v, s, day = '2026-12-30') => Alerts.budgets(st, m(v), s, day), k = r => r.events.map(e => e.kind);
+  let r = go(170, null); assert.deepStrictEqual(k(r), []);                       // à primeira só toma nota
+  r = go(170, go(10, null).state); assert.deepStrictEqual(k(r), ['orc_near']);
+  r = go(250, r.state); assert.deepStrictEqual(k(r), ['orc_over']); r = go(170, r.state); assert.deepStrictEqual(k(r), []);
+  r = go(250, r.state); assert.deepStrictEqual(k(r), []);                        // desceu e voltou a passar: já avisou neste mês
+  st.budgets.list[0].v = 240; r = go(250, r.state); assert.deepStrictEqual(k(r), []);
+  r = Alerts.budgets(st, m(250).map(t => ({ ...t, date: '2027-01-05' })), r.state, '2027-01-30'); assert.deepStrictEqual(k(r), ['orc_over']);   // mês novo
+  st.budgets.list[0].mute = true; assert.deepStrictEqual(k(Alerts.budgets(st, m(250), null, '2026-12-30')), []);
+  assert.deepStrictEqual(k(Alerts.budgets({ ...st, budgets: { list: [{ ...st.budgets.list[0], mute: false }] } }, [...m(45), ...m(45)], { b1: { from: '2026-12-01', v: 240, w: 80, rank: 0 } }, '2026-12-08')), ['orc_pace']);
+});
+test('bancos e movimentos por rever: avisa ao mudar de fase e a partir de quantos', () => {
+  const b = (d, s, n = 14) => Alerts.bankEvents([{ aspsp: 'Banco', daysLeft: d, status: d < 0 ? 'expired' : 'ok' }], s, n), t = r => r.events.map(e => Alerts.texts(e).title);
+  let r = b(10, null); assert.deepStrictEqual(t(r), []); r = b(2, r.state); assert.deepStrictEqual(t(r), ['A ligação ao Banco expira daqui a 2 dias']); r = b(1, r.state); assert.deepStrictEqual(t(r), []);
+  r = b(-1, r.state); assert.deepStrictEqual(t(r), ['A ligação ao Banco expirou']); assert.deepStrictEqual(t(b(10, {}, 7)), []); assert.deepStrictEqual(t(b(7, {}, 7)), ['A ligação ao Banco expira daqui a 7 dias']);
+  assert.deepStrictEqual(Alerts.review(5, undefined, 1), { state: 5, events: [] }); assert.strictEqual(Alerts.review(8, 5, 5).state, 5); assert.strictEqual(Alerts.review(10, 5, 5).events[0].add, 5); assert.strictEqual(Alerts.review(2, 5, 1).state, 2);
+});
+test('horas de silêncio: atravessam a meia-noite e o fim de semana pode ser diferente', () => {
+  const at = (d, h, m = 0) => new Date(2026, 11, d, h, m).getTime(), q = { on: true, from: '23:00', to: '08:00', we: false, wfrom: '23:30', wto: '10:00' };   // 18 de dezembro de 2026 é sexta-feira
+  for (const [d, h, m, v] of [[15, 22, 59, false], [15, 23, 0, true], [16, 7, 59, true], [16, 8, 0, false]]) assert.strictEqual(Alerts.isQuiet(q, at(d, h, m)), v, `${d} ${h}:${m}`);
+  const w = { ...q, we: true }; for (const [d, h, m, v] of [[18, 7, 0, true], [18, 23, 10, false], [18, 23, 40, true], [19, 9, 0, true], [20, 9, 0, true], [20, 23, 10, true], [21, 9, 0, false]]) assert.strictEqual(Alerts.isQuiet(w, at(d, h, m)), v, `${d} ${h}:${m}`);
+  assert.strictEqual(Alerts.isQuiet({ ...q, on: false }, at(16, 3)), false); assert.strictEqual(Alerts.isQuiet({ ...q, from: '13:00', to: '15:00' }, at(16, 14)), true); assert.strictEqual(Alerts.isQuiet({ ...q, from: '13:00', to: '15:00' }, at(16, 3)), false);
+});
+test('envio: espera pelo silêncio e pela pausa, junta muitos avisos e esconde os valores', async () => {
+  const C = central(ST()); C.spend(10); await C.set({ discord: { on: true, url: C.D } }); await C.go(); assert.strictEqual((await C.A.status(C.u)).log.length, 0);
+  C.spend(195); let L = await C.go(); assert.strictEqual(L[0].kind, 'orc_over'); assert.match(L[0].body, /205,00/); assert.strictEqual(C.sent.length, 1);
+  assert.match(C.sent[0].content, /Todas as despesas: passaste o limite do mês/); assert.doesNotMatch(C.sent[0].content, /205|€/); assert.match(C.sent[0].content, /<https:\/\/casa\.exemplo\/#\/resumo\/orcamentos>/);
+  // durante a noite não sai, e o telemóvel também não o recebe; de manhã sai
+  C.links = [{ aspsp: 'Banco', daysLeft: 1, status: 'ok' }]; C.T = new Date(2026, 11, 16, 2, 0).getTime(); L = await C.go(); assert.strictEqual(L[0].wait, true); assert.strictEqual(C.sent.length, 1);
+  assert.ok(!(await C.A.forPhone(C.u, C.st)).some(x => x.grupo === 'sistema')); L = await C.go(7); assert.deepStrictEqual(L[0].sent, ['discord']); assert.strictEqual(C.sent.length, 2); assert.ok((await C.A.forPhone(C.u, C.st)).some(x => x.grupo === 'sistema' && x.p === '/importar/bancos'));
+  // em pausa durante dias: no fim chegam todos, numa só mensagem
+  await C.set({ pause: { until: new Date(C.T + 5 * 864e5).toISOString() } }); C.links = ['A', 'B', 'C', 'D'].map(aspsp => ({ aspsp, daysLeft: -1, status: 'expired' })); await C.go(1); await C.go(48); assert.strictEqual(C.sent.length, 2);
+  await C.set({ pause: { until: null } }); L = await C.go(1); assert.strictEqual(C.sent.length, 3); assert.match(C.sent[2].content, /4 avisos do Mealheiro/); assert.ok(L.slice(0, 4).every(e => e.sent.length && !e.wait));
+  // discreto: só na app
+  await C.set({ kinds: { banco: { level: 'quiet' } } }); C.links = [{ aspsp: 'E', daysLeft: 0, status: 'ok' }]; L = await C.go(1); assert.strictEqual(L[0].ref, 'E'); assert.strictEqual(C.sent.length, 3); assert.ok(!(await C.A.forPhone(C.u, C.st)).some(x => /ao E /.test(x.titulo)));
+  await assert.rejects(C.A.test(C.u, { kind: '__proto__' }), Alerts.AlertError); await C.A.test(C.u, { kind: 'orc_near' }); assert.match(C.sent[3].content, /82%/);
+});
+test('um webhook apagado desliga o canal e avisa pelos outros', async () => {
+  const C = central(ST()); C.spend(10); await C.set({ discord: { on: true, url: C.D } }); await C.go(); C.status = 404; C.spend(195); const L = await C.go();
+  assert.strictEqual(L[0].kind, 'canal'); assert.match(L[0].title, /Discord deixou/); assert.strictEqual((await C.A.status(C.u)).cfg.discord.on, false);
+});
+test('segredos: não voltam para a página, ficam se não vierem e não passam para outro servidor', async () => {
+  const C = central(ST()); const s = await C.set({ ntfy: { on: true, topic: 'abc', token: 'segredo1' }, discord: { url: C.D } }); assert.doesNotMatch(JSON.stringify(s), /segredo1|webhooks/); assert.strictEqual(s.cfg.ntfy.hasToken, true); assert.strictEqual(s.cfg.discord.hasUrl, true);
+  const raw = () => JSON.parse(Object.values(C.files)[0]).cfg; await C.set({ ntfy: { topic: 'abc' }, hide: { ntfy: false } }); assert.strictEqual(raw().ntfy.token, 'segredo1'); assert.strictEqual(raw().discord.url, C.D);
+  await C.set({ ntfy: { url: 'https://outro.exemplo' } }); assert.strictEqual(raw().ntfy.token, ''); await C.set({ discord: { on: false, url: null } }); assert.strictEqual(raw().discord.url, '');
+});
+test('definições antigas continuam a servir', async () => {
+  const C = central({ watchlist: W }); C.files['/u1/alerts.json'] = JSON.stringify({ cfg: { on: true, every: 3, buy: true, sell: false, enter: true, leave: true, gap: 2, phone: true, ntfy: { on: true, url: 'https://ntfy.sh', topic: 't', token: '' }, discord: { on: false, url: '' } }, state: {}, last: null, log: [{ id: 'x', at: new Date(C.T).toISOString(), sym: 'ACME', name: 'Acme', side: 'buy', type: 'enter', px: 90, target: 100, ccy: 'USD', pending: [] }] });
+  const s = await C.A.status(C.u); assert.strictEqual(s.cfg.on, true); assert.strictEqual(s.cfg.sell, false); assert.strictEqual(s.cfg.every, 3); assert.strictEqual(s.log[0].kind, 'alvo'); assert.strictEqual((await C.A.forPhone(C.u, {}, 'alvo')).length, 1);
 });
 
 test('rotas: ligar, definir, e apagar os dados mantém só as definições', async () => {
@@ -69,7 +130,7 @@ test('rotas: ligar, definir, e apagar os dados mantém só as definições', asy
     let cookie = ''; const a = async (method, p, body) => { const r = await fetch(`http://127.0.0.1:${s.address().port}/api/${p}`, { method, headers: { ...(cookie ? { cookie } : {}), 'content-type': 'application/json', 'x-requested-with': 'mealheiro' }, body: body ? JSON.stringify(body) : undefined }); if (r.headers.get('set-cookie')) cookie = r.headers.get('set-cookie').split(';')[0]; return { status: r.status, body: await r.json() }; };
     assert.strictEqual((await a('GET', 'alerts')).status, 401);
     await a('POST', 'auth/setup', { username: 'ana', password: 'palavra-passe-1' });
-    let r = await a('GET', 'alerts'); assert.strictEqual(r.body.enabled, true); assert.strictEqual(r.body.cfg.on, false);
+    let r = await a('GET', 'alerts'); assert.strictEqual(r.body.prices, true); assert.strictEqual(r.body.cfg.on, false);
     r = await a('PUT', 'alerts', { discord: { url: 'https://exemplo.pt' } }); assert.strictEqual(r.status, 400); assert.match(r.body.error, /webhook/);
     assert.strictEqual((await a('POST', 'alerts/test', { channel: 'ntfy' })).status, 400); assert.strictEqual((await a('POST', 'alerts/test', { channel: 'toString' })).status, 400);
     assert.strictEqual((await a('PUT', 'alerts', { on: true, ntfy: { topic: 'xpto' } })).body.cfg.on, true);

@@ -47,6 +47,12 @@ test('avisos: nada à primeira, só o que é novo, sem repetir', () => {
   x = escolherAvisos({ sem_categoria: 2, avisos: [{ aspsp: 'Banco', daysLeft: null, status: 'expired' }] }, x.nota, 'a'); assert.deepEqual(x.mostrar.map(m => m.titulo), ['1 movimento novo por categorizar', 'A ligação ao Banco expirou']);
   x = escolherAvisos({ sem_categoria: 9, avisos: [] }, x.nota, 'outro'); assert.equal(x.mostrar.length, 0);
 });
+test('avisos escolhidos pelo servidor: só os novos, no canal do grupo, e um que esteve em espera não se repete', () => {
+  const n = (...L) => ({ sem_categoria: 9, avisos: [{ aspsp: 'Banco', daysLeft: 1, status: 'ok' }], notificacoes: L.map(id => ({ id, titulo: 'T' + id, texto: 'x', grupo: id === '3' ? 'novo' : 'orcamentos', p: '/resumo/orcamentos' })) });
+  let x = escolherAvisos(n('1'), { servidor: 'a', porRever: 2, bancos: {}, alvos: [] }, 'a'); assert.equal(x.mostrar.length, 0);   // acabou de atualizar a app
+  x = escolherAvisos(n('2', '1'), x.nota, 'a'); assert.deepEqual(x.mostrar.map(m => [m.id, m.canal, m.p]), [['2', 'orcamentos', '/resumo/orcamentos']]);
+  x = escolherAvisos(n(), x.nota, 'a'); x = escolherAvisos(n('3', '2', '1'), x.nota, 'a'); assert.deepEqual(x.mostrar.map(m => [m.id, m.canal]), [['3', 'avisos']]);
+});
 test('números à portuguesa', () => {
   const n = s => s.replace(/\u00a0/g, ' ');
   assert.equal(n(F.dinheiro(1234567.891)), '1 234 567,89 €'); assert.equal(n(F.dinheiro(1234.5)), '1234,50 €'); assert.equal(n(F.dinheiro(-12345, 'USD')), '−12 345,00 US$');
