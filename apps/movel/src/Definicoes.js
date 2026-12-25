@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { procurarVersao } from './ligacao';
 import { VERSAO } from './dispositivo';
-import { atualizar, ligarFundo } from './fundo';
+import { criarCanais, atualizar, ligarFundo } from './fundo';
 import { NOMES } from './widgets/vistas';
 import { Botao, Cartao, Opcao } from './pecas';
 import { useTema } from './tema';
@@ -22,7 +22,7 @@ export default function Definicoes({ servidores, ativo, prefs, onPrefs, onEscolh
     onPrefs({ bloqueio: v });
   };
   const avisos = async (v) => {
-    if (v) { await Notifications.setNotificationChannelAsync('avisos', { name: 'Avisos', importance: Notifications.AndroidImportance.DEFAULT }); const p = await Notifications.requestPermissionsAsync(); if (!p.granted) return Alert.alert('Avisos desligados', 'Dá permissão nas definições do Android para receberes avisos.', [{ text: 'Agora não' }, { text: 'Abrir definições', onPress: () => Linking.openSettings() }]); }
+    if (v) { await criarCanais(); const p = await Notifications.requestPermissionsAsync(); if (!p.granted) return Alert.alert('Avisos desligados', 'Dá permissão nas definições do Android para receberes avisos.', [{ text: 'Agora não' }, { text: 'Abrir definições', onPress: () => Linking.openSettings() }]); }
     await onPrefs({ avisos: v }); ligarFundo();
   };
   const valores = async (v) => { await onPrefs({ valores: v }); atualizar({ avisar: false }).catch(() => {}); };
@@ -62,7 +62,7 @@ export default function Definicoes({ servidores, ativo, prefs, onPrefs, onEscolh
           <Opcao titulo="Mostrar os valores nos widgets" nota="Qualquer pessoa que veja o ecrã principal os vê. No próprio widget, o olho faz o mesmo." valor={prefs.valores} onChange={valores} />
         </Cartao>
         <Cartao titulo="Avisos">
-          <Opcao titulo="Avisar neste telemóvel" nota="Movimentos por categorizar, ligações ao banco a expirar e preços-alvo. O telemóvel vê isto de tempos a tempos, sem passar pela Google." valor={prefs.avisos} onChange={avisos} />
+          <Opcao titulo="Avisar neste telemóvel" nota="Escolhes quais no Mealheiro, em Definições › Avisos. O telemóvel vê isto de tempos a tempos, sem passar pela Google." valor={prefs.avisos} onChange={avisos} />
         </Cartao>
         <Cartao titulo="Versão">
           <Text style={{ color: t.fraco }}>App {VERSAO}{versao === 'atual' ? ' · tens a mais recente' : versao?.versao ? ` · há a ${versao.versao}` : ''}</Text>

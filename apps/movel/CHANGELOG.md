@@ -1,5 +1,11 @@
 # Versões da app Android
 
+## 0.4.0 — 2026-12-25
+
+- Avisos dos orçamentos, e todos os outros que escolheres no Mealheiro, em Definições › Avisos. O telemóvel respeita as horas de
+  silêncio e a pausa. Precisa do servidor 0.68.0; com um mais antigo, os avisos funcionam como antes.
+- Cada grupo de avisos (contas, orçamentos, investimentos, bancos) pode ser calado nas definições do Android.
+
 ## 0.3.0 — 2026-12-23
 
 - Avisos dos preços-alvo: quando o preço de um ativo entra ou sai de um alvo, o telemóvel mostra o aviso. Precisa do servidor
